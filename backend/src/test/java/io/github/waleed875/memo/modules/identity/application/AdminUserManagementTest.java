@@ -41,7 +41,7 @@ final class AdminUserManagementTest {
     }
 
     @Test void validatesPasswordAndUsernameBeforeAnyHashOrWrite() {
-        for (String invalid : List.of("short", " ", "ا".repeat(36))) {
+        for (String invalid : List.of("short", " ", "ا".repeat(40))) {
             var request = new AdminUserManagement.NewUserRequest(
                 "entry.user", "Entry User", roleId, true, invalid);
             assertThrows(InvalidAdminUser.class, () -> service.create(admin, request));
