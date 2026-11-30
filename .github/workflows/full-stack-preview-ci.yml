@@ -98,6 +98,27 @@ jobs:
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/system-status | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['database']=='CONNECTED' and d['databaseVersion']=='070' and d['migrations']=='CURRENT',d"
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/dashboard/snapshot | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['isHealthy'] is True and 'summary' in d and 'views' in d and 'companies' in d and 'snapshot' not in d, d.keys()"
           curl --fail --silent http://127.0.0.1:8081/api/system/health | python3 -c "import json,sys; assert json.load(sys.stdin)['backend']=='UP'"
+          # Complete user life cycle: ADMIN creates a DATA_ENTRY login,
+          # password rotation is mandatory, and DATA_ENTRY cannot administer accounts.
+          curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/admin/users | grep -qx '401'
+          role=$(curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/roles | python3 -c "import json,sys; print(next(x['id'] for x in json.load(sys.stdin) if x['code']=='DATA_ENTRY'))")
+          creation=$(printf '{"user":{"username":"entry.ci","fullName":"CI Data Entry","roleId":"%s","isActive":true,"mustChangePassword":false},"newPassword":"CI-Only-Entry-Password-12345"}' "$role")
+          created=$(curl --fail --silent -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d "$creation" http://127.0.0.1:8081/api/admin/users)
+          printf '%s' "$created" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['id'] and 'password' not in d and 'passwordHash' not in d,d"
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/users | python3 -c "import json,sys; d=json.load(sys.stdin); u=next(x for x in d if x['username']=='entry.ci'); assert u['roleCode']=='DATA_ENTRY' and u['mustChangePassword'] is True and 'passwordHash' not in u,u"
+          entryJar=$(mktemp)
+          trap 'rm -f "$jar" "$entryJar"' EXIT
+          entryToken=$(curl --fail --silent -c "$entryJar" http://127.0.0.1:8081/api/admin/csrf | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+          initial=$(curl --fail --silent -b "$entryJar" -c "$entryJar" -H "X-CSRF-TOKEN: $entryToken" -H 'Content-Type: application/json' -d '{"username":"entry.ci","password":"CI-Only-Entry-Password-12345"}' http://127.0.0.1:8081/api/admin/login)
+          printf '%s' "$initial" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['authenticated'] is False and d['mustChangePassword'] is True,d"
+          changed=$(curl --fail --silent -b "$entryJar" -c "$entryJar" -H "X-CSRF-TOKEN: $entryToken" -H 'Content-Type: application/json' -d '{"username":"entry.ci","currentPassword":"CI-Only-Entry-Password-12345","newPassword":"CI-Only-Entry-Rotated-12345"}' http://127.0.0.1:8081/api/auth/change-password)
+          printf '%s' "$changed" | python3 -c "import json,sys; assert json.load(sys.stdin)['success'] is True"
+          entryToken=$(curl --fail --silent -c "$entryJar" http://127.0.0.1:8081/api/admin/csrf | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+          entryLogin=$(curl --fail --silent -b "$entryJar" -c "$entryJar" -H "X-CSRF-TOKEN: $entryToken" -H 'Content-Type: application/json' -d '{"username":"entry.ci","password":"CI-Only-Entry-Rotated-12345"}' http://127.0.0.1:8081/api/admin/login)
+          printf '%s' "$entryLogin" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['authenticated'] is True and d['role']=='DATA_ENTRY',d"
+          curl -sS -o /dev/null -w '%{http_code}' -b "$entryJar" http://127.0.0.1:8081/api/admin/users | grep -qx '403'
+          curl -sS -o /dev/null -w '%{http_code}' -b "$entryJar" http://127.0.0.1:8081/api/admin/roles | grep -qx '403'
+
       - name: Preview diagnostics on failure
         if: failure()
         run: docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml logs --tail=200

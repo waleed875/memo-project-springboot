@@ -86,3 +86,11 @@ can legitimately display empty metrics.
 After pulling updates, rebuild the `memo-api` and `memo-frontend` images and
 recreate their containers without deleting the PostgreSQL volume or changing
 `deploy/.env.preview`.
+
+## Full completion plan and feature parity register (from phase 68)
+
+The entire remaining scope is tracked in:
+- [Project completion roadmap — phases 68–82](docs/PROJECT_COMPLETION_ROADMAP.md), including notes, review workflow, attachments, admin, reporting, export formats, updates, security, database migration and Portainer release.
+- [Legacy HTTP / React feature parity register](docs/FEATURE_PARITY_REGISTER.md).
+
+Phase 68A starts admin-only `GET /api/admin/users`, `GET /api/admin/roles` and `POST /api/admin/users`. It allows a real ADMIN to create a DATA_ENTRY user without returning password hashes, with CSRF, BCrypt, an active role check, atomic audit and mandatory password rotation at first login. Account editing, reset, audit listing and complete note creation remain separate follow-up work. Neither this feature nor the roadmap makes the preview production ready.

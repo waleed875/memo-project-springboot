@@ -1,0 +1,30 @@
+# سجل تتبّع العقود (يُحدّث مع كل PR)
+
+مرجع المصدر: `docs/API_INVENTORY.md` والمصدر C# المقيّد أعلاه.
+الأوضاع: **Verified (مُختبر HTTP+DB+UI)**، **Partial**، **Internal**، **Gap**، **Replaced**.
+وجود Controller لا يساوي Verified.
+
+| مجموعة المسارات | حالة البدء بعد PR #67 | العمل/البوابة |
+|---|---|---|
+| `/api/auth/**` و`/api/admin/login/session` | Partial | 68: أدوار حقيقية وتغيير كلمة المرور والأمن |
+| `/api/admin/users` و`/roles` | Gap | 68A: list/create ثم 68B edit/reset |
+| `/api/admin/audit-logs`, `/audit-actions`, `/system-mode` | Gap | 77 |
+| `/api/master/**` | Partial | 73؛ كل شاشة CRUD + صلاحيات |
+| `GET /api/notes`, `/{id}` | Partial | 69؛ JSON، ownership، فلترة |
+| `POST/PUT /api/notes` | Internal only / legacy denied | 69؛ React SaveNote contract |
+| `DELETE /api/notes/{id}` | Partial | 69–70 |
+| `/api/notes/{id}/start-review/approve/return/release-review` | Partial | 70 |
+| `/api/notes/incomplete-indicators` | Gap | 70 |
+| `/api/notes/{id}/attachment(s)` | Internal/partial | 71 |
+| `/api/notes/{id}/source/**` | Partial | 71 |
+| `/api/notes/**/link*`, `duplicates/**` | Partial/Internal | 72 |
+| `/api/dashboard/snapshot`, `lookups` | Preview only, ADMIN; CI success | 74 full roles/filters parity |
+| `/api/dashboard/company-metrics/review-queue/company-monthly` | Partial/Internal/Gap | 74 |
+| `/api/reports/**` | Gap | 75–76 |
+| `/api/dashboard/company-report.*` | Gap | 76 |
+| `/api/system/health`, `/api/admin/system-status` | Preview working | 77/80 production observability |
+| `/api/setup/**` | Replaced in Spring browser with Docker config | 78 document old contracts and policy |
+| `/api/updates/**`, `/api/admin/updates/**`, `/packages/**` | Gap | 78 decide replacement/required compatibility |
+| Docker/CI/Portainer | Preview CI works; production not deployed | 79–82 |
+
+**لا توسم أي خانة Verified قبل اختبار المستخدم الحقيقي على الواجهة وقاعدة البيانات.**
