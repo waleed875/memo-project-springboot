@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import java.util.List;
-import io.github.waleed875.memo.modules.masterdata.application.UnauthenticatedMasterDataAccess;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +19,7 @@ final class AdminUserManagementTest {
     private final UUID roleId = UUID.fromString("cccccccc-1111-4444-8888-222222222222");
 
     @Test void refusesMissingOrNonAdminIdentityBeforeReadingAnything() {
-        assertThrows(UnauthenticatedMasterDataAccess.class,
+        assertThrows(UnauthenticatedAdminUser.class,
             () -> service.listUsers(null));
         assertThrows(AdminOnlyOperation.class,
             () -> service.listRoles(dataEntry));

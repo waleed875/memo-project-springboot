@@ -5,7 +5,7 @@ import io.github.waleed875.memo.modules.identity.application.AdminUserManagement
 import io.github.waleed875.memo.modules.identity.application.AdminUserStore;
 import io.github.waleed875.memo.modules.identity.application.DuplicateAdminUsername;
 import io.github.waleed875.memo.modules.identity.application.InvalidAdminUser;
-import io.github.waleed875.memo.modules.masterdata.application.UnauthenticatedMasterDataAccess;
+import io.github.waleed875.memo.modules.identity.application.UnauthenticatedAdminUser;
 import io.github.waleed875.memo.platform.security.SessionUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
@@ -35,27 +35,27 @@ public final class AdminUserController {
     @GetMapping("/users")
     public ResponseEntity<List<AdminUserStore.UserView>> users(HttpServletRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .body(users.listUsers(sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new)));
+            .body(users.listUsers(sessions.resolve(request).orElseThrow(UnauthenticatedAdminUser::new)));
     }
 
     @GetMapping("/roles")
     public ResponseEntity<List<AdminUserStore.RoleView>> roles(HttpServletRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .body(users.listRoles(sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new)));
+            .body(users.listRoles(sessions.resolve(request).orElseThrow(UnauthenticatedAdminUser::new)));
     }
 
     @PostMapping("/users")
     public ResponseEntity<Map<String, Object>> create(@RequestBody SaveUserRequest body, HttpServletRequest request) {
         if (body == null || body.user() == null) throw new InvalidAdminUser("بيانات المستخدم مطلوبة.");
         NewUserInput u = body.user();
-        UUID id = users.create(sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new),
+        UUID id = users.create(sessions.resolve(request).orElseThrow(UnauthenticatedAdminUser::new),
             new AdminUserManagement.NewUserRequest(
                 u.username(), u.fullName(), u.roleId(), u.isActive(), body.newPassword()));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .body(Map.of("id", id, "message", "تم حفظ المستخدم بنجاح."));
     }
 
-    @ExceptionHandler(UnauthenticatedMasterDataAccess.class)
+    @ExceptionHandler(UnauthenticatedAdminUser.class)
     ResponseEntity<Void> unauthenticated() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
             .cacheControl(CacheControl.noStore()).build();

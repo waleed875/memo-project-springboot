@@ -2,7 +2,6 @@ package io.github.waleed875.memo.modules.identity.application;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import io.github.waleed875.memo.modules.masterdata.application.UnauthenticatedMasterDataAccess;
 import java.util.UUID;
 
 /**
@@ -51,7 +50,7 @@ public final class AdminUserManagement {
 
     private static void requireAdmin(UserProfile actor) {
         if (actor == null || actor.id() == null) {
-            throw new UnauthenticatedMasterDataAccess();
+            throw new UnauthenticatedAdminUser();
         }
         if (!"ADMIN".equals(actor.role())) {
             throw new AdminOnlyOperation();
