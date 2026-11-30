@@ -13,7 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** PostgreSQL 001-070 backed account management; no schema changes. */
 @Repository
-public final class JdbcAdminUserStore implements AdminUserStore {
+public class JdbcAdminUserStore implements AdminUserStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
 
