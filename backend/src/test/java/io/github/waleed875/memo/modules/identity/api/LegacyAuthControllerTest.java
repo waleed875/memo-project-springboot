@@ -111,6 +111,6 @@ class LegacyAuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"currentPassword\":\"old\",\"newPassword\":\"new-password\"}"))
             .andExpect(status().isForbidden());
-        mvc.perform(get("/api/admin/users")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/users")).andExpect(status().isUnauthorized());
     }
 }
