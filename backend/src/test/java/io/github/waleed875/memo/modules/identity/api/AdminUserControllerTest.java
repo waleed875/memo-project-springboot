@@ -81,6 +81,8 @@ final class AdminUserControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].code").value("DATA_ENTRY"));
         // The real store requires active roles, BCrypt and audit in one transaction.
+        when(store.create(any(UUID.class), anyString(), anyString(), any(UUID.class), eq(true), anyString()))
+            .thenReturn(UUID.fromString("cccccccc-1111-4444-8888-222222222222"));
         mvc.perform(post("/api/admin/users").with(csrf())
             .contentType(MediaType.APPLICATION_JSON).content(payload()))
             .andExpect(status().isOk())
