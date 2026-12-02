@@ -6,27 +6,28 @@
 
 مصفوفة قبول الشاشات والأدوار وأدلة الاختبارات السابقة: [SCREEN_ACCEPTANCE_MATRIX_68C.md](SCREEN_ACCEPTANCE_MATRIX_68C.md). حالة التنفيذ الحية في Issue #72.
 
-| مجموعة المسارات | حالة التحقق بعد PR #71 | العمل/البوابة |
+| مجموعة المسارات | حالة التحقق المرحلية بعد PR #100 | العمل/البوابة |
 |---|---|---|
-| `/api/auth/**` و`/api/admin/login/session` | Partial | 68: أدوار حقيقية وتغيير كلمة المرور والأمن |
-| `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B merged PR #71: HTTP/DB edit/reset, session invalidation and last-admin protection tested; concurrency verified and merged PR #90; real browser lifecycle verified and merged PR #89 (run 46843167238); broader role/screen acceptance remains in MEMO-68C #72 |
+| `/api/auth/**` و`/api/admin/login/session` | Verified (preview login/session/rotation/invalidation); Partial overall | #72 browser lifecycle؛ logout المحلي الصريح والأمن الإنتاجي #83 |
+| `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B merged PR #71: HTTP/DB edit/reset, session invalidation and last-admin protection tested; concurrency verified and merged PR #90; real browser lifecycle verified and merged PR #89 (run 46843167238); role/screen read acceptance completed in #72; production security #83 |
 | `/api/admin/audit-logs`, `/audit-actions`, `/system-mode` | Gap | 77 |
-| `/api/master/**` | Partial | 73؛ كل شاشة CRUD + صلاحيات |
-| `GET /api/notes`, `/{id}` | Partial | 69؛ JSON، ownership، فلترة |
+| `/api/master/**` | Verified preview reads and non-admin write rejection (PR #98); Partial writes | #77؛ قبول CRUD والحقول كاملاً |
+| `GET /api/notes`, `/{id}` | Verified preview reads (PR #94) | #73؛ اكتمال رحلة الإنشاء والتعديل |
 | `POST/PUT /api/notes` | Internal only / legacy denied | 69؛ React SaveNote contract |
 | `DELETE /api/notes/{id}` | Partial | 69–70 |
+| `GET /api/notes/review-queue` | Verified preview list/detail/self-exclusion (PR #100) | #74؛ دورة التدقيق الكاملة |
 | `/api/notes/{id}/start-review/approve/return/release-review` | Partial | 70 |
 | `/api/notes/incomplete-indicators` | Gap | 70 |
 | `/api/notes/{id}/attachment(s)` | Internal/partial | 71 |
 | `/api/notes/{id}/source/**` | Partial | 71 |
 | `/api/notes/**/link*`, `duplicates/**` | Partial/Internal | 72 |
-| `/api/dashboard/snapshot`, `lookups` | Preview only, ADMIN; CI success | 74 full roles/filters parity |
+| `/api/dashboard/snapshot`, `lookups` | Verified ADMIN-only preview (PR #99), no production release | #78 full roles/filters parity |
 | `/api/dashboard/company-metrics/review-queue/company-monthly` | Partial/Internal/Gap | 74 |
 | `/api/reports/**` | Gap | 75–76 |
 | `/api/dashboard/company-report.*` | Gap | 76 |
-| `/api/system/health`, `/api/admin/system-status` | Preview working | 77/80 production observability |
+| `/api/system/health`, `/api/admin/system-status` | Verified preview, all five access states (PR #92) | #81/#84 production observability |
 | `/api/setup/**` | Replaced in Spring browser with Docker config | 78 document old contracts and policy |
 | `/api/updates/**`, `/api/admin/updates/**`, `/packages/**` | Gap | 78 decide replacement/required compatibility |
 | Docker/CI/Portainer | Preview CI works; production not deployed | 79–82 |
 
-**لا توسم أي خانة Verified قبل اختبار المستخدم الحقيقي على الواجهة وقاعدة البيانات.**
+**لا توسم أي خانة Verified قبل اختبار الواجهة وقاعدة البيانات في نطاقها المحدد.** نجاح القراءة لا يعني قبول الكتابة. جميع الأدلة المرحلية في مصفوفة القبول، والتحقق النهائي لنفس SHA في #72. بيئة Windows المحلية والإنتاج غير معتمدتين من CI.

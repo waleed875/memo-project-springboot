@@ -20,8 +20,8 @@ The existing legacy-migrations-ci.yml runs these seven classes explicitly with t
 
 The test service is a disposable GitHub-hosted PostgreSQL instance only; never enable this test flag against production or a local database containing data.
 
-**Status:** classification complete; execution on the new PR pending CI evidence. No claim that all 40 have passed in the new run. This does not open legacy note APIs or certify React behavior.
+**Status:** classification and execution complete: [PR #88 full-schema run 46840069992](https://github.com/waleed875/memo-project-springboot/actions/runs/46840069992) confirmed 40/40 executed with zero skips/failures/errors; merged `4081a11105d128e09fd377cd12dbc456f2e09718`. This does not open legacy note APIs or certify React behavior.
 
 ## Next work
 
-Inspect the new gate's real reports and fix failures before merge. Then extend full-stack account-management browser acceptance and same-SHA orchestration of existing backend, frontend, Docker and parity workflows. Record evidence and remaining gaps in #72.
+The dedicated full-schema gate is included in the unified workflow from PR #97 (seven gates passed in run 46851466264). Re-run all gates on the final combined revision; inspect reports and record the exact SHA in #72. Full-schema success is not legacy editor UI acceptance.

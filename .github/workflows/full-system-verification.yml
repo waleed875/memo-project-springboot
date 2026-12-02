@@ -2,6 +2,11 @@ name: Full system verification (MEMO-68C)
 
 on:
   workflow_dispatch:
+  # Run on the exact merged revision when this gate itself changes.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/full-system-verification.yml'
   pull_request:
     paths:
       - '.github/workflows/full-system-verification.yml'
