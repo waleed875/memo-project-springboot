@@ -119,6 +119,23 @@ jobs:
           curl -sS -o /dev/null -w '%{http_code}' -b "$entryJar" http://127.0.0.1:8081/api/admin/users | grep -qx '403'
           curl -sS -o /dev/null -w '%{http_code}' -b "$entryJar" http://127.0.0.1:8081/api/admin/roles | grep -qx '403'
 
+      - name: Verify frontend proxy recovery after API recreation
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          frontend=$(docker compose "${files[@]}" ps -q memo-frontend)
+          docker compose "${files[@]}" up -d --no-deps --no-build --force-recreate memo-api
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:8081/api/system/health | grep -q '"backend":"UP"'; then
+              test "$frontend" = "$(docker compose "${files[@]}" ps -q memo-frontend)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Frontend could not reconnect to the recreated API' >&2
+          exit 1
+
       - name: Preview diagnostics on failure
         if: failure()
         run: docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml logs --tail=200

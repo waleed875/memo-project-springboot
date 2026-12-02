@@ -19,6 +19,7 @@ function classifySnapshotError(error: unknown): DashboardSnapshotError {
     if (error.status === 403) return { message: t('snapshot.forbidden'), status: error.status, code: error.code, correlationId: error.correlationId }
     // 1.2.1: حد الطلبات (429) رسالة مفهومة بدل نص الخادم الخام.
     if (error.status === 429) return { message: t('snapshot.rateLimited'), status: error.status, code: error.code, correlationId: error.correlationId }
+    if (error.status === 502 || error.status === 503) return { message: t('snapshot.serviceUnavailable'), status: error.status, code: error.code, correlationId: error.correlationId }
     if (error.status === 408 || error.status === 504) return { message: t('snapshot.timeout'), status: error.status, code: error.code, correlationId: error.correlationId }
     if (error.kind === 'network') return { message: t('snapshot.networkError'), status: error.status, code: error.code, correlationId: error.correlationId }
     if (error.kind === 'invalid-json' || error.kind === 'invalid-response') return { message: t('snapshot.invalidResponse'), status: error.status, code: error.code, correlationId: error.correlationId }
@@ -62,7 +63,17 @@ export function useDashboardData(filters: DashboardFilters, enabled = true) {
 
     if (requestId !== requestIdRef.current || controller.signal.aborted) return
 
-    setIsConnected(healthResult.status === 'fulfilled' && healthResult.value.status !== 'error')
+    // A successful snapshot (including a reported query failure) proves that
+    // the backend responded, even if its separate health probe failed.
+    // Authorization and validation errors also must not look like a DB outage.
+    const snapshotResponded = snapshotResult.status === 'fulfilled' ||
+      (snapshotResult.reason instanceof ApiRequestError &&
+        snapshotResult.reason.kind === 'http' &&
+        [400, 401, 403, 429].includes(snapshotResult.reason.status ?? 0))
+    setIsConnected(
+      (healthResult.status === 'fulfilled' && healthResult.value.status !== 'error') ||
+      snapshotResponded,
+    )
 
     if (snapshotResult.status === 'rejected') {
       const failure = classifySnapshotError(snapshotResult.reason)

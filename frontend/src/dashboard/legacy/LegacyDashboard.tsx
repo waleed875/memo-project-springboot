@@ -122,7 +122,7 @@ export function LegacyDashboard({ config, onEditConnection }: LegacyDashboardPro
   const [lookups, setLookups] = useState<DashboardLookups | null>(null)
   const [activeSection, setActiveSection] = useState<LegacySectionKey>(DEFAULT_SECTION)
   const [isPrinting, setIsPrinting] = useState(false)
-  const { data, isConnected, isLoading, lastUpdated, snapshotError, refreshNow } = useDashboardData(filters, lookups !== null)
+  const { data, isConnected, isLoading, lastUpdated, snapshotError, isStale, refreshNow } = useDashboardData(filters, lookups !== null)
 
   const isDisplayMode = new URLSearchParams(window.location.search).get('display') === '1'
   const showAllSections = isDisplayMode || isPrinting
@@ -243,6 +243,12 @@ export function LegacyDashboard({ config, onEditConnection }: LegacyDashboardPro
           </section>
         )}
         {data && data.companies.length > 0 && <CompanyDirectory companies={data.companies} filters={filters} />}
+        {data && isStale && (
+          <div role="status" className="rounded-xl border app-border app-surface-muted px-4 py-3 text-sm app-text">
+            {t('snapshot.stale')}
+            {snapshotError && <span> — {snapshotError.message}</span>}
+          </div>
+        )}
         {data ? (
           <>
             {!showAllSections && <LegacySectionNav activeSection={activeSection} onChange={setActiveSection} />}
