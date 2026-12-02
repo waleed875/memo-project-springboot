@@ -9,14 +9,14 @@ This is an inventory of delivered code and historical evidence, not a claim of n
 - F: [full legacy schema 46840069992](https://github.com/waleed875/memo-project-springboot/actions/runs/46840069992), all 40 gated cases executed and passed. Internal service evidence is not UI acceptance.
 - D: [Docker smoke 46840069245](https://github.com/waleed875/memo-project-springboot/actions/runs/46840069245), successful retry on PR #88, original 68A/B HTTP smoke.
 - W: [dashboard database and browser parity 46828710211](https://github.com/waleed875/memo-project-springboot/actions/runs/46828710211), five Chromium cases against the dedicated legacy React harness, not all screens of the Docker build.
-- U: [frontend verification 46843167460](https://github.com/waleed875/memo-project-springboot/actions/runs/46843167460), PR #89 head, unit/build evidence only. Full account browser acceptance remains in #89.
+- U: [frontend verification 46843167460](https://github.com/waleed875/memo-project-springboot/actions/runs/46843167460), PR #89 head, unit/build evidence only. [A: real Docker account browser acceptance 46843167238](https://github.com/waleed875/memo-project-springboot/actions/runs/46843167238) passed (1 lifecycle scenario, Retry-After respected); PR #89 merged at e20b4a729f419b2cf41c20c614d7516adb841b64.
 
 ## Screen-to-contract inventory
 
 | React screen / query | Exposed contract and restriction | Existing evidence | Remaining browser acceptance / work package |
 |---|---|---|---|
-| AdminLoginPage / startup | /api/admin/csrf, login, session, logout; /api/auth/change-password; public transport, credentials and CSRF enforced | B LegacyAuthControllerTest 7, IdentityPostgresIT 7; D | full lifecycle PR #89, reload, logout, roles; no live production claim |
-| AdminConsolePage users / view=admin | GET users/roles, POST users, PUT users/{id}, POST users/{id}/reset-password; ADMIN only | B AdminUserControllerTest 6, IdentityPostgresIT 7; D; #90 | PR #89; assert direct route denial for non-ADMIN |
+| AdminLoginPage / startup | /api/admin/csrf, login, session, logout; /api/auth/change-password; public transport, credentials and CSRF enforced | B LegacyAuthControllerTest 7, IdentityPostgresIT 7; D | A: admin login, DATA_ENTRY/REVIEWER/VIEWER sessions, forced password rotation and re-login; explicit logout and other screens remain open |
+| AdminConsolePage users / view=admin | GET users/roles, POST users, PUT users/{id}, POST users/{id}/reset-password; ADMIN only | B AdminUserControllerTest 6, IdentityPostgresIT 7; D; #90 | A: create/edit/disable/reactivate/reset, three non-admin role sessions, direct denial, sole-admin protection; #90 concurrency |
 | MainPage / default | GET notes, approved filter, review-queue, companies/factories | B note/master cases below | all roles; non-empty seeded results; unavailable metric must not masquerade as zero; verify role-specific quick links |
 | MemosPage / view=memos | GET notes, notes/{id}; all authenticated roles, DATA_ENTRY forced to own notes by NoteSearchService and NoteDetailsQueryService | B NoteSearchServiceTest 4, NoteSearchControllerTest 4, NoteSearchPostgresIT 5; NoteDetailsQueryServiceTest 4, NoteDetailsControllerTest 4, NoteDetailsPostgresIT 3 | search and detail for four roles; own/other notes, filters/pagination; guest denied; #73 for save/edit contract |
 | MemoEditorModal / create/edit | legacy POST /api/notes and PUT /api/notes/{id} remain denied; internal create/edit/link/media are restricted separate contracts | F | unavailable legacy saves must not be called verified; #73, #75, #76; don't bypass guard |
@@ -44,7 +44,7 @@ A=ADMIN, R=REVIEWER, E=DATA_ENTRY, V=VIEWER, G=guest. This is the reviewed targe
 | /api/system/health | 200 | 200 | 200 | 200 | 200 |
 | /api/admin/system-status | 200 | 403 | 403 | 403 | 401 |
 
-Use real sessions and CSRF through Nginx; seed deterministic, non-empty fixtures on disposable CI PostgreSQL only. Assert JSON shapes and row identities, not status codes alone. Validate denied mutation requests and absence of side effects. Capture JUnit reports/trace on failure. Use existing account browser runner after PR #89 is accepted; avoid duplicate bootstrap and respect Retry-After. No production DB or volume deletion.
+Use real sessions and CSRF through Nginx; seed deterministic, non-empty fixtures on disposable CI PostgreSQL only. Assert JSON shapes and row identities, not status codes alone. Validate denied mutation requests and absence of side effects. Capture JUnit reports/trace on failure. Reuse existing account browser runner from merged PR #89; avoid duplicate bootstrap and respect Retry-After. No production DB or volume deletion.
 
 ## Source review findings (not yet fixed or browser-verified)
 
@@ -53,4 +53,4 @@ Use real sessions and CSRF through Nginx; seed deterministic, non-empty fixtures
 3. Header currently offers analytics and reports to all authenticated roles although snapshot is admin-only preview and reports are incomplete. Route and availability messaging require review in current stabilization; actual future functionality belongs to the already registered MEMO-74/75/76 issues.
 4. AdminConsolePage's audit/system tabs still call denied legacy endpoints; those are recorded in #81, not completed by account-management verification.
 
-Next: verify PR #89 on current head, then add browser cases for SystemStatusPage and read-only notes/master matrix. Update this inventory with real CI evidence per accepted slice; do not mark the parent task complete until every gate is satisfied.
+Next: add browser cases for SystemStatusPage and read-only notes/master matrix. Update this inventory with real CI evidence per accepted slice; do not mark the parent task complete until every gate is satisfied.
