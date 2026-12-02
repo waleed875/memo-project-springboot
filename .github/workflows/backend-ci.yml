@@ -1,5 +1,6 @@
 name: Backend verification
 on:
+  workflow_call:
   push:
     paths:
       - 'backend/**'
@@ -28,3 +29,12 @@ jobs:
         run: docker info
       - name: Unit tests, PostgreSQL integration tests and package
         run: mvn -B -ntp -f backend/pom.xml verify
+      - name: Upload backend test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-verification-reports
+          path: |
+            backend/target/surefire-reports/
+            backend/target/failsafe-reports/
+          if-no-files-found: warn
