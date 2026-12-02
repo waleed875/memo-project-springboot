@@ -27,9 +27,7 @@ export function initialDraftFields(note: NoteModel, definitions: NoteTypeFieldMo
 
 export function ownerDraftBody(note: NoteModel, values: DraftFields, notes: string | null, saveAsDraft: boolean) {
   if (note.status !== 'DRAFT' && note.status !== 'RETURNED_FOR_CORRECTION') throw new Error('حالة المذكرة لا تسمح بالتعديل.')
-  // The existing draft command clears return_reason even for saveAsDraft.
-  // Until the return workflow is extended, only resubmit a returned memo.
-  if (note.status === 'RETURNED_FOR_CORRECTION' && saveAsDraft) throw new Error('أعد إرسال المذكرة المعادة بعد التصحيح للحفاظ على سياق الإرجاع حتى الإرسال.')
+  // A returned memo stays returned when saving correction progress.
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(note.updatedAt)) {
     throw new Error('نسخة المذكرة غير صالحة. أعد تحميلها قبل التعديل.')
   }
