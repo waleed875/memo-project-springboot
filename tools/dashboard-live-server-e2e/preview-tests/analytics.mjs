@@ -1,0 +1,109 @@
+import { expect, test } from '@playwright/test';
+
+const snapshotPath = '/api/dashboard/snapshot';
+const lookupsPath = '/api/dashboard/lookups';
+const unavailable = 'التحليلات البيانية متاحة لمدير النظام فقط في هذه المرحلة.';
+const unsupported = ['/api/dashboard/review-queue', '/api/dashboard/company-monthly'];
+
+async function json(page, path) {
+  const response = await page.request.get(path);
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+function snapshotResponse(page, companyId) {
+  return page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === snapshotPath && (companyId === undefined || url.searchParams.get('companyId') === companyId);
+  });
+}
+export async function verifyAnalyticsAdmin(ownerPage, catalog) {
+  return test.step('actual built analytics and central snapshot with real data', async () => {
+    const page = await ownerPage.context().newPage();
+    const errors = [];
+    const unexpected = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (unsupported.includes(path)) unexpected.push(path);
+    });
+    try {
+      const expected = await json(page, snapshotPath + '?dateBasis=WritingDate&companyId=' + catalog.company.id);
+      expect(expected.isHealthy).toBe(true);
+      expect(expected.summary.totalNotes).toBe(2);
+      expect(expected.companies.some(item => item.id === catalog.company.id && item.noteCount === 2)).toBe(true);
+      const lookups = await json(page, lookupsPath);
+      expect(lookups.companies.map(item => item.id)).toEqual(expect.arrayContaining([catalog.company.id, catalog.second.id]));
+      await page.goto('/?view=analytics&dateBasis=WritingDate&companyId=' + catalog.company.id);
+      const summary = page.locator('#legacy-panel-summary');
+      await expect(summary).toBeVisible();
+      await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+      await page.locator('#legacy-tab-recent').click();
+      for (const number of ['88064101', '88064102']) {
+        await expect(page.locator('#legacy-panel-recent').getByRole('cell', { name: number, exact: true })).toBeVisible();
+      }
+      await page.locator('#legacy-tab-summary').click();
+      const companySelect = page.locator('select').filter({ has: page.locator('option[value="' + catalog.second.id + '"]') });
+      await expect(companySelect).toHaveValue(catalog.company.id);
+      const emptyResponse = snapshotResponse(page, catalog.second.id);
+      await companySelect.selectOption(catalog.second.id);
+      const empty = await emptyResponse;
+      expect(empty.status()).toBe(200);
+      expect((await empty.json()).summary.totalNotes).toBe(0);
+      await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('0');
+
+      // Central general tab intentionally ignores filters.
+      const all = await json(page, snapshotPath + '?dateBasis=WritingDate');
+      expect(all.summary.totalNotes).toBe(2);
+      await page.goto('/?view=central&centralTab=general');
+      await expect(page.locator('.central-kpi-card').first().locator('.central-kpi-value')).toHaveText('2');
+      await expect(page.getByRole('rowheader', { name: catalog.company.name, exact: true })).toBeVisible();
+      const tabs = page.getByRole('tablist');
+      await tabs.getByRole('tab').nth(1).click();
+      await expect(page.locator('.central-kpi-grid')).toBeVisible();
+      await tabs.getByRole('tab').nth(2).click();
+      // Select the populated company using the shared filter bar.
+      const selected = page.locator('select').filter({ has: page.locator('option[value="' + catalog.company.id + '"]') }).first();
+      await selected.selectOption(catalog.company.id);
+      await expect(page.getByText('يعرض الرسم حجم المذكرات من اللقطة الحالية؛ تفاصيل الجودة الشهرية غير متاحة بعد في نسخة Spring Boot.')).toBeVisible();
+      await tabs.getByRole('tab').nth(3).click();
+      await expect(page.getByText('طابور التدقيق التحليلي غير متاح بعد في نسخة Spring Boot. استخدم طابور التدقيق من القائمة الرئيسية.')).toBeVisible();
+      expect(unexpected).toEqual([]);
+      expect(errors).toEqual([]);
+    } catch (error) {
+      const diagnostic = JSON.stringify({ url: page.url(), headings: await page.getByRole('heading').allTextContents(), errors, unexpected });
+      console.error('Analytics browser diagnostics:', diagnostic);
+      await test.info().attach('analytics-admin', { body: diagnostic, contentType: 'application/json' });
+      throw error;
+    } finally {
+      await page.close();
+    }
+  });
+}
+export async function verifyAnalyticsDenied(ownerPage, role) {
+  return test.step('analytics boundary: ' + role, async () => {
+    const page = await ownerPage.context().newPage();
+    const requests = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path === snapshotPath || path === lookupsPath) requests.push(path);
+    });
+    try {
+      for (const path of [snapshotPath, lookupsPath]) {
+        expect((await page.request.get(path)).status(), path).toBe(role === 'GUEST' ? 401 : 403);
+      }
+      for (const view of ['analytics', 'central']) {
+        await page.goto('/?view=' + view);
+        if (role === 'GUEST') {
+          await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+        } else {
+          await expect(page.getByRole('alert').filter({ hasText: unavailable })).toBeVisible();
+          await expect(page.getByRole('button', { name: /التحليلات البيانية/ })).toHaveCount(0);
+        }
+        await expect(page.locator('.legacy-dashboard, .central-board')).toHaveCount(0);
+      }
+      expect(requests).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+}

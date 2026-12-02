@@ -93,7 +93,7 @@ export function Header({
     { id: 'incomplete', label: 'مؤشرات غير مكتملة', icon: '⚠️', visible: isDataEntry || isReviewer || isAdmin },
     { id: 'reports', label: 'مركز التقارير', icon: '📑', visible: true },
     { id: 'master', label: 'البيانات الأساسية', icon: '🏢', visible: isAdmin || isReviewer },
-    { id: 'analytics', label: 'التحليلات البيانية', icon: '📊', visible: true },
+    { id: 'analytics', label: 'التحليلات البيانية', icon: '📊', visible: import.meta.env.VITE_MEMO_BACKEND !== 'spring' || isAdmin },
     { id: 'admin', label: 'لوحة الإدارة', icon: '⚙️', visible: isAdmin },
   ]
 
