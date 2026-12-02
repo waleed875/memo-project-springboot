@@ -27,6 +27,7 @@ import type {
 import { t } from '../i18n'
 import { decodeNoteIndicators } from './indicatorValues'
 import type { BasicCreateAttempt } from './basicNoteCreate'
+import type { OwnerDraftBody } from './ownerDraftEdit'
 
 export interface SetupPayload {
   host: string
@@ -480,6 +481,15 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     })
     if (result?.id !== command.noteId) {
       throw new ApiRequestError('تعذر تأكيد نتيجة حفظ المذكرة. أعد المحاولة بالبيانات نفسها.', 200, 'invalid_create_result', null, 'invalid-response')
+    }
+    return result
+  },
+  async editOwnerDraft(id: string, command: OwnerDraftBody): Promise<{ id: string; status: string; updatedAt: string; message: string }> {
+    const result = await requestJson<{ id: string; status: string; updatedAt: string; message: string }>(`/api/internal/notes/${id}/draft`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
+    })
+    if (result?.id !== id || typeof result.updatedAt !== 'string' || !['DRAFT', 'COMPLETE', 'HAS_ERRORS'].includes(result.status)) {
+      throw new ApiRequestError('تعذر تأكيد نتيجة التعديل. تحقق من المذكرة بعد إعادة التحميل.', 200, 'invalid_edit_result', null, 'invalid-response')
     }
     return result
   },
