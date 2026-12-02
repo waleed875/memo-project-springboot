@@ -151,8 +151,13 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
             submittedMeta == null ? existing.arrivalAt() : submittedMeta.arrivalAt(),
             command.saveAsDraft(), command.markAllIndicatorsCorrect(), baseIndicators);
         NoteSavePolicy.validate(candidate, definitions, today);
-        NoteStatus status = NoteSavePolicy.calculateStatus(
-            definitions, baseIndicators, command.saveAsDraft());
+        // Saving correction progress must not hide the reviewer's reason or
+        // put the note back into the review queue. Only explicit resubmission
+        // clears the current return state (the original history is retained).
+        boolean preserveReturn = command.saveAsDraft()
+            && existing.status() == NoteStatus.RETURNED_FOR_CORRECTION;
+        NoteStatus status = preserveReturn ? NoteStatus.RETURNED_FOR_CORRECTION
+            : NoteSavePolicy.calculateStatus(definitions, baseIndicators, command.saveAsDraft());
         if (!command.saveAsDraft() && status == NoteStatus.DRAFT) {
             throw new NoteSaveValidationException(
                 "لا يمكن إرسال المذكرة قبل مراجعة جميع البنود الإلزامية.");
@@ -169,11 +174,13 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
         int updated = jdbc.update("""
             update core.notes
                set notes = ?, status = ?, reviewer_id = null,
-                   review_started_at = null, return_reason = null, updated_by = ?
+                   review_started_at = null,
+                   return_reason = case when ? then return_reason else null end,
+                   updated_by = ?
              where id = ? and not is_deleted and created_by = ?
                and updated_at = ?
                and status in ('DRAFT', 'RETURNED_FOR_CORRECTION')
-            """, command.notes(), status.name(), actor, command.noteId(), actor,
+            """, command.notes(), status.name(), preserveReturn, actor, command.noteId(), actor,
             command.expectedUpdatedAt());
         if (updated != 1) {
             throw new NoteDraftEditConflict("تغيرت حالة المذكرة أثناء الحفظ.");
