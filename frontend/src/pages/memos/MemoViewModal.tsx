@@ -16,7 +16,14 @@ interface MemoViewModalProps {
   onStatusChanged?: () => void;
 }
 
-export const MemoViewModal: React.FC<MemoViewModalProps> = ({
+// Each opening owns its detail, review-dialog and attachment state.
+// A slow response from a previously opened memo must never replace the next memo.
+export const MemoViewModal: React.FC<MemoViewModalProps> = (props) => {
+  if (!props.isOpen || !props.noteId) return null;
+  return <MemoViewContent key={props.noteId} {...props} />;
+};
+
+const MemoViewContent: React.FC<MemoViewModalProps> = ({
   isOpen,
   onClose,
   noteId,
