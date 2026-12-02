@@ -90,6 +90,11 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
             throw new NoteSaveValidationException(
                 "تغيير الشركة أو النوع أو المعمل أو الخط غير متاح في تعديل الرقم والتواريخ.");
         }
+        if (submittedMeta != null && submittedMeta.preserveNoteType()
+            && !java.util.Objects.equals(submittedMeta.noteTypeId(), existing.typeId())) {
+            throw new NoteSaveValidationException(
+                "تغيير نوع المذكرة يتطلب معالجة تعريفات المؤشرات أولاً.");
+        }
         boolean changingIdentity = submittedMeta != null
             && (!submittedMeta.companyId().equals(existing.companyId())
                 || !submittedMeta.noteTypeId().equals(existing.typeId()));
@@ -143,6 +148,21 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
         Set<UUID> active = new HashSet<>();
         for (var definition : definitions) {
             if (definition.isActive()) active.add(definition.fieldId());
+        }
+        // Facility edits must not implicitly discard historical indicator
+        // values or accept a catalog that changed since the editor loaded.
+        if (submittedMeta != null && submittedMeta.preserveNoteType()
+            && !submittedMeta.preserveCatalogIdentity()) {
+            Set<UUID> supplied = new HashSet<>();
+            for (var value : command.fieldValues()) supplied.add(value.fieldId());
+            List<UUID> historical = jdbc.query("""
+                select field_id from core.note_field_values
+                where note_id = ? order by field_id for update
+                """, (rs, row) -> rs.getObject(1, UUID.class), command.noteId());
+            if (!supplied.equals(active) || !active.containsAll(historical)) {
+                throw new NoteDraftEditConflict(
+                    "تغيرت تعريفات بنود الفحص؛ أعد تحميل المذكرة قبل تغيير المنشأة.");
+            }
         }
         // C# SaveNote filters incoming indicators by currently effective fields.
         List<NoteDraftEditCommand.IndicatorInput> values = command.fieldValues().stream()
