@@ -321,8 +321,8 @@ export const MemosPage: React.FC = () => {
                 </option>
               ))}
             </select>
-          </div
-          )}>
+          </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">أساس التاريخ</label>
