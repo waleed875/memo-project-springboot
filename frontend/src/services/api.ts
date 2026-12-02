@@ -26,6 +26,7 @@ import type {
 } from '../types/memo'
 import { t } from '../i18n'
 import { decodeNoteIndicators } from './indicatorValues'
+import type { BasicCreateAttempt } from './basicNoteCreate'
 
 export interface SetupPayload {
   host: string
@@ -470,6 +471,17 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   },
   getNoteById(id: string): Promise<NoteModel> {
     return this.getNote(id)
+  },
+  async createBasicNote(command: BasicCreateAttempt['command']): Promise<{ id: string; message: string }> {
+    const result = await requestJson<{ id: string; message: string }>('/api/internal/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(command),
+    })
+    if (result?.id !== command.noteId) {
+      throw new ApiRequestError('تعذر تأكيد نتيجة حفظ المذكرة. أعد المحاولة بالبيانات نفسها.', 200, 'invalid_create_result', null, 'invalid-response')
+    }
+    return result
   },
   saveNote(request: { note: NoteModel; saveAsDraft?: boolean; relatedNoteId?: string; markAllIndicatorsCorrect?: boolean; relatedNoteIds?: string[] }): Promise<{ id: string; message: string }> {
     return requestJson<{ id: string; message: string }>('/api/notes', {

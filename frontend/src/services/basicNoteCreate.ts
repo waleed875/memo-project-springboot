@@ -1,0 +1,72 @@
+import type { NoteModel } from '../types/memo'
+import { encodeIndicatorValue } from './indicatorValues'
+
+export type BasicCreateInput = {
+  note: NoteModel
+  saveAsDraft: boolean
+  selectedFileCount: number
+  duplicateDetected: boolean
+}
+
+// The supported subset is intentionally explicit. No legacy metadata,
+// actor, timestamps, approval, source or attachment fields cross this boundary.
+export function basicCreateBody(input: BasicCreateInput) {
+  const { note } = input
+  if (input.selectedFileCount || note.attachmentFileName || note.attachmentContentType || note.imagePath || note.filePath) {
+    throw new Error('حفظ المرفقات غير متاح بعد في هذا المسار. أزل المرفقات قبل الحفظ أو احتفظ بالبيانات حتى يكتمل دعمها.')
+  }
+  if (note.isLoot || note.isInvoice || note.relatedNoteIds?.length || note.duplicateReason) {
+    throw new Error('حفظ الغنائم والفواتير والربط وتصنيف التكرار غير متاح بعد في هذا المسار.')
+  }
+  if (input.duplicateDetected) throw new Error('يوجد رقم مكرر. معالجة التكرار من الواجهة غير متاحة بعد.')
+  return {
+    candidate: {
+      noteNumber: note.noteNumber,
+      companyId: note.companyId,
+      noteTypeId: note.noteTypeId,
+      factoryId: note.factoryId || null,
+      productionLineId: note.productionLineId || null,
+      writingDate: note.writingDate || null,
+      arrivalAt: note.arrivalAt,
+      saveAsDraft: input.saveAsDraft,
+      markAllIndicatorsCorrect: false,
+      fieldValues: note.fieldValues.map(field => ({
+        fieldId: field.fieldId,
+        value: encodeIndicatorValue(field.fieldValue),
+        inactiveReason: field.inactiveReason ?? null,
+      })),
+    },
+    notes: note.notes ?? null,
+    relatedNoteIds: [] as string[],
+    duplicateResolution: null,
+  }
+}
+
+function newUuid(): string {
+  // LAN deployments may use ordinary HTTP, where randomUUID is unavailable.
+  // getRandomValues still provides cryptographically strong random bytes.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
+export type BasicCreateAttempt = {
+  fingerprint: string
+  command: ReturnType<typeof basicCreateBody> & { operationId: string; noteId: string }
+}
+
+export function prepareBasicCreate(input: BasicCreateInput, previous: BasicCreateAttempt | null): BasicCreateAttempt {
+  // A successful prior write may itself appear in the duplicate lookup.
+  // Only retry the exact original command in that case; server checks remain authoritative.
+  const body = basicCreateBody({ ...input, duplicateDetected: previous ? false : input.duplicateDetected })
+  const fingerprint = JSON.stringify(body)
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) {
+      throw new Error('نتيجة الحفظ السابق غير مؤكدة. أعد المحاولة بالبيانات نفسها، أو تحقق من سجل المذكرات قبل بدء عملية جديدة.')
+    }
+    return previous
+  }
+  return { fingerprint, command: { operationId: newUuid(), noteId: newUuid(), ...body } }
+}

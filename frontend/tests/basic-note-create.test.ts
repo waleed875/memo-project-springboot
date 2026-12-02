@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../src/services/api'
+import { prepareBasicCreate, basicCreateBody, type BasicCreateInput } from '../src/services/basicNoteCreate'
+import { IndicatorValue } from '../src/types/memo'
+
+const input = (): BasicCreateInput => ({
+  note: {
+    id: 'ignored', noteNumber: '١٢٣', companyId: 'company', companyName: 'company name',
+    noteTypeId: 'type', noteTypeName: 'type name', arrivalAt: '2026-11-24',
+    writingDate: '2026-11-20', status: 'DRAFT', createdAt: '', updatedAt: '',
+    createdBy: 'untrusted-client-actor', notes: 'ملاحظة',
+    fieldValues: [{ id: 'ignored-field', noteId: 'ignored', fieldId: 'field', fieldName: 'فحص',
+      fieldValue: IndicatorValue.Incorrect, inactiveReason: 'سبب الخطأ' }],
+    reviewHistory: [], relatedNoteIds: [],
+  },
+  saveAsDraft: true, selectedFileCount: 0, duplicateDetected: false,
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('restricted basic note create', () => {
+  it('maps only supported data and preserves indicator comments', () => {
+    expect(basicCreateBody(input())).toEqual({
+      candidate: {
+        noteNumber: '١٢٣', companyId: 'company', noteTypeId: 'type',
+        factoryId: null, productionLineId: null, writingDate: '2026-11-20', arrivalAt: '2026-11-24',
+        saveAsDraft: true, markAllIndicatorsCorrect: false,
+        fieldValues: [{ fieldId: 'field', value: 'Incorrect', inactiveReason: 'سبب الخطأ' }],
+      },
+      notes: 'ملاحظة', relatedNoteIds: [], duplicateResolution: null,
+    })
+  })
+  it('uses the same two UUIDs for identical retries even if the duplicate lookup now sees the memo', () => {
+    const first = prepareBasicCreate(input(), null)
+    expect(first.command.operationId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(first.command.noteId).not.toBe(first.command.operationId)
+    expect(prepareBasicCreate({ ...input(), duplicateDetected: true }, first)).toBe(first)
+    expect(prepareBasicCreate(input(), null).command.noteId).not.toBe(first.command.noteId)
+  })
+  it('blocks changes after an uncertain response', () => {
+    const first = prepareBasicCreate(input(), null)
+    const changed = input()
+    changed.note.fieldValues[0].inactiveReason = 'تعديل'
+    expect(() => prepareBasicCreate(changed, first)).toThrow('غير مؤكدة')
+    expect(() => prepareBasicCreate({ ...input(), saveAsDraft: false }, first)).toThrow('غير مؤكدة')
+  })
+  it.each([
+    { isLoot: true }, { isInvoice: true }, { relatedNoteIds: ['target'] },
+    { duplicateReason: 'سبب' }, { attachmentFileName: 'example.pdf' },
+  ])('rejects unsupported input %j before creating a command', flags => {
+    const current = input()
+    Object.assign(current.note, flags)
+    expect(() => prepareBasicCreate(current, null)).toThrow('غير متاح')
+  })
+  it('rejects pending media and known duplicates rather than silently dropping them', () => {
+    expect(() => prepareBasicCreate({ ...input(), selectedFileCount: 1 }, null)).toThrow('المرفقات')
+    expect(() => prepareBasicCreate({ ...input(), duplicateDetected: true }, null)).toThrow('مكرر')
+  })
+  it('uses the authenticated CSRF-protected internal route and validates returned identity', async () => {
+    const { command } = prepareBasicCreate(input(), null)
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === '/api/admin/csrf') return new Response(JSON.stringify({ token: 'test-csrf' }))
+      return new Response(JSON.stringify({ id: command.noteId, message: 'saved' }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await api.createBasicNote(command)).id).toBe(command.noteId)
+    const call = fetchMock.mock.calls.find(([url]) => url === '/api/internal/notes')
+    expect(call).toBeDefined()
+    const init = call![1] as RequestInit
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('same-origin')
+    expect(new Headers(init.headers).get('X-CSRF-TOKEN')).toBe('test-csrf')
+    expect(JSON.parse(init.body as string)).toEqual(command)
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ id: 'wrong' })))
+    await expect(api.createBasicNote(command)).rejects.toMatchObject({ code: 'invalid_create_result' })
+  })
+})
