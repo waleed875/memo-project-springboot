@@ -278,6 +278,62 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
             """, Integer.class, id, company.toString(), newCompany.toString()));
     }
 
+    @Test void restrictedNumberDateEditPreservesCatalogAndReturnState() {
+        UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
+        UUID exit = note(exitType, "COMPLETE");
+        jdbc.update("update core.notes set return_reason=?, attachment_data=? where id=?",
+            "تصحيح الرقم", PDF, id);
+        jdbc.update("""
+            insert into core.note_links(source_note_id, related_note_id, created_by)
+            values (?, ?, ?)
+            """, id, exit, user);
+        var metadata = new NoteDraftMetadata("٨١٢٣٤٥", company, entryType, null, null,
+            java.time.LocalDate.of(2026, 11, 18),
+            java.time.LocalDate.of(2026, 11, 24), true);
+        assertEquals("RETURNED_FOR_CORRECTION", service.edit(actor, withMetadata(id, metadata)).status().name());
+        assertEquals("٨١٢٣٤٥", jdbc.queryForObject(
+            "select note_number from core.notes where id=?", String.class, id));
+        assertEquals(812345L, jdbc.queryForObject(
+            "select note_number_value from core.notes where id=?", Long.class, id));
+        assertEquals(java.time.LocalDate.of(2026, 11, 18), jdbc.queryForObject(
+            "select writing_date from core.notes where id=?", java.time.LocalDate.class, id));
+        assertEquals(company, jdbc.queryForObject(
+            "select company_id from core.notes where id=?", UUID.class, id));
+        assertEquals("تصحيح الرقم", jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertArrayEquals(PDF, jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?", byte[].class, id));
+        assertEquals(1, links(id));
+        assertEquals(1, sourceRefs(id));
+    }
+
+    @Test void restrictedMetadataCannotChangeCatalogOrBypassDuplicateAndDateValidation() {
+        UUID id = note(entryType, "DRAFT");
+        UUID other = note(entryType, "COMPLETE");
+        UUID otherCompany = UUID.randomUUID();
+        jdbc.update("insert into core.companies(id,name) values (?, 'Other company')", otherCompany);
+        String duplicate = jdbc.queryForObject(
+            "select note_number from core.notes where id=?", String.class, other);
+        String before = jdbc.queryForObject(
+            "select note_number from core.notes where id=?", String.class, id);
+        var writing = java.time.LocalDate.of(2026, 11, 20);
+        var arrival = java.time.LocalDate.of(2026, 11, 24);
+        for (var metadata : List.of(
+            new NoteDraftMetadata("81234567", otherCompany, entryType, null, null, writing, arrival, true),
+            new NoteDraftMetadata("81234567", company, exitType, null, null, writing, arrival, true),
+            new NoteDraftMetadata("81234567", company, entryType, UUID.randomUUID(), null, writing, arrival, true),
+            new NoteDraftMetadata("81234567", company, entryType, null, UUID.randomUUID(), writing, arrival, true),
+            new NoteDraftMetadata(duplicate, company, entryType, null, null, writing, arrival, true),
+            new NoteDraftMetadata("81234567", company, entryType, null, null, arrival, writing, true),
+            new NoteDraftMetadata("81234567", company, entryType, null, null, writing, arrival.plusDays(2), true))) {
+            assertThrows(NoteSaveValidationException.class, () -> service.edit(actor, withMetadata(id, metadata)));
+        }
+        assertEquals(before, jdbc.queryForObject(
+            "select note_number from core.notes where id=?", String.class, id));
+        assertEquals(0, count("core.note_review_history", "note_id", id));
+        assertEquals(0, count("audit.logs", "record_id", id));
+    }
+
     @Test void refusesDuplicateNumberWithoutAuditOrMetadataMutation() {
         UUID existing = note(entryType, "COMPLETE");
         UUID edited = note(entryType, "DRAFT");
