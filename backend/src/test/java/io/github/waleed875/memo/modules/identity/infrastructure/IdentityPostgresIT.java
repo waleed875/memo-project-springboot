@@ -3,6 +3,8 @@ package io.github.waleed875.memo.modules.identity.infrastructure;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.waleed875.memo.modules.identity.application.IdentityApplicationService;
+import io.github.waleed875.memo.modules.identity.application.AdminOnlyOperation;
+import io.github.waleed875.memo.modules.identity.application.InvalidAdminUser;
 import io.github.waleed875.memo.modules.identity.application.LoginAttempt;
 import io.github.waleed875.memo.modules.identity.application.PasswordChangeOutcome;
 import io.github.waleed875.memo.modules.identity.application.SessionProof;
@@ -12,6 +14,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +26,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -53,6 +61,8 @@ class IdentityPostgresIT {
     private static JdbcUserAccountLookup users;
     private static JdbcUserPasswordWriter writer;
     private static JdbcSecurityEventAudit audit;
+    private static JdbcAdminUserStore adminStore;
+    private static JdbcTransactionManager manager;
 
     @BeforeAll
     static void createLegacyAuthFixture() {
@@ -67,10 +77,13 @@ class IdentityPostgresIT {
         users = new JdbcUserAccountLookup(jdbc);
         writer = new JdbcUserPasswordWriter(jdbc);
         audit = new JdbcSecurityEventAudit(jdbc);
+        manager = new JdbcTransactionManager(dataSource);
+        adminStore = new JdbcAdminUserStore(jdbc, manager);
     }
 
     @BeforeEach
     void resetAccounts() {
+        jdbc.update("delete from audit.logs");
         jdbc.update("delete from updates.audit_log");
         jdbc.update("delete from auth.users");
         jdbc.update("delete from auth.roles");
@@ -167,5 +180,105 @@ class IdentityPostgresIT {
             insert into auth.users(id, username, password_hash, full_name, role_id)
             values (?, ' ADMIN ', ?, 'Duplicate User', ?)
             """, UUID.randomUUID(), bcrypt.hash("password"), ROLE_ID));
+    }
+
+    private static final UUID SECOND_ADMIN = UUID.fromString("aaaaaaaa-3333-4444-8888-222222222222");
+    private static final UUID VIEWER_ROLE = UUID.fromString("bbbbbbbb-3333-4444-8888-222222222222");
+
+    private void twoUsableAdmins() {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        jdbc.update("insert into auth.roles(id,code,name_ar) values (?,'VIEWER','مشاهد')", VIEWER_ROLE);
+        jdbc.update("""
+            insert into auth.users(id,username,password_hash,full_name,role_id,must_change_password)
+            values (?,'second.admin',?,'Second admin',?,false)
+            """, SECOND_ADMIN, bcrypt.hash("second-admin-test-password"), ROLE_ID);
+        assertEquals(2L, usableAdminCount());
+    }
+
+    private long usableAdminCount() {
+        return jdbc.queryForObject("""
+            select count(*) from auth.users u join auth.roles r on r.id=u.role_id
+            where u.is_active and not u.is_deleted and not u.must_change_password
+              and r.is_active and r.code='ADMIN'
+            """, Long.class);
+    }
+
+    private long accountAuditCount() {
+        return jdbc.queryForObject("select count(*) from audit.logs where action_type in ('USER_UPDATED','USER_PASSWORD_RESET')", Long.class);
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(15, TimeUnit.SECONDS), "transaction coordination timed out");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    private void assertBlockedThenRejected(Runnable firstAction, Runnable secondAction,
+                                          Class<? extends RuntimeException> rejection) throws Exception {
+        var applied = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
+                firstAction.run();
+                applied.countDown();
+                awaitLatch(release);
+            }));
+            awaitLatch(applied);
+            var second = pool.submit(() -> {
+                started.countDown();
+                assertThrows(rejection, secondAction::run);
+            });
+            awaitLatch(started);
+            assertThrows(TimeoutException.class, () -> second.get(300, TimeUnit.MILLISECONDS),
+                "second mutation should wait for the first transaction");
+            release.countDown();
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void concurrentSelfDemotionsCannotRemoveBothAdministrators() throws Exception {
+        twoUsableAdmins();
+        assertBlockedThenRejected(
+            () -> adminStore.edit(USER_ID, USER_ID, "Former admin", VIEWER_ROLE, true, false, null),
+            () -> adminStore.edit(SECOND_ADMIN, SECOND_ADMIN, "Second admin", VIEWER_ROLE, true, false, null),
+            InvalidAdminUser.class);
+        assertEquals(1L, usableAdminCount());
+        assertEquals(1L, accountAuditCount());
+        assertEquals(ROLE_ID, jdbc.queryForObject("select role_id from auth.users where id=?", UUID.class, SECOND_ADMIN));
+    }
+
+    @Test
+    void administratorDisabledByConcurrentCommitCannotMutateAnotherAccount() throws Exception {
+        twoUsableAdmins();
+        assertBlockedThenRejected(
+            () -> adminStore.edit(USER_ID, SECOND_ADMIN, "Second admin", ROLE_ID, false, false, null),
+            () -> adminStore.edit(SECOND_ADMIN, USER_ID, "Unauthorized edit", ROLE_ID, true, false, null),
+            AdminOnlyOperation.class);
+        assertEquals(1L, usableAdminCount());
+        assertEquals(1L, accountAuditCount());
+        assertEquals("مدير النظام", jdbc.queryForObject("select full_name from auth.users where id=?", String.class, USER_ID));
+    }
+
+    @Test
+    void resetOfLastUsableAdminIsRejectedEvenWhenAnotherAdminNeedsRotation() {
+        twoUsableAdmins();
+        jdbc.update("update auth.users set must_change_password=true where id=?", SECOND_ADMIN);
+        String originalHash = jdbc.queryForObject("select password_hash from auth.users where id=?", String.class, USER_ID);
+        assertThrows(InvalidAdminUser.class, () -> adminStore.resetPassword(
+            USER_ID, USER_ID, bcrypt.hash("replacement-test-password")));
+        assertEquals(1L, usableAdminCount());
+        assertEquals(0L, accountAuditCount());
+        assertEquals(originalHash, jdbc.queryForObject("select password_hash from auth.users where id=?", String.class, USER_ID));
     }
 }

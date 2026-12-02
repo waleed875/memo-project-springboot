@@ -61,3 +61,18 @@ create table if not exists updates.audit_log (
     description text,
     created_at timestamp not null default now()
 );
+
+-- Original 002_create_tables.sql: account administration audit target.
+create schema if not exists audit;
+create table if not exists audit.logs (
+    id bigserial primary key,
+    user_id uuid references auth.users(id),
+    action_type varchar(100) not null,
+    schema_name varchar(100),
+    table_name varchar(100),
+    record_id uuid,
+    description text,
+    old_value jsonb,
+    new_value jsonb,
+    created_at timestamp not null default now()
+);
