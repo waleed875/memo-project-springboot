@@ -28,7 +28,8 @@ commands backed by existing transaction-tested application services.
 - The repository rechecks live actor role, ownership, status (DRAFT /
   RETURNED_FOR_CORRECTION), exact `updated_at`, indicator definitions,
   workflow transitions, audit and post-save revision inside the transaction.
-  `saveAsDraft=false` may submit the updated note for review.
+  `saveAsDraft=false` may submit the updated note for review. On an already
+  returned note, `saveAsDraft=true` retains the returned state and reason.
 - Times are PostgreSQL local timestamps in ISO-8601 form, without `Z`
   or timezone offsets. Clients must use the unmodified precision returned
   from the server, not a rounded or timezone-shifted timestamp.
@@ -91,11 +92,14 @@ definitions, the editor refuses to save rather than silently lose it.
 On conflict or uncertain response, it requires explicit reload before
 further writes.
 
-Returned notes display their stored return reason and may be corrected
-and resubmitted, but not saved as a draft from this editor: the existing
-server command clears return_reason on either transition. Preserving a
-returned draft's reason and field-specific reviewer remarks needs the
-dedicated workflow acceptance in #73/#74; this limitation is explicit.
-This change has no new server routes or database writes outside the
-existing guarded command. No browser acceptance or release claimed
-until CI evidence and predecessor #105 are accepted.
+Returned notes display the stored return reason. A saveAsDraft=true command
+on a returned note now saves correction progress while preserving both
+RETURNED_FOR_CORRECTION and return_reason in the same locked transaction.
+This is an intentional refinement of the previous draft transition, which
+cleared the return state. The note stays out of the review queue; explicit
+resubmission computes the status and clears the current reason, while the
+original RETURN_FOR_CORRECTION history event remains. The existing SAVE_DRAFT
+history action records progress. No schema or role changes. Field-specific
+reviewer remarks and end-to-end return acceptance still belong to #73/#74.
+No browser acceptance or release claimed until CI evidence and predecessor
+#105 are accepted.
