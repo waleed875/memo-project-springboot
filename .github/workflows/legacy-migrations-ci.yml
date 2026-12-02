@@ -1,20 +1,18 @@
 name: Legacy PostgreSQL migration replay
 on:
+  workflow_dispatch:
+  workflow_call:
   push:
+    branches: [main]
     paths:
+      - 'backend/**'
+      - 'database/migrations/**'
       - '.github/workflows/legacy-migrations-ci.yml'
-      - 'backend/src/test/resources/legacy-migration-*.sql'
-      - 'backend/src/test/java/**/LegacyFullSchemaNoteLinkSyncTest.java'
-      - 'backend/src/test/java/**/LegacyFullSchemaSharedLockProtocolTest.java'
-      - 'backend/src/test/java/**/LegacyFullSchemaSpringSourceLinkLockTest.java'
-      - 'backend/src/test/java/**/LegacyFullSchemaReviewAuditParityTest.java'
-      - 'backend/src/test/java/**/LegacyFullSchemaNoteCreateParityTest.java'
-      - 'backend/src/test/java/**/LegacyFullSchemaOwnerDraftMediaLinksIT.java'
-      - 'backend/src/test/java/**/LegacyFullSchemaAdminApprovedMetadataEditIT.java'
   pull_request:
     paths:
+      - 'backend/**'
+      - 'database/migrations/**'
       - '.github/workflows/legacy-migrations-ci.yml'
-      - 'backend/src/test/resources/legacy-migration-*.sql'
 permissions:
   contents: read
 jobs:
@@ -86,6 +84,15 @@ jobs:
           MEMO_FULL_LEGACY_SCHEMA: 'true'
         run: |
           mvn -B -ntp -f backend/pom.xml -Dtest=LegacyFullSchemaNoteLinkSyncTest,LegacyFullSchemaSharedLockProtocolTest,LegacyFullSchemaSpringSourceLinkLockTest,LegacyFullSchemaReviewAuditParityTest,LegacyFullSchemaNoteCreateParityTest,LegacyFullSchemaOwnerDraftMediaLinksIT,LegacyFullSchemaAdminApprovedMetadataEditIT test
+      - name: Assert all seven full-schema suites actually executed
+        run: python3 backend/scripts/verify_full_schema_reports.py backend/target/surefire-reports
+      - name: Upload full-schema test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-full-schema-reports
+          path: backend/target/surefire-reports/
+          if-no-files-found: warn
       - name: Test the actual 063 and 070 triggers and link/source parity
         run: |
           psql -X -v ON_ERROR_STOP=1 -f backend/src/test/resources/legacy-migration-link-parity.sql
