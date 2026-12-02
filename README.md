@@ -1,6 +1,6 @@
 # Standalone Spring Boot + React project
 
-This repository includes the full React/Vite frontend, 16 frontend regression test suites, the cumulative Spring Boot migration code (through phase 58), and a pinned local copy of the 70 original SQL migrations from `waleed875/memo_project@dd8eb2ba57864eac2371a3addd0b786ccefa2367`.
+This repository includes the React/Vite frontend, the cumulative Spring Boot migration (including MEMO-68C stabilization), and a pinned local copy of the 70 original SQL migrations from `waleed875/memo_project@dd8eb2ba57864eac2371a3addd0b786ccefa2367`.
 
 ## Development
 
@@ -24,7 +24,7 @@ The original migrations `001` through `070` are executed inside **a single SQL t
 - PostgreSQL port is not published.
 - Spring Boot and PostgreSQL are restricted to a private Docker bridge network; host HTTP ports bind loopback.
 
-This is a **source-complete preview**, not a production-ready functional replacement. The original `/api/setup/*` UI bootstrap flow and several legacy dashboard and notes APIs are still intentionally denied. The original SQL creates an admin account with a placeholder password hash, so a fresh preview has **no usable administrator login**; do not weaken authentication or seed shared credentials. Setting up a safe initial account provisioning mechanism remains required. Only approved test identities may be used in disposable integration tests. Gitea and Portainer production deployment remain deferred.
+This is a **runnable migration preview**, not a production-ready functional replacement. The original `/api/setup/*` browser bootstrap and several legacy notes, reporting and dashboard APIs are intentionally denied. The fresh SQL seed has no usable administrator password; the one-time local CLI procedure below safely initializes the original admin on an unused preview. Never seed shared credentials or weaken authentication. Only synthetic test identities may be used in disposable CI. Gitea and Portainer production deployment remain deferred.
 
 See `database/migrations/` for the exact pinned SQL files; CI no longer needs the original repository to replay migrations in the dedicated preview database job. The original repository is unchanged.
 
@@ -54,7 +54,7 @@ Open http://127.0.0.1:8082. If this port is also unavailable, choose another fre
 
 The React Docker image is built with `VITE_MEMO_BACKEND=spring`. In this mode it does not call the .NET-only `/api/setup/*` endpoints or ask users for PostgreSQL credentials. Instead, login starts through `/api/admin/session` and the "حالة النظام" page is available from login or `/?systemStatus=1`. Anonymous visitors can see only a minimal backend availability signal from `GET /api/system/health`. Only a live database-revalidated ADMIN session can read `GET /api/admin/system-status` (database connectivity, schema version 070, migrations). No connection URL, username or password is returned.
 
-Settings remain in Docker/Portainer rather than the browser. The previous React setup wizard is retained exclusively for legacy non-Spring builds. A fresh Spring preview still has **no usable administrator password** until safe initial account provisioning is implemented. Do not interpret a successful status page as authentication or full API compatibility.
+Settings remain in Docker/Portainer rather than the browser. The previous React setup wizard is retained exclusively for legacy non-Spring builds. A fresh Spring preview has **no usable administrator password** until the one-time guarded preview bootstrap below succeeds. Do not interpret a successful status page as authentication or full API compatibility.
 
 After pulling this change, rebuild **only the frontend image and the backend image** to get the new status API and frontend UI. Preserve the PostgreSQL volume and `deploy/.env.preview`.
 
@@ -93,8 +93,45 @@ The entire remaining scope is tracked in:
 - [Project completion roadmap — phases 68–82](docs/PROJECT_COMPLETION_ROADMAP.md), including notes, review workflow, attachments, admin, reporting, export formats, updates, security, database migration and Portainer release.
 - [Legacy HTTP / React feature parity register](docs/FEATURE_PARITY_REGISTER.md).
 
-Phase 68A starts admin-only `GET /api/admin/users`, `GET /api/admin/roles` and `POST /api/admin/users`. It allows a real ADMIN to create a DATA_ENTRY user without returning password hashes, with CSRF, BCrypt, an active role check, atomic audit and mandatory password rotation at first login. Account editing, reset, audit listing and complete note creation remain separate follow-up work. Neither this feature nor the roadmap makes the preview production ready.
+Phase 68A/B and subsequent stabilization have verified administrator account listing, creation, edits, disable/reactivation, role changes, password reset, mandatory rotation, session invalidation and last-usable-admin protection (including concurrent updates). Audit listing and complete legacy note creation/editing remain separate work. Neither account management nor the roadmap makes the preview production ready.
 
 ## Troubleshooting advanced analytics connectivity
 
 Advanced analytics, the central dashboard and memos share the same PostgreSQL database (`memodb_preview` in preview). There is no separate analytics database. In the browser Network tab, inspect `/api/system/health`, `/api/dashboard/lookups` and `/api/dashboard/snapshot`. A 401 means sign in again; 403 means access denied (the preview snapshot remains ADMIN-only); 502/503/504 may indicate upstream/service issues and are not proof of a database failure. Check the authenticated system status page and container logs before changing PostgreSQL settings. Nginx refreshes the Docker DNS resolution so an API container recreation need not require a frontend restart. The offline banner describes manual refresh rather than promising automatic retries. A failed refresh of advanced analytics retains the previous successful result and explicitly labels it stale.
+
+
+## MEMO-68C — verified preview scope
+
+See the [screen acceptance matrix](docs/SCREEN_ACCEPTANCE_MATRIX_68C.md) and live [issue #72](https://github.com/waleed875/memo-project-springboot/issues/72). On PR #100, [111 React tests in 22 files](https://github.com/waleed875/memo-project-springboot/actions/runs/46856880377), [real Docker Chromium acceptance](https://github.com/waleed875/memo-project-springboot/actions/runs/46856880434) and database parity passed. These are historical CI results, not a claim that every later commit or a Windows workstation has been tested.
+
+| Preview feature | Accepted scope |
+|---|---|
+| Accounts | ADMIN lifecycle and last-admin protection; authenticated sessions/forced password rotation; non-admin denial |
+| System status | Public backend availability; live ADMIN-only DB/schema status |
+| Memo register | Search, details, pagination and server-enforced DATA_ENTRY ownership; not legacy save/edit |
+| Master catalog | Read and filter companies, factories, lines, note types and fields; authenticated reads, non-admin writes denied; full CRUD UI pending |
+| Home | Role-scoped counts and recent notes; unavailable metrics not falsely shown as zero |
+| Review queue | ADMIN/REVIEWER list/detail/filter and creator self-exclusion; complete mutation lifecycle pending |
+| Analytics | ADMIN-only preview snapshot/lookups, populated/empty filters, recent notes and central snapshot views |
+
+Incomplete indicators, the central analytical queue and separate monthly-quality endpoint are not yet available. Reports, company-report exports, attachments/sources/links and the admin audit/system-mode tabs are not certified as complete. The browser's legacy save routes remain denied; CI creates fixtures via authenticated restricted internal commands, not via a completed editor. The ordinary preview stays read-only for gated writes; CI alone explicitly opts into an isolated writable fixture DB. Do not copy the CI write settings into an ordinary preview or production.
+
+### One-revision verification
+
+In GitHub Actions, choose **Full system verification (MEMO-68C)** → **Run workflow** → select `main` (or the branch you intend to verify). The workflow records the exact tested SHA, requires success from all seven existing verification jobs and uploads reports, including failure evidence where produced. It combines Maven, Vitest, the full 001–070 PostgreSQL schema gate (40 formerly skipped tests), core and dashboard C# parity, wire parity, and Docker/Chromium. A change to the unified workflow merged into main also triggers this verification automatically. Green historical runs on other SHAs cannot certify the current main. Do not treat the ordinary backend run's conditional skips as failures if the dedicated full-schema job runs all 40 with zero skips; check both reports.
+
+### Update and local Windows acceptance
+
+For an already initialized preview, from PowerShell at the clone root (review any local changes before pulling):
+
+```powershell
+git status --short
+git pull --ff-only origin main
+docker compose --env-file deploy/.env.preview -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml build memo-api memo-frontend
+docker compose --env-file deploy/.env.preview -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml up -d --no-deps memo-api memo-frontend
+docker compose --env-file deploy/.env.preview -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml ps
+```
+
+Keep `deploy/.env.preview`, `POSTGRES_PASSWORD`, and the PostgreSQL volume unchanged. If PostgreSQL is stopped, start the existing service with the normal Compose command; do not recreate an initialized database. Use the original configured frontend port. Only an untouched fresh preview should use [admin bootstrap](deploy/ADMIN_BOOTSTRAP.md); it supports Windows PowerShell 5.1 without `StandardInputEncoding`. See [non-destructive CRLF recovery](deploy/WINDOWS_PREVIEW_RECOVERY.md) if the original init hook failed.
+
+On the actual Windows Docker Desktop machine, verify container health, login with the already provisioned account, status page schema 070, role-scoped reads and analytics for ADMIN, and repeat after restarting the API without deleting the volume. Check the browser Network tab for HTTP errors and the application logs if anything fails. The GitHub-hosted Linux tests do not certify the user's local Docker Desktop installation, port availability, existing volume or PowerShell environment. No deployment or database modification on that machine is implied by CI.
