@@ -142,8 +142,26 @@ class NoteEditCommandControllerTest {
         assertNull(mapped.writingDate());
         assertEquals(LocalDate.parse("2026-11-24"), mapped.arrivalAt());
         assertTrue(mapped.preserveCatalogIdentity());
+        assertTrue(mapped.preserveNoteType());
         assertNull(capture.getValue().relatedNoteIds());
         assertNull(capture.getValue().attachment());
+    }
+
+    @Test void explicitFacilityChangeStillPreservesNoteType() throws Exception {
+        UUID actor = UUID.randomUUID();
+        user("DATA_ENTRY", actor);
+        when(drafts.edit(any(NoteDraftEditCommand.class), eq(actor), any(LocalDate.class)))
+            .thenReturn(new NoteDraftEditRepository.EditResult(note, NoteStatus.DRAFT, REVISION.plusMinutes(1)));
+        String metadata = """
+            {"noteNumber":"123","companyId":"%s","noteTypeId":"%s",
+             "factoryId":null,"productionLineId":null,"writingDate":null,
+             "arrivalAt":"2026-11-24","changeFacility":true}
+            """.formatted(UUID.randomUUID(), UUID.randomUUID());
+        mvc.perform(owner(withMetadata(metadata))).andExpect(status().isOk());
+        var capture = ArgumentCaptor.forClass(NoteDraftEditCommand.class);
+        verify(drafts).edit(capture.capture(), eq(actor), any(LocalDate.class));
+        assertFalse(capture.getValue().metadata().preserveCatalogIdentity());
+        assertTrue(capture.getValue().metadata().preserveNoteType());
     }
 
     @Test void metadataRejectsNullMissingKeysInvalidDatesAndUnknownFlags() throws Exception {
@@ -159,6 +177,7 @@ class NoteEditCommandControllerTest {
                 valid.replace("2026-11-24", "2026-02-30"),
                 valid.replace("2026-11-24", "2026-11-24T00:00:00Z"),
                 valid.replace("\"factoryId\":null", "\"factoryId\":123"),
+                valid.replace("\"factoryId\":null", "\"factoryId\":null,\"changeFacility\":\"true\""),
                 valid.replace("\"factoryId\":null", "\"factoryId\":null,\"preserveCatalogIdentity\":false"),
                 valid.replace("\"factoryId\":null", "\"factoryId\":null,\"isLoot\":true"))) {
             mvc.perform(owner(withMetadata(malformed))).andExpect(status().isBadRequest());
