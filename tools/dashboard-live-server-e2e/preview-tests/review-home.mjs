@@ -1,0 +1,128 @@
+import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+
+const queuePath = '/api/notes/review-queue';
+const incompletePath = '/api/notes/incomplete-indicators';
+const numbers = ['88064201', '88064202'];
+
+async function getJson(page, path) {
+  const response = await page.request.get(path);
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+
+export async function seedReviewNotes(admin, entry, catalog) {
+  return test.step('seed complete reviewable notes from two actors', async () => {
+    const type = catalog.types.find(t => t.code === 'ENTRY' && t.isActive);
+    expect(type).toBeTruthy();
+    const fields = catalog.definitions[type.id].filter(f => f.isActive);
+    expect(fields.length).toBeGreaterThan(0);
+    const notes = [];
+    for (const [index, page] of [admin, entry].entries()) {
+      const { token } = await getJson(page, '/api/admin/csrf');
+      const id = randomUUID();
+      const label = 'CI Review Detail ' + numbers[index];
+      const response = await page.request.post('/api/internal/notes', {
+        headers: { 'X-CSRF-TOKEN': token },
+        data: {
+          operationId: randomUUID(), noteId: id,
+          candidate: {
+            noteNumber: numbers[index], companyId: catalog.second.id,
+            noteTypeId: type.id, factoryId: catalog.otherFactory.id,
+            productionLineId: catalog.otherLine.id,
+            writingDate: '2026-11-20', arrivalAt: '2026-11-24',
+            saveAsDraft: false, markAllIndicatorsCorrect: true,
+            fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: 'Correct' })),
+          },
+          notes: label, relatedNoteIds: [], duplicateResolution: null,
+        },
+      });
+      expect(response.status(), 'complete fixture creation').toBe(200);
+      expect(await response.json()).toMatchObject({ id });
+      const note = await getJson(page, '/api/notes/' + id);
+      expect(note).toMatchObject({ id, noteNumber: numbers[index], status: 'COMPLETE' });
+      notes.push({ id, number: numbers[index], label, owner: note.createdBy });
+    }
+    expect(notes[0].owner).not.toBe(notes[1].owner);
+    return { admin: notes[0], entry: notes[1] };
+  });
+}
+
+export async function verifyReviewHome(ownerPage, role, notes) {
+  return test.step('review queue and home pulse: ' + role, async () => {
+    const allowed = role === 'ADMIN' || role === 'REVIEWER';
+    const page = await ownerPage.context().newPage();
+    const errors = [];
+    const requests = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('request', request => requests.push(new URL(request.url()).pathname));
+    try {
+      const expected = role === 'ADMIN' ? notes.entry : notes.admin;
+      const own = role === 'ADMIN' ? notes.admin : notes.entry;
+      const queue = await page.request.get(queuePath);
+      expect(queue.status()).toBe(allowed ? 200 : role === 'GUEST' ? 401 : 403);
+      if (allowed) {
+        const items = await queue.json();
+        expect(items.map(item => item.noteId)).toEqual([expected.id]);
+        expect(items[0]).toMatchObject({ noteNumber: expected.number, status: 'COMPLETE', createdBy: expected.owner });
+      }
+      await page.goto('/?view=review');
+      if (allowed) {
+        const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: expected.number, exact: true }) });
+        await expect(row).toBeVisible();
+        await expect(page.getByRole('cell', { name: own.number, exact: true })).toHaveCount(0);
+        await page.locator('select').filter({ has: page.locator('option[value="COMPLETE"]') }).selectOption('COMPLETE');
+        await expect(row).toBeVisible();
+        const search = page.getByPlaceholder('ابحث برقم المذكرة، الشركة، نوع المذكرة، أو اسم المدخل...');
+        await search.fill(own.number);
+        await expect(page.getByText('لا توجد مذكرات بانتظار التدقيق حالياً.')).toBeVisible();
+        await search.fill(expected.number);
+        await row.click();
+        await expect(page.getByText(expected.label, { exact: true })).toBeVisible();
+        await expect(page.getByText(own.label, { exact: true })).toHaveCount(0);
+        await page.getByRole('button', { name: 'تحديث القائمة' }).click();
+        await expect(row).toBeVisible();
+      } else if (role === 'GUEST') {
+        await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+      } else {
+        await expect(page.getByRole('alert').filter({ hasText: 'طابور التدقيق متاح لمدير النظام والمدقق فقط.' })).toBeVisible();
+      }
+      await page.goto('/?view=incomplete');
+      if (role === 'GUEST') {
+        await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+      } else {
+        await expect(page.getByText('قائمة المؤشرات غير المكتملة غير متاحة بعد في نسخة Spring Boot.')).toBeVisible();
+        const all = await getJson(page, '/api/notes?pageNumber=1&pageSize=5');
+        expect(all.totalCount).toBe(role === 'DATA_ENTRY' ? 2 : 4);
+        await page.goto('/');
+        const total = page.getByText('إجمالي المذكرات المسجلة', { exact: true }).locator('../..').locator('.font-mono');
+        await expect(total).toHaveText(all.totalCount.toLocaleString('ar-SY'));
+        const queueLabel = page.getByText('قيد التدقيق والمراجعة', { exact: true });
+        if (allowed) {
+          await expect(queueLabel.locator('../..').locator('.font-mono')).toHaveText((1).toLocaleString('ar-SY'));
+        } else await expect(queueLabel).toHaveCount(0);
+        await expect(page.getByRole('cell', { name: notes.entry.number, exact: true })).toBeVisible();
+        if (role === 'DATA_ENTRY') await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toHaveCount(0);
+        else await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toBeVisible();
+      }
+      expect(requests.includes(incompletePath)).toBe(false);
+      if (!allowed) expect(requests.includes(queuePath)).toBe(false);
+      expect(errors).toEqual([]);
+    } catch (error) {
+      const diagnostic = JSON.stringify({ role, url: page.url(), headings: await page.getByRole('heading').allTextContents(), errors });
+      console.error('Review/home browser diagnostics:', diagnostic);
+      await test.info().attach('review-home-' + role, { body: diagnostic, contentType: 'application/json' });
+      throw error;
+    } finally {
+      await page.close();
+    }
+  });
+}
+export async function verifyGuestReviewHome(browser, notes) {
+  const context = await browser.newContext({ baseURL: 'http://127.0.0.1:8081' });
+  try {
+    await verifyReviewHome(await context.newPage(), 'GUEST', notes);
+  } finally {
+    await context.close();
+  }
+}
