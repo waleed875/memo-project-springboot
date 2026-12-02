@@ -19,7 +19,7 @@ export default function App() {
   const [config, setConfig] = useState<SetupConfig | null>(null)
   const [startupError, setStartupError] = useState<{ message: string; status: number | null } | null>(null)
 
-  const { user, refreshSession } = useAuth()
+  const { user, isLoading, refreshSession } = useAuth()
 
   const loadConfig = () => {
     if (isSpringBackend()) return
@@ -58,9 +58,9 @@ export default function App() {
         }
       }
 
-      const session = await api.getAdminSession()
+      const session = await refreshSession(true)
       if (cancelled) return
-      if (!session.authenticated) {
+      if (!session?.authenticated) {
         setMode('login')
         return
       }
@@ -90,10 +90,10 @@ export default function App() {
 
   // If we were ready and user logged out, switch to login
   useEffect(() => {
-    if (mode === 'ready' && !user) {
+    if (mode === 'ready' && !isLoading && !user) {
       setMode('login')
     }
-  }, [mode, user])
+  }, [mode, user, isLoading])
 
   const openSystemStatus = () => setMode('status')
 
@@ -172,7 +172,7 @@ export default function App() {
 
   if (mode === 'status') return <SystemStatusPage onClose={closeSystemStatus} />
 
-  if (mode === 'loading') {
+  if (mode === 'loading' || (mode === 'ready' && (isLoading || !user))) {
     return (
       <div className="app-bg flex min-h-screen items-center justify-center text-lg app-text-muted" dir="rtl">
         {t('app.loading')}
