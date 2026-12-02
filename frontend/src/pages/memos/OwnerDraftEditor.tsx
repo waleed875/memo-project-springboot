@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../../components/common/Modal'
 import { useAuth } from '../../context/AuthContext'
 import { api, ApiRequestError } from '../../services/api'
-import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, initialFacility, type EditableFacility, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
-import { IndicatorValue, type NoteModel, type NoteTypeFieldModel, type CompanyModel, type FactoryModel, type ProductionLineModel } from '../../types/memo'
+import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, initialFacility, canChangeDraftType, compatibleDraftFields, type EditableFacility, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
+import { IndicatorValue, type NoteModel, type NoteTypeFieldModel, type CompanyModel, type FactoryModel, type ProductionLineModel, type NoteTypeModel } from '../../types/memo'
 
 type Props = { noteId: string; onClose: () => void; onSaved: () => void }
 const options = [
@@ -23,6 +23,10 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const [values, setValues] = useState<DraftFields>({})
   const [notes, setNotes] = useState('')
   const [dates, setDates] = useState<EditableMemoDates>({ noteNumber: '', writingDate: '', arrivalAt: '' })
+  const [typeId, setTypeId] = useState('')
+  const [typeOptions, setTypeOptions] = useState<NoteTypeModel[] | null>(null)
+  const [typeLoading, setTypeLoading] = useState(false)
+  const typeBusy = useRef(false)
   const [facility, setFacility] = useState<EditableFacility | null>(null)
   const editingFacility = facility !== null
   const [facilityCatalog, setFacilityCatalog] = useState<{ companies: CompanyModel[]; factories: FactoryModel[]; lines: ProductionLineModel[] } | null>(null)
@@ -44,6 +48,10 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     setValues({})
     setFacility(null)
     setFacilityCatalog(null)
+    setTypeId('')
+    setTypeOptions(null)
+    setTypeLoading(false)
+    typeBusy.current = false
     setError('')
     setReloadRequired(false)
     void (async () => {
@@ -59,6 +67,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
         setValues(fields)
         setNotes(original.notes ?? '')
         setDates(initialMemoDates(original))
+        setTypeId(original.noteTypeId)
         setNote(original)
       } catch (err) {
         if (request === generation.current) setError(err instanceof Error ? err.message : 'تعذر تحميل المذكرة.')
@@ -91,10 +100,46 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     && (!facility.factoryId || availableFactories.some(item => item.id === facility.factoryId))
     && (!facility.productionLineId || (facility.factoryId && availableLines.some(item => item.id === facility.productionLineId))))
   const toggleFacility = () => {
-    if (!note) return
+    if (!note || typeBusy.current || typeId !== note.noteTypeId) return
     setFacilityCatalog(null)
     setFacilityError('')
     setFacility(previous => previous ? null : initialFacility(note))
+  }
+
+  const loadTypes = async () => {
+    if (!note || !canChangeDraftType(note) || editingFacility || typeBusy.current) return
+    const request = generation.current
+    typeBusy.current = true
+    setTypeLoading(true)
+    setError('')
+    try {
+      const types = await api.getNoteTypes()
+      if (request === generation.current) setTypeOptions(types.filter(item => item.isActive))
+    } catch {
+      if (request === generation.current) setError('تعذر تحميل أنواع المذكرات. أعد المحاولة.')
+    } finally {
+      if (request === generation.current) { typeBusy.current = false; setTypeLoading(false) }
+    }
+  }
+  const changeType = async (target: string) => {
+    if (!note || target === typeId || editingFacility || typeBusy.current
+        || !canChangeDraftType(note) || !typeOptions?.some(item => item.id === target)) return
+    const request = generation.current
+    typeBusy.current = true
+    setTypeLoading(true)
+    setError('')
+    try {
+      const catalog = await api.getNoteTypeFields(target)
+      if (request !== generation.current) return
+      const next = compatibleDraftFields(note, values, catalog, target)
+      setDefinitions(catalog.filter(field => field.isActive))
+      setValues(next)
+      setTypeId(target)
+    } catch (err) {
+      if (request === generation.current) setError(err instanceof Error ? err.message : 'تعذر تحميل بنود النوع الجديد.')
+    } finally {
+      if (request === generation.current) { typeBusy.current = false; setTypeLoading(false) }
+    }
   }
 
   const close = () => { if (!busy.current) onClose() }
@@ -104,13 +149,13 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     }
   }
   const save = async (saveAsDraft: boolean) => {
-    if (busy.current || loading || reloadRequired || !note || note.id !== noteId ||
+    if (busy.current || typeBusy.current || loading || reloadRequired || !note || note.id !== noteId ||
       !canEditOwnDraft(user?.role, user?.id, note)) return
     setError('')
     if (!validFacility) { setError('حدد منشأة فعالة من القوائم المحملة أو ألغ تغيير المنشأة.'); return }
     let command: ReturnType<typeof ownerDraftBody>
     try {
-      command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft, dates, facility ?? undefined)
+      command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft, dates, facility ?? undefined, typeId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'بيانات المذكرة غير صالحة.')
       return
@@ -140,21 +185,32 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
       {loading && <p role="status" className="text-sm text-slate-400">جارٍ تحميل بيانات المذكرة...</p>}
       {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</p>}
       {!loading && (!note || reloadRequired) && <button type="button" onClick={reload} disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 text-sm">إعادة تحميل المذكرة</button>}
-      {note && !loading && <fieldset disabled={saving || reloadRequired} className="space-y-4 min-w-0 border-0 p-0">
+      {note && !loading && <fieldset disabled={saving || reloadRequired || typeLoading} className="space-y-4 min-w-0 border-0 p-0">
         {note.status === 'RETURNED_FOR_CORRECTION' && <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-rose-200">
           <h3 className="text-sm font-bold">المذكرة معادة للتصحيح بواسطة المراجع:</h3>
           <p className="mt-2 whitespace-pre-wrap text-sm">{note.returnReason || 'لا يوجد سبب مفصل مسجل.'}</p>
           <p className="mt-2 text-xs">يمكنك حفظ التصحيحات مؤقتاً مع بقاء حالة الإرجاع وملاحظة المدقق، ثم إعادة إرسال المذكرة بعد إتمام التصحيح.</p>
         </div>}
-        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يبقى نوع المذكرة والمرفقات والروابط والمصادر دون تغيير.</p>
+        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. تبقى المرفقات والروابط والمصادر دون تغيير.</p>
         <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 text-xs md:grid-cols-3">
           {[
-            ['الشركة', note.companyName], ['نوع المذكرة', note.noteTypeName],
+            ['الشركة', note.companyName], ['نوع المذكرة', typeOptions?.find(item => item.id === typeId)?.nameAr ?? note.noteTypeName],
             ['المعمل', note.factoryName], ['خط الإنتاج', note.productionLineName],
           ].map(([label, value]) => <div key={label}><dt className="text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-200">{value || '—'}</dd></div>)}
         </dl>
+        {canChangeDraftType(note) && <div className="space-y-2 rounded-xl border border-slate-800 p-3">
+          <p className="text-xs text-slate-400">تغيير النوع متاح إذا بقيت جميع البنود المحفوظة متوافقة. البنود الجديدة غير مدققة افتراضياً.</p>
+          {!typeOptions ? <button type="button" disabled={editingFacility} onClick={() => void loadTypes()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs">تغيير نوع المذكرة</button> :
+            <label className="block text-xs font-semibold text-slate-300">نوع المذكرة الجديد
+              <select value={typeId} disabled={editingFacility} onChange={event => void changeType(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2">
+                {!typeOptions.some(item => item.id === typeId) && <option value={typeId} disabled>{note.noteTypeName}</option>}
+                {typeOptions.map(item => <option key={item.id} value={item.id}>{item.nameAr}</option>)}
+              </select>
+            </label>}
+          {typeLoading && <p role="status" className="text-xs text-slate-400">جارٍ تحميل النوع وبنود الفحص...</p>}
+        </div>}
         <div className="space-y-3 rounded-xl border border-slate-800 p-3">
-          <button type="button" onClick={toggleFacility} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold">{editingFacility ? 'إلغاء تغيير المنشأة' : 'تغيير الشركة والمعمل والخط'}</button>
+          <button type="button" disabled={typeId !== note.noteTypeId} onClick={toggleFacility} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold">{editingFacility ? 'إلغاء تغيير المنشأة' : 'تغيير الشركة والمعمل والخط'}</button>
           {editingFacility && facilityError && <div role="alert" className="text-xs text-rose-300">{facilityError} <button type="button" onClick={() => setFacilityRetry(value => value + 1)} className="underline">إعادة تحميل المنشآت</button></div>}
           {editingFacility && !facilityCatalog && !facilityError && <p role="status" className="text-xs text-slate-400">جارٍ تحميل المنشآت...</p>}
           {facility && facilityCatalog && <div className="grid gap-3 sm:grid-cols-3">
