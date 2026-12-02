@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
+import { seedMasterCatalog, verifyMasterCatalog, verifyGuestCatalog } from './master-catalog.mjs';
 
 const username = 'entry.browser.ci';
 const initial = 'CI-Only-Browser-Initial-12345';
@@ -138,8 +139,8 @@ async function edit(page, change) {
   await expect(save(page)).toHaveCount(0);
 }
 
-test('real Docker preview: account lifecycle, system status and memo ownership through the Arabic React UI', async ({ browser, page }) => {
-  test.setTimeout(180000);
+test('real Docker preview: account lifecycle, system status, memo ownership and master catalog through the Arabic React UI', async ({ browser, page }) => {
+  test.setTimeout(240000);
   expect((await page.request.get('/api/admin/users')).status()).toBe(401);
   await verifySystemStatus(page, 'GUEST');
   await login(page, 'admin', adminPassword);
@@ -170,6 +171,10 @@ test('real Docker preview: account lifecycle, system status and memo ownership t
     await verifyOwnership(page, 'ADMIN', fixtures);
     await verifyOwnership(entry, 'DATA_ENTRY', fixtures);
     await verifyGuestOwnership(browser, fixtures);
+    const catalog = await seedMasterCatalog(page, fixtures.company);
+    await verifyMasterCatalog(page, 'ADMIN', catalog);
+    await verifyMasterCatalog(entry, 'DATA_ENTRY', catalog);
+    await verifyGuestCatalog(browser, catalog);
 
     // Deliberately do not refresh the admin list after the user rotates the password.
     // The stale row still reports a pending change; editing must not request it again.
@@ -203,6 +208,7 @@ test('real Docker preview: account lifecycle, system status and memo ownership t
     await denyAdmin(entry);
     await verifySystemStatus(entry, 'REVIEWER');
     await verifyOwnership(entry, 'REVIEWER', fixtures);
+    await verifyMasterCatalog(entry, 'REVIEWER', catalog);
 
     await edit(page, async f => {
       const option = f.locator('select option').filter({ hasText: '(VIEWER)' });
@@ -216,6 +222,7 @@ test('real Docker preview: account lifecycle, system status and memo ownership t
     await denyAdmin(entry);
     await verifySystemStatus(entry, 'VIEWER');
     await verifyOwnership(entry, 'VIEWER', fixtures);
+    await verifyMasterCatalog(entry, 'VIEWER', catalog);
 
     await row(page, username).getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }).click();
     await page.getByPlaceholder('8 محارف على الأقل').fill(reset);
