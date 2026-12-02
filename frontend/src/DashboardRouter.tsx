@@ -133,6 +133,15 @@ export function DashboardRouter({ config, onEditConnection }: DashboardRouterPro
     )
   }
 
+  // Spring preview analytics are ADMIN-only at the HTTP boundary.
+  if (import.meta.env.VITE_MEMO_BACKEND === 'spring' && (current.view === 'analytics' || current.view === 'central') && (isLoading || !isAdmin)) {
+    return (
+      <AppLayout currentView="analytics" onNavigate={navigateTo}>
+        {!isLoading && <p role="alert" className="p-6 app-text" dir="rtl">التحليلات البيانية متاحة لمدير النظام فقط في هذه المرحلة.</p>}
+      </AppLayout>
+    )
+  }
+
   // 8. Advanced Analytics Dashboard
   if (current.view === 'analytics') {
     return <LegacyDashboard config={config} onEditConnection={onEditConnection} />
