@@ -1,0 +1,53 @@
+name: Full system verification (MEMO-68C)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/full-system-verification.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+  full-schema:
+    uses: ./.github/workflows/legacy-migrations-ci.yml
+  core-parity:
+    uses: ./.github/workflows/legacy-core-parity-ci.yml
+  wire-parity:
+    uses: ./.github/workflows/dashboard-wire-parity-ci.yml
+  database-parity:
+    uses: ./.github/workflows/dashboard-db-parity-ci.yml
+  docker-browser:
+    uses: ./.github/workflows/full-stack-preview-ci.yml
+  acceptance:
+    name: All seven verification gates passed
+    if: ${{ always() }}
+    needs: [backend, frontend, full-schema, core-parity, wire-parity, database-parity, docker-browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GATE_RESULTS: ${{ toJSON(needs) }}
+    steps:
+      - name: Record exact tested revision and gate outcomes
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          gates = json.loads(os.environ["GATE_RESULTS"])
+          expected = ["backend","frontend","full-schema","core-parity","wire-parity","database-parity","docker-browser"]
+          rows = [(name, gates.get(name, {}).get("result", "missing")) for name in expected]
+          report = ["## Full system verification", "", "Revision: `" + os.environ["GITHUB_SHA"] + "`", "", "| Gate | Result |", "|---|---|"]
+          report += [f"| {name} | {status} |" for name, status in rows]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              output.write("\n".join(report) + "\n")
+          print("\n".join(report))
+          if set(gates) != set(expected) or any(status != "success" for _, status in rows):
+              sys.exit("One or more required verification gates did not succeed")
+          PY

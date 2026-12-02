@@ -1,5 +1,6 @@
 name: Dashboard DB C# vs Java parity
 on:
+  workflow_call:
   push:
     paths:
       - '.github/workflows/dashboard-db-parity-ci.yml'
@@ -176,3 +177,10 @@ jobs:
             ${{ runner.temp }}/memo-live-spring.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Upload Java dashboard parity reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-db-parity-ci-java-reports
+          path: backend/target/surefire-reports/
+          if-no-files-found: warn

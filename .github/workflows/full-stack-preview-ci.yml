@@ -1,6 +1,7 @@
 name: Full-stack Docker preview smoke
 
 on:
+  workflow_call:
   push:
     branches: [main]
     paths:

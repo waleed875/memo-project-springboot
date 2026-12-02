@@ -1,6 +1,7 @@
 name: Frontend standalone verification
 
 on:
+  workflow_call:
   push:
     paths:
       - 'frontend/**'
@@ -34,9 +35,16 @@ jobs:
         run: npm run build
       - name: Run migrated original React tests
         working-directory: frontend
-        run: npm test
+        run: npm test -- --reporter=default --reporter=junit --outputFile=vitest-results.xml
       - name: Assert standalone deployment artifacts exist
         run: |
           test -s frontend/dist/index.html
           test -f frontend/Dockerfile
           test -f frontend/nginx.conf
+      - name: Upload frontend test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-verification-reports
+          path: frontend/vitest-results.xml
+          if-no-files-found: warn
