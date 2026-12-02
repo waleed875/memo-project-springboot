@@ -63,6 +63,8 @@ export async function verifyOwnership(ownerPage, role, fixtures) {
     const visible = role === 'DATA_ENTRY' ? [own] : [own, other];
     const expectedIds = visible.map(note => note.id).sort();
     const page = await ownerPage.context().newPage();
+    const browserErrors = [];
+    page.on('pageerror', error => browserErrors.push(error.message));
     try {
       const query = '/api/notes?companyId=' + company.id + '&noteNumber=' + prefix;
       const result = await getJson(page, query + '&pageNumber=1&pageSize=25');
@@ -84,6 +86,7 @@ export async function verifyOwnership(ownerPage, role, fixtures) {
         expect(forbidden.status()).toBe(403);
       }
       await page.goto('/?view=memos');
+      await expect(page).toHaveURL(/\?view=memos$/);
       await expect(page.getByRole('heading', { name: 'سجل مذكرات التدقيق' })).toBeVisible();
       const input = page.getByPlaceholder('بحث بالرقم...');
       await input.fill(prefix);
@@ -109,6 +112,14 @@ export async function verifyOwnership(ownerPage, role, fixtures) {
       if (role !== 'ADMIN') {
         await expect(page.getByText('كافة المدخلين', { exact: true })).toHaveCount(0);
       }
+      expect(browserErrors, 'uncaught browser exceptions').toEqual([]);
+    } catch (error) {
+      // Synthetic fixture only: do not log cookies, credentials or request bodies.
+      const headings = await page.getByRole('heading').allTextContents();
+      const diagnostic = JSON.stringify({ role, url: page.url(), headings, browserErrors });
+      console.error('Memo ownership browser diagnostics:', diagnostic);
+      await test.info().attach('memo-browser-diagnostics-' + role, { body: diagnostic, contentType: 'application/json' });
+      throw error;
     } finally {
       await page.close();
     }
