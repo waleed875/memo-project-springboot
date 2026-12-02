@@ -82,6 +82,14 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
                 "تغيرت الروابط منذ آخر تحميل؛ أعد تحميل المذكرة قبل حفظها.");
         }
         NoteDraftMetadata submittedMeta = command.metadata();
+        if (submittedMeta != null && submittedMeta.preserveCatalogIdentity()
+            && (!java.util.Objects.equals(submittedMeta.companyId(), existing.companyId())
+                || !java.util.Objects.equals(submittedMeta.noteTypeId(), existing.typeId())
+                || !java.util.Objects.equals(submittedMeta.factoryId(), existing.factoryId())
+                || !java.util.Objects.equals(submittedMeta.productionLineId(), existing.lineId()))) {
+            throw new NoteSaveValidationException(
+                "تغيير الشركة أو النوع أو المعمل أو الخط غير متاح في تعديل الرقم والتواريخ.");
+        }
         boolean changingIdentity = submittedMeta != null
             && (!submittedMeta.companyId().equals(existing.companyId())
                 || !submittedMeta.noteTypeId().equals(existing.typeId()));
