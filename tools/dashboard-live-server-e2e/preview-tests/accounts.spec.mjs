@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
 
 const username = 'entry.browser.ci';
 const initial = 'CI-Only-Browser-Initial-12345';
@@ -137,7 +138,8 @@ async function edit(page, change) {
   await expect(save(page)).toHaveCount(0);
 }
 
-test('real Docker preview: account lifecycle and role-scoped system status through the Arabic React UI', async ({ browser, page }) => {
+test('real Docker preview: account lifecycle, system status and memo ownership through the Arabic React UI', async ({ browser, page }) => {
+  test.setTimeout(180000);
   expect((await page.request.get('/api/admin/users')).status()).toBe(401);
   await verifySystemStatus(page, 'GUEST');
   await login(page, 'admin', adminPassword);
@@ -164,6 +166,10 @@ test('real Docker preview: account lifecycle and role-scoped system status throu
     await expectRole(entry, 'DATA_ENTRY');
     await denyAdmin(entry);
     await verifySystemStatus(entry, 'DATA_ENTRY');
+    const fixtures = await seedOwnership(page, entry);
+    await verifyOwnership(page, 'ADMIN', fixtures);
+    await verifyOwnership(entry, 'DATA_ENTRY', fixtures);
+    await verifyGuestOwnership(browser, fixtures);
 
     // Deliberately do not refresh the admin list after the user rotates the password.
     // The stale row still reports a pending change; editing must not request it again.
@@ -196,6 +202,7 @@ test('real Docker preview: account lifecycle and role-scoped system status throu
     await expectRole(entry, 'REVIEWER');
     await denyAdmin(entry);
     await verifySystemStatus(entry, 'REVIEWER');
+    await verifyOwnership(entry, 'REVIEWER', fixtures);
 
     await edit(page, async f => {
       const option = f.locator('select option').filter({ hasText: '(VIEWER)' });
@@ -208,6 +215,7 @@ test('real Docker preview: account lifecycle and role-scoped system status throu
     await expectRole(entry, 'VIEWER');
     await denyAdmin(entry);
     await verifySystemStatus(entry, 'VIEWER');
+    await verifyOwnership(entry, 'VIEWER', fixtures);
 
     await row(page, username).getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }).click();
     await page.getByPlaceholder('8 محارف على الأقل').fill(reset);
