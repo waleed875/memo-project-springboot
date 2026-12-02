@@ -11,7 +11,10 @@ export type DraftFields = Record<string, { value: IndicatorValue; reason: string
 export function initialDraftFields(note: NoteModel, definitions: NoteTypeFieldModel[]): DraftFields {
   const active = definitions.filter(field => field.isActive)
   const ids = new Set(active.map(field => field.fieldId))
-  if (ids.size !== active.length || note.fieldValues.some(field => !ids.has(field.fieldId))) {
+  const storedIds = new Set(note.fieldValues.map(field => field.fieldId))
+  if (ids.size !== active.length || storedIds.size !== note.fieldValues.length
+      || active.some(field => field.noteTypeId !== note.noteTypeId)
+      || note.fieldValues.some(field => !ids.has(field.fieldId))) {
     throw new Error('تغيرت تعريفات بنود الفحص. يجب مراجعة البيانات الأساسية قبل التعديل لتجنب فقد القيم التاريخية.')
   }
   const values: DraftFields = {}
