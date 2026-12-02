@@ -73,12 +73,19 @@ export interface NoteFieldValueModel {
   inactiveReason?: string | null;
 }
 
+export interface ReviewFieldCorrectionModel {
+  fieldId: string;
+  fieldName: string;
+  remark: string;
+}
+
 export interface NoteReviewHistoryModel {
   action: string;
   reason?: string | null;
   userName?: string | null;
   userRoleName?: string | null;
   createdAt: string;
+  fieldCorrections?: ReviewFieldCorrectionModel[];
 }
 
 export interface NoteModel {
