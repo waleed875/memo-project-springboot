@@ -680,7 +680,7 @@ function CompaniesTab({
               <div className="central-section-head"><h2>{t('central.monthlyTrend')}</h2></div>
               {/* Mixed bar+line datasets: Chart.js resolves the type per dataset at runtime. */}
               <div className="central-chart" dir="rtl"><Bar data={monthlyMixed as unknown as ChartData<'bar'>} options={mixedOptions} /></div>
-              {monthly === null && <p className="company-table-empty">{t('central.monthlyEmpty')}</p>}
+              {monthly === null && <p className="company-table-empty">{import.meta.env.VITE_MEMO_BACKEND === 'spring' ? 'يعرض الرسم حجم المذكرات من اللقطة الحالية؛ تفاصيل الجودة الشهرية غير متاحة بعد في نسخة Spring Boot.' : t('central.monthlyEmpty')}</p>}
             </article>
             <article className="central-section">
               <div className="central-section-head"><h2>{t('central.statusDistribution')}</h2></div>
