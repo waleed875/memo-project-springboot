@@ -94,3 +94,7 @@ The entire remaining scope is tracked in:
 - [Legacy HTTP / React feature parity register](docs/FEATURE_PARITY_REGISTER.md).
 
 Phase 68A starts admin-only `GET /api/admin/users`, `GET /api/admin/roles` and `POST /api/admin/users`. It allows a real ADMIN to create a DATA_ENTRY user without returning password hashes, with CSRF, BCrypt, an active role check, atomic audit and mandatory password rotation at first login. Account editing, reset, audit listing and complete note creation remain separate follow-up work. Neither this feature nor the roadmap makes the preview production ready.
+
+## Troubleshooting advanced analytics connectivity
+
+Advanced analytics, the central dashboard and memos share the same PostgreSQL database (`memodb_preview` in preview). There is no separate analytics database. In the browser Network tab, inspect `/api/system/health`, `/api/dashboard/lookups` and `/api/dashboard/snapshot`. A 401 means sign in again; 403 means access denied (the preview snapshot remains ADMIN-only); 502/503/504 may indicate upstream/service issues and are not proof of a database failure. Check the authenticated system status page and container logs before changing PostgreSQL settings. Nginx refreshes the Docker DNS resolution so an API container recreation need not require a frontend restart. The offline banner describes manual refresh rather than promising automatic retries. A failed refresh of advanced analytics retains the previous successful result and explicitly labels it stale.

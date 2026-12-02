@@ -11,7 +11,7 @@
   "app.noData": "No data yet",
   "common.requestFailed": "Request failed ({status})",
   "common.connectionFailed": "Could not reach the server",
-  "snapshot.failedTitle": "Server connected, but dashboard data could not be loaded",
+  "snapshot.failedTitle": "Dashboard data could not be loaded",
   "snapshot.failedBody": "The dashboard data request failed. Check the server log or retry manually.",
   "snapshot.invalidRequest": "The dashboard request is invalid. Check the filters.",
   "snapshot.unauthorized": "Your session expired. Sign in again.",
@@ -20,6 +20,8 @@
   "snapshot.networkError": "The dashboard service could not be reached.",
   "snapshot.invalidResponse": "The dashboard returned an invalid or incomplete response.",
   "snapshot.rateLimited": "Too many requests for a moment — wait a minute then retry.",
+  "snapshot.serviceUnavailable": "The dashboard service is temporarily unavailable. Retry or check system status.",
+  "snapshot.stale": "Showing the last successful result; the most recent refresh failed.",
   "snapshot.retry": "Retry",
   "app.rateLimitedTitle": "Too many requests for a moment",
   "app.rateLimitedBody": "The request limit was briefly exceeded. Please wait without pressing refresh — reconnecting automatically in {seconds} seconds.",
@@ -437,7 +439,7 @@
   "updates.publishFailed": "Release publication failed.",
   "updates.choosePackage": "Choose a ZIP file first.",
 
-  "offline.title": "Cannot reach the server or database. Retrying automatically...",
+  "offline.title": "Could not verify the server connection. Use Refresh to try again.",
 
   "theme.system": "System",
   "theme.light": "Light",

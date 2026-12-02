@@ -218,3 +218,37 @@ describe('snapshot failure semantics', () => {
     expect(getSnapshot).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('independent dashboard connectivity evidence', () => {
+  it('does not show offline when the snapshot succeeds but the health probe fails', async () => {
+    vi.spyOn(api, 'getHealth').mockRejectedValue(new Error('health probe unavailable'))
+    const snapshot = { isHealthy: true } as DashboardSnapshot
+    vi.spyOn(api, 'getSnapshot').mockResolvedValue(snapshot)
+    const { result } = renderHook(() => useDashboardData(filters))
+    await waitFor(() => expect(result.current.data).toBe(snapshot))
+    expect(result.current.isConnected).toBe(true)
+  })
+
+  it.each([400, 401, 403, 429])('does not confuse HTTP %s with a database outage', async (status) => {
+    vi.spyOn(api, 'getHealth').mockRejectedValue(new Error('probe failed'))
+    vi.spyOn(api, 'getSnapshot').mockRejectedValue(new ApiRequestError('rejected', status, null, null))
+    const { result } = renderHook(() => useDashboardData(filters))
+    await waitFor(() => expect(result.current.snapshotError?.status).toBe(status))
+    expect(result.current.isConnected).toBe(true)
+  })
+
+  it('reports unavailable service without claiming a database outage and recovers on retry', async () => {
+    vi.spyOn(api, 'getHealth').mockRejectedValueOnce(new Error('probe failed')).mockResolvedValue({ status: 'ok' })
+    const snapshot = { isHealthy: true } as DashboardSnapshot
+    vi.spyOn(api, 'getSnapshot')
+      .mockRejectedValueOnce(new ApiRequestError('unavailable', 503, null, null))
+      .mockResolvedValue(snapshot)
+    const { result } = renderHook(() => useDashboardData(filters))
+    await waitFor(() => expect(result.current.snapshotError?.status).toBe(503))
+    expect(result.current.snapshotError?.message).toBe(t('snapshot.serviceUnavailable'))
+    expect(result.current.isConnected).toBe(false)
+    await act(async () => { await result.current.refreshNow() })
+    expect(result.current.data).toBe(snapshot)
+    expect(result.current.isConnected).toBe(true)
+  })
+})
