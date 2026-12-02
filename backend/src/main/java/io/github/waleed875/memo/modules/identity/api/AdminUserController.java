@@ -17,6 +17,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -54,6 +56,28 @@ public final class AdminUserController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .body(Map.of("id", id, "message", "تم حفظ المستخدم بنجاح."));
     }
+
+    @PutMapping("/users/{id}")
+    public ResponseEntity<Void> edit(@PathVariable UUID id, @RequestBody EditUserRequest body,
+                                     HttpServletRequest request) {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedAdminUser::new);
+        if (body == null || body.user() == null) throw new InvalidAdminUser("بيانات المستخدم مطلوبة.");
+        var u = body.user();
+        users.edit(actor, id, u.fullName(), u.roleId(), u.isActive(), u.mustChangePassword(), body.newPassword());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    @PostMapping("/users/{id}/reset-password")
+    public ResponseEntity<Void> reset(@PathVariable UUID id, @RequestBody ResetPasswordRequest body,
+                                      HttpServletRequest request) {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedAdminUser::new);
+        users.resetPassword(actor, id, body == null ? null : body.newPassword());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    public record EditUserRequest(EditUserInput user, String newPassword) {}
+    public record EditUserInput(String fullName, UUID roleId, Boolean isActive, Boolean mustChangePassword) {}
+    public record ResetPasswordRequest(String newPassword) {}
 
     @ExceptionHandler(UnauthenticatedAdminUser.class)
     ResponseEntity<Void> unauthenticated() {

@@ -118,6 +118,16 @@ jobs:
           printf '%s' "$entryLogin" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['authenticated'] is True and d['role']=='DATA_ENTRY',d"
           curl -sS -o /dev/null -w '%{http_code}' -b "$entryJar" http://127.0.0.1:8081/api/admin/users | grep -qx '403'
           curl -sS -o /dev/null -w '%{http_code}' -b "$entryJar" http://127.0.0.1:8081/api/admin/roles | grep -qx '403'
+          # Account updates use the original React contract and invalidate existing sessions.
+          entryId=$(printf '%s' "$created" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          adminId=$(curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/users | python3 -c "import json,sys; print(next(x['id'] for x in json.load(sys.stdin) if x['username']=='admin'))")
+          edit=$(printf '{"user":{"fullName":"CI Edited Entry","roleId":"%s","isActive":true,"mustChangePassword":false}}' "$role")
+          curl --fail --silent -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -X PUT -d "$edit" "http://127.0.0.1:8081/api/admin/users/$entryId"
+          curl --fail --silent -b "$entryJar" http://127.0.0.1:8081/api/admin/session | grep -q '"authenticated":false'
+          curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -X PUT -d "$edit" "http://127.0.0.1:8081/api/admin/users/$adminId" | grep -qx '400'
+          curl --fail --silent -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"newPassword":"CI-Only-Reset-Password-12345"}' "http://127.0.0.1:8081/api/admin/users/$entryId/reset-password"
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/users | python3 -c "import json,sys; u=next(x for x in json.load(sys.stdin) if x['username']=='entry.ci'); assert u['fullName']=='CI Edited Entry' and u['mustChangePassword'] is True"
+
 
       - name: Verify frontend proxy recovery after API recreation
         shell: bash

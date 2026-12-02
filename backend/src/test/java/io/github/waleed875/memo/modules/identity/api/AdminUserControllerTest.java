@@ -90,6 +90,30 @@ final class AdminUserControllerTest {
             .andExpect(jsonPath("$.password").doesNotExist());
     }
 
+    @Test void editAndResetRequireAdminAndCsrf() throws Exception {
+        actor("DATA_ENTRY");
+        mvc.perform(put("/api/admin/users/" + ID).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content(payload())).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/users/" + ID + "/reset-password").with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"newPassword\":\"strong-test-password-123\"}"))
+            .andExpect(status().isForbidden());
+        actor("ADMIN");
+        mvc.perform(put("/api/admin/users/" + ID)
+            .contentType(MediaType.APPLICATION_JSON).content(payload())).andExpect(status().isForbidden());
+        verifyNoInteractions(store);
+    }
+
+    @Test void adminCanEditAndReset() throws Exception {
+        actor("ADMIN");
+        mvc.perform(put("/api/admin/users/" + ID).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content(payload())).andExpect(status().isNoContent());
+        verify(store).edit(eq(ID), eq(ID), eq("Entry User"), eq(ROLE), eq(true), eq(false), startsWith("$2"));
+        mvc.perform(post("/api/admin/users/" + ID + "/reset-password").with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"newPassword\":\"strong-test-password-123\"}"))
+            .andExpect(status().isNoContent());
+        verify(store).resetPassword(eq(ID), eq(ID), startsWith("$2"));
+    }
+
     private static String payload() {
         return """
             {"user":{"username":"entry.user","fullName":"Entry User",

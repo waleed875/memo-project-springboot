@@ -29,7 +29,8 @@ public class SecurityConfiguration {
             // but application service independently requires a live DB-validated ADMIN.
             // POST is protected by Spring CSRF; no password is exposed in a response.
             .requestMatchers(HttpMethod.GET, "/api/admin/users", "/api/admin/roles").permitAll()
-            .requestMatchers(HttpMethod.POST, "/api/admin/users").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/admin/users", "/api/admin/users/{id}/reset-password").permitAll()
+            .requestMatchers(HttpMethod.PUT, "/api/admin/users/{id}").permitAll()
             // The controller enforces a DB-validated ADMIN session before any SQL.
             .requestMatchers(HttpMethod.GET, "/api/system/health", "/api/admin/system-status").permitAll()
             // Public at the filter boundary only: MasterDataQueryService
