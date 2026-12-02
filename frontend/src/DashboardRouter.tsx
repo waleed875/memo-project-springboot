@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useAuth } from './context/AuthContext'
 import type { SetupConfig } from './services/api'
 import { CentralDashboard } from './dashboard/central/CentralDashboard'
 import { CompanyReportPage } from './dashboard/company/CompanyReportPage'
@@ -48,6 +49,7 @@ function parseCurrentView(): { view: ActiveNavView | 'companyReport' | 'central'
 
 export function DashboardRouter({ config, onEditConnection }: DashboardRouterProps) {
   const [current, setCurrent] = useState(() => parseCurrentView())
+  const { isAdmin, isLoading } = useAuth()
 
   useEffect(() => {
     const handlePopState = () => {
@@ -124,7 +126,9 @@ export function DashboardRouter({ config, onEditConnection }: DashboardRouterPro
   if (current.view === 'admin') {
     return (
       <AppLayout currentView="admin" onNavigate={navigateTo}>
-        <AdminConsolePage />
+        {isLoading ? null : isAdmin ? <AdminConsolePage /> : (
+          <p role="alert" className="p-6 app-text" dir="rtl">ليس لديك صلاحية الوصول إلى لوحة الإدارة.</p>
+        )}
       </AppLayout>
     )
   }

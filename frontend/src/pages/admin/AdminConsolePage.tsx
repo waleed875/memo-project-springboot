@@ -7,6 +7,7 @@ type AdminTab = 'users' | 'audit' | 'system';
 
 export const AdminConsolePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
+  const isSpringBackend = import.meta.env.VITE_MEMO_BACKEND === 'spring';
 
   // Users & Roles state
   const [users, setUsers] = useState<UserModel[]>([]);
@@ -329,7 +330,9 @@ export const AdminConsolePage: React.FC = () => {
                                 password: '',
                                 roleId: u.roleId,
                                 isActive: u.isActive,
-                                mustChangePassword: u.mustChangePassword,
+                                // Spring treats true as a new rotation request and preserves any
+                                // existing requirement in the database. Never replay stale list state.
+                                mustChangePassword: isSpringBackend ? false : u.mustChangePassword,
                               })
                             }
                             className="px-2.5 py-1 text-xs rounded border app-border app-hover app-text"
@@ -615,10 +618,15 @@ export const AdminConsolePage: React.FC = () => {
                 onChange={(e) => setUserModal({ ...userModal, mustChangePassword: e.target.checked })}
                 className="rounded border-slate-300"
               />
-              <label htmlFor="userMustChangeCheck" className="text-sm app-text">إلزام المستخدم بتغيير كلمة المرور فور الدخول</label>
+              <label htmlFor="userMustChangeCheck" className="text-sm app-text">{isSpringBackend && userModal.id ? 'طلب تغيير كلمة المرور عند تسجيل الدخول التالي' : 'إلزام المستخدم بتغيير كلمة المرور فور الدخول'}</label>
             </div>
           </div>
 
+          {isSpringBackend && userModal.id && (
+            <p className="text-xs app-text-muted">
+              عدم تحديد الطلب لا يلغي أي تغيير إجباري قائم في الخادم.
+            </p>
+          )}
           <div className="flex justify-end gap-3 pt-3 border-t app-border">
             <button
               type="button"
