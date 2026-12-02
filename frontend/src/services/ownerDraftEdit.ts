@@ -33,31 +33,51 @@ export type EditableFacility = { companyId: string; factoryId: string; productio
 export function initialFacility(note: NoteModel): EditableFacility {
   return { companyId: note.companyId, factoryId: note.factoryId ?? '', productionLineId: note.productionLineId ?? '' }
 }
-export function ownerMetadata(note: NoteModel, dates = initialMemoDates(note), facility = initialFacility(note)) {
+export function canChangeDraftType(note: NoteModel) {
+  return note.status === 'DRAFT' && !note.isLoot && !note.isInvoice && !note.relatedNoteIds?.length
+}
+
+export function compatibleDraftFields(note: NoteModel, current: DraftFields, definitions: NoteTypeFieldModel[], targetTypeId: string): DraftFields {
+  if (!canChangeDraftType(note)) throw new Error('تغيير النوع متاح للمسودات غير المرتبطة وغير المصنفة فقط.')
+  const active = definitions.filter(field => field.isActive)
+  const ids = new Set(active.map(field => field.fieldId))
+  if (ids.size !== active.length || active.some(field => field.noteTypeId !== targetTypeId)
+      || note.fieldValues.some(field => !ids.has(field.fieldId))
+      || Object.entries(current).some(([id, value]) => !ids.has(id) && (value.value !== IndicatorValue.Unreviewed || value.reason !== null))) {
+    throw new Error('لا يمكن تغيير النوع دون فقد بنود الفحص أو ملاحظاتها.')
+  }
+  return Object.fromEntries(active.map(field => [field.fieldId,
+    current[field.fieldId] ?? { value: IndicatorValue.Unreviewed, reason: null }]))
+}
+
+export function ownerMetadata(note: NoteModel, dates = initialMemoDates(note), facility = initialFacility(note), targetTypeId = note.noteTypeId) {
   const initial = initialMemoDates(note)
   const originalFacility = initialFacility(note)
   const changeFacility = facility.companyId !== originalFacility.companyId || facility.factoryId !== originalFacility.factoryId || facility.productionLineId !== originalFacility.productionLineId
+  const changeType = targetTypeId !== note.noteTypeId
+  if (changeType && (!canChangeDraftType(note) || changeFacility || !targetTypeId)) throw new Error('تغيير النوع يتطلب مسودة مؤهلة ومنشأة ثابتة.')
   if (facility.companyId !== originalFacility.companyId && note.relatedNoteIds?.length) throw new Error('يجب معالجة روابط المذكرة قبل تغيير الشركة.')
   if (!facility.companyId || (!facility.factoryId && facility.productionLineId)) throw new Error('حدد الشركة والمعمل المناسب لخط الإنتاج.')
-  if (!changeFacility && dates.noteNumber === initial.noteNumber && dates.writingDate === initial.writingDate && dates.arrivalAt === initial.arrivalAt) return undefined
+  if (!changeType && !changeFacility && dates.noteNumber === initial.noteNumber && dates.writingDate === initial.writingDate && dates.arrivalAt === initial.arrivalAt) return undefined
   const number = dates.noteNumber.trim()
   if (!number || !dates.arrivalAt) throw new Error('رقم المذكرة وتاريخ الورود مطلوبان.')
   if (dates.writingDate && dates.writingDate > dates.arrivalAt) throw new Error('تاريخ التحرير لا يمكن أن يكون بعد تاريخ الورود.')
   return {
-    noteNumber: number, companyId: facility.companyId, noteTypeId: note.noteTypeId,
+    noteNumber: number, companyId: facility.companyId, noteTypeId: targetTypeId,
     factoryId: facility.factoryId || null, productionLineId: facility.productionLineId || null,
     ...(changeFacility ? { changeFacility: true } : {}),
+    ...(changeType ? { changeType: true } : {}),
     writingDate: dates.writingDate || null, arrivalAt: dates.arrivalAt,
   }
 }
 
-export function ownerDraftBody(note: NoteModel, values: DraftFields, notes: string | null, saveAsDraft: boolean, dates?: EditableMemoDates, facility?: EditableFacility) {
+export function ownerDraftBody(note: NoteModel, values: DraftFields, notes: string | null, saveAsDraft: boolean, dates?: EditableMemoDates, facility?: EditableFacility, targetTypeId?: string) {
   if (note.status !== 'DRAFT' && note.status !== 'RETURNED_FOR_CORRECTION') throw new Error('حالة المذكرة لا تسمح بالتعديل.')
   // A returned memo stays returned when saving correction progress.
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(note.updatedAt)) {
     throw new Error('نسخة المذكرة غير صالحة. أعد تحميلها قبل التعديل.')
   }
-  const metadata = ownerMetadata(note, dates, facility)
+  const metadata = ownerMetadata(note, dates, facility, targetTypeId)
   return {
     ...(metadata ? { metadata } : {}),
     expectedUpdatedAt: note.updatedAt,
