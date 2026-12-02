@@ -164,6 +164,25 @@ class NoteEditCommandControllerTest {
         assertTrue(capture.getValue().metadata().preserveNoteType());
     }
 
+    @Test void explicitTypeCorrectionRequiresCompatibleHistoryPolicy() throws Exception {
+        UUID actor = UUID.randomUUID();
+        user("DATA_ENTRY", actor);
+        when(drafts.edit(any(NoteDraftEditCommand.class), eq(actor), any(LocalDate.class)))
+            .thenReturn(new NoteDraftEditRepository.EditResult(note, NoteStatus.DRAFT, REVISION.plusMinutes(1)));
+        String metadata = """
+            {"noteNumber":"123","companyId":"%s","noteTypeId":"%s",
+             "factoryId":null,"productionLineId":null,"writingDate":null,
+             "arrivalAt":"2026-11-24","changeType":true}
+            """.formatted(UUID.randomUUID(), UUID.randomUUID());
+        mvc.perform(owner(withMetadata(metadata))).andExpect(status().isOk());
+        mvc.perform(owner(withMetadata(metadata.replace("\"changeType\":true",
+            "\"changeType\":true,\"changeFacility\":true")))).andExpect(status().isBadRequest());
+        var capture = ArgumentCaptor.forClass(NoteDraftEditCommand.class);
+        verify(drafts).edit(capture.capture(), eq(actor), any(LocalDate.class));
+        assertTrue(capture.getValue().metadata().compatibleTypeChangeOnly());
+        assertFalse(capture.getValue().metadata().preserveNoteType());
+    }
+
     @Test void metadataRejectsNullMissingKeysInvalidDatesAndUnknownFlags() throws Exception {
         user("DATA_ENTRY", UUID.randomUUID());
         String valid = """
