@@ -8,11 +8,14 @@ import io.github.waleed875.memo.modules.notes.domain.NoteSaveCandidate;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
 import io.github.waleed875.memo.modules.notes.domain.NoteStatus;
 import io.github.waleed875.memo.modules.notes.domain.RequiredNoteField;
+import io.github.waleed875.memo.modules.notes.domain.ReviewCorrectionRequest;
 import io.github.waleed875.memo.modules.notes.application.NoteReviewTransitionRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -65,10 +68,48 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
     @Transactional
     public void returnForCorrection(UUID noteId, UUID actorId, String reason,
                                     LocalDateTime expectedUpdatedAt) {
+        returnLocked(noteId, actorId, reason, expectedUpdatedAt, null);
+    }
+
+    @Override
+    @Transactional
+    public void returnWithFieldCorrections(UUID noteId, UUID actorId,
+        ReviewCorrectionRequest correction, LocalDateTime expectedUpdatedAt) {
+        if (correction == null || expectedUpdatedAt == null) {
+            throw new NoteSaveValidationException("بيانات التصحيح ونسخة المذكرة مطلوبتان.");
+        }
+        returnLocked(noteId, actorId, correction.reason(), expectedUpdatedAt, correction);
+    }
+
+    private void returnLocked(UUID noteId, UUID actorId, String reason,
+        LocalDateTime expectedUpdatedAt, ReviewCorrectionRequest correction) {
         requireActiveRole(actorId, false);
         State prior = lock(noteId, expectedUpdatedAt);
         if (!"UNDER_REVIEW".equals(prior.status()) || !actorId.equals(prior.reviewerId())) {
             throw new NoteReviewConflict("لا يمكن إعادة المذكرة لأنها ليست محجوزة للتدقيق من قبلك.");
+        }
+        Map<UUID, String> eligible = new HashMap<>();
+        if (correction != null && !correction.fields().isEmpty()) {
+            if (!Boolean.TRUE.equals(jdbc.queryForObject(
+                "select to_regclass('core.note_review_field_corrections') is not null", Boolean.class))) {
+                throw new NoteReviewConflict("تخزين ملاحظات بنود التصحيح غير متاح قبل ترقية قاعدة البيانات.");
+            }
+            UUID typeId = jdbc.queryForObject(
+                "select note_type_id from core.notes where id = ?", UUID.class, noteId);
+            String key = "note-type-fields:" + typeId.toString().replace("-", "");
+            jdbc.queryForObject("select pg_advisory_xact_lock(hashtextextended(?, 712))",
+                (rs, row) -> rs.getObject(1), key);
+            jdbc.query("""
+                select nf.id, nf.name_ar
+                  from core.note_type_fields ntf
+                  join core.note_fields nf on nf.id = ntf.field_id
+                 where ntf.note_type_id = ?
+                   and ntf.is_active and nf.is_active
+                   and not ntf.is_deleted and not nf.is_deleted
+                 order by nf.id
+                 for share of ntf, nf
+                """, rs -> { eligible.put(rs.getObject("id", UUID.class), rs.getString("name_ar")); }, typeId);
+            correction.requireEligibleFields(eligible.keySet());
         }
         int count = jdbc.update("""
             update core.notes
@@ -78,7 +119,16 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
                and status = 'UNDER_REVIEW' and reviewer_id = ?
             """, reason, actorId, noteId, actorId);
         ensureSingle(count);
-        record(noteId, actorId, "RETURN_FOR_CORRECTION", reason, reason, prior);
+        UUID eventId = record(noteId, actorId, "RETURN_FOR_CORRECTION", reason, reason, prior);
+        if (correction != null) {
+            for (var field : correction.fields()) {
+                jdbc.update("""
+                    insert into core.note_review_field_corrections
+                        (review_history_id, field_id, field_name_snapshot, remark)
+                    values (?, ?, ?, ?)
+                    """, eventId, field.fieldId(), eligible.get(field.fieldId()), field.remark());
+            }
+        }
     }
 
     @Override
@@ -233,17 +283,17 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
         }
     }
 
-    private void record(UUID noteId, UUID actorId, String action, String reason,
+    private UUID record(UUID noteId, UUID actorId, String action, String reason,
                         String description, State before) {
-        record(noteId, actorId, action, action, reason, description, before);
+        return record(noteId, actorId, action, action, reason, description, before);
     }
 
-    private void record(UUID noteId, UUID actorId, String action, String auditAction,
+    private UUID record(UUID noteId, UUID actorId, String action, String auditAction,
                         String reason, String description, State before) {
-        jdbc.update("""
+        UUID eventId = jdbc.queryForObject("""
             insert into core.note_review_history(note_id, action, reason, user_id)
-            values (?, ?, ?, ?)
-            """, noteId, action, reason, actorId);
+            values (?, ?, ?, ?) returning id
+            """, UUID.class, noteId, action, reason, actorId);
 
         // Select after the UPDATE in the same transaction; the original database
         // updated_at trigger and other triggers are reflected in the audit.
@@ -275,6 +325,7 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
             after.status(), asString(after.reviewerId()),
             after.reviewStartedAt(), after.returnReason(), after.updatedAt(),
             asString(after.approvedBy()), after.approvedAt());
+        return eventId;
     }
 
     private String asString(UUID id) {

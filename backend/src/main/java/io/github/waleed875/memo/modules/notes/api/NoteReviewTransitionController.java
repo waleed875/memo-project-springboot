@@ -9,7 +9,9 @@ import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException
 import io.github.waleed875.memo.modules.notes.application.NoteReviewTransitionService;
 import io.github.waleed875.memo.platform.security.SessionUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import io.github.waleed875.memo.modules.notes.domain.ReviewCorrectionRequest;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 public final class NoteReviewTransitionController {
     public record ReviewActionRequest(LocalDateTime expectedUpdatedAt) {}
     public record ReviewReasonRequest(String reason, LocalDateTime expectedUpdatedAt) {}
+    public record ReturnCorrectionRequest(String reason, LocalDateTime expectedUpdatedAt,
+        List<ReviewCorrectionRequest.FieldCorrection> fields) {}
 
     private final NoteReviewTransitionService service;
     private final SessionUserResolver sessions;
@@ -52,12 +56,18 @@ public final class NoteReviewTransitionController {
 
     @PostMapping("/{id}/return")
     public Map<String, String> returned(@PathVariable UUID id,
-        @RequestBody(required = false) ReviewReasonRequest body,
+        @RequestBody(required = false) ReturnCorrectionRequest body,
         HttpServletRequest request
     ) {
-        service.returnForCorrection(sessions.resolve(request).orElse(null), id,
-            body == null ? null : body.reason(),
-            body == null ? null : body.expectedUpdatedAt());
+        var actor = sessions.resolve(request).orElse(null);
+        if (body != null && body.fields() != null && !body.fields().isEmpty()) {
+            service.returnWithFieldCorrections(actor, id, body.reason(), body.fields(),
+                body.expectedUpdatedAt());
+        } else {
+            service.returnForCorrection(actor, id,
+                body == null ? null : body.reason(),
+                body == null ? null : body.expectedUpdatedAt());
+        }
         return Map.of("message", "تمت إعادة المذكرة للتصحيح.");
     }
 
