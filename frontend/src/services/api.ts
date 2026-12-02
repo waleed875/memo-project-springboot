@@ -488,7 +488,7 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     const result = await requestJson<{ id: string; status: string; updatedAt: string; message: string }>(`/api/internal/notes/${id}/draft`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
     })
-    if (result?.id !== id || typeof result.updatedAt !== 'string' || !['DRAFT', 'COMPLETE', 'HAS_ERRORS'].includes(result.status)) {
+    if (result?.id !== id || typeof result.updatedAt !== 'string' || !(command.saveAsDraft ? ['DRAFT', 'RETURNED_FOR_CORRECTION'] : ['COMPLETE', 'HAS_ERRORS']).includes(result.status)) {
       throw new ApiRequestError('تعذر تأكيد نتيجة التعديل. تحقق من المذكرة بعد إعادة التحميل.', 200, 'invalid_edit_result', null, 'invalid-response')
     }
     return result
