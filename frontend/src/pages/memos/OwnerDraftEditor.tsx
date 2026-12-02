@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../../components/common/Modal'
 import { useAuth } from '../../context/AuthContext'
 import { api, ApiRequestError } from '../../services/api'
-import { canEditOwnDraft, initialDraftFields, ownerDraftBody, type DraftFields } from '../../services/ownerDraftEdit'
+import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
 import { IndicatorValue, type NoteModel, type NoteTypeFieldModel } from '../../types/memo'
 
 type Props = { noteId: string; onClose: () => void; onSaved: () => void }
@@ -22,6 +22,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const [definitions, setDefinitions] = useState<NoteTypeFieldModel[]>([])
   const [values, setValues] = useState<DraftFields>({})
   const [notes, setNotes] = useState('')
+  const [dates, setDates] = useState<EditableMemoDates>({ noteNumber: '', writingDate: '', arrivalAt: '' })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -50,6 +51,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
         setDefinitions(catalog.filter(field => field.isActive))
         setValues(fields)
         setNotes(original.notes ?? '')
+        setDates(initialMemoDates(original))
         setNote(original)
       } catch (err) {
         if (request === generation.current) setError(err instanceof Error ? err.message : 'تعذر تحميل المذكرة.')
@@ -69,12 +71,18 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const save = async (saveAsDraft: boolean) => {
     if (busy.current || loading || reloadRequired || !note || note.id !== noteId ||
       !canEditOwnDraft(user?.role, user?.id, note)) return
+    setError('')
+    let command: ReturnType<typeof ownerDraftBody>
+    try {
+      command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft, dates)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'بيانات المذكرة غير صالحة.')
+      return
+    }
     busy.current = true
     setSaving(true)
-    setError('')
     const request = generation.current
     try {
-      const command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft)
       await api.editOwnerDraft(note.id, command)
       if (request === generation.current) {
         onSaved()
@@ -102,14 +110,24 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
           <p className="mt-2 whitespace-pre-wrap text-sm">{note.returnReason || 'لا يوجد سبب مفصل مسجل.'}</p>
           <p className="mt-2 text-xs">يمكنك حفظ التصحيحات مؤقتاً مع بقاء حالة الإرجاع وملاحظة المدقق، ثم إعادة إرسال المذكرة بعد إتمام التصحيح.</p>
         </div>}
-        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يقتصر التعديل حالياً على نص المذكرة وبنود الفحص. تبقى البيانات الأساسية والمرفقات والروابط والمصادر دون تغيير.</p>
+        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل رقم المذكرة وتاريخَي التحرير والورود والنص وبنود الفحص. تبقى الشركة والنوع والمعمل والخط والمرفقات والروابط والمصادر دون تغيير.</p>
         <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 text-xs md:grid-cols-3">
           {[
-            ['رقم المذكرة', note.noteNumber], ['الشركة', note.companyName], ['نوع المذكرة', note.noteTypeName],
+            ['الشركة', note.companyName], ['نوع المذكرة', note.noteTypeName],
             ['المعمل', note.factoryName], ['خط الإنتاج', note.productionLineName],
-            ['تاريخ التحرير', note.writingDate], ['تاريخ الورود', note.arrivalAt],
           ].map(([label, value]) => <div key={label}><dt className="text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-200">{value || '—'}</dd></div>)}
         </dl>
+        <div className="grid gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 sm:grid-cols-3">
+          <label className="block text-xs font-semibold text-slate-300">رقم المذكرة
+            <input value={dates.noteNumber} onChange={event => setDates(previous => ({ ...previous, noteNumber: event.target.value }))} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-sm"/>
+          </label>
+          <label className="block text-xs font-semibold text-slate-300">تاريخ التحرير
+            <input type="date" value={dates.writingDate} onChange={event => setDates(previous => ({ ...previous, writingDate: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-sm"/>
+          </label>
+          <label className="block text-xs font-semibold text-slate-300">تاريخ الورود
+            <input type="date" value={dates.arrivalAt} onChange={event => setDates(previous => ({ ...previous, arrivalAt: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-sm"/>
+          </label>
+        </div>
         <label className="block text-xs font-semibold text-slate-300">ملاحظات المذكرة
           <textarea value={notes} onChange={event => setNotes(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 p-3 text-sm" rows={3}/>
         </label>
