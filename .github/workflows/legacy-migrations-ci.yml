@@ -40,16 +40,6 @@ jobs:
     steps:
       - name: Checkout Spring Boot branch
         uses: actions/checkout@v4
-      - name: Checkout pinned, read-only original C# migrations
-        uses: actions/checkout@v4
-        with:
-          repository: waleed875/memo_project
-          ref: dd8eb2ba57864eac2371a3addd0b786ccefa2367
-          path: legacy-reference
-          persist-credentials: false
-          sparse-checkout: |
-            Memo_Project_Handover_v2.0.2/02_الكود_المصدري_Source_Code/source/database
-          sparse-checkout-cone-mode: false
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update -qq
@@ -59,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          scripts_dir="legacy-reference/Memo_Project_Handover_v2.0.2/02_الكود_المصدري_Source_Code/source/database"
+          scripts_dir="database/migrations"
           test -d "$scripts_dir"
           for n in $(seq 1 70); do
             version=$(printf '%03d' "$n")
