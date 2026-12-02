@@ -41,7 +41,9 @@ export async function seedReviewNotes(admin, entry, catalog) {
       expect(await response.json()).toMatchObject({ id });
       const note = await getJson(page, '/api/notes/' + id);
       expect(note).toMatchObject({ id, noteNumber: numbers[index], status: 'COMPLETE' });
-      notes.push({ id, number: numbers[index], label, owner: note.createdBy });
+      expect(note.fieldValues).toHaveLength(fields.length);
+      expect(note.fieldValues.every(field => field.fieldValue === 'Correct')).toBe(true);
+      notes.push({ id, number: numbers[index], label, owner: note.createdBy, fieldCount: fields.length });
     }
     expect(notes[0].owner).not.toBe(notes[1].owner);
     return { admin: notes[0], entry: notes[1] };
@@ -79,6 +81,8 @@ export async function verifyReviewHome(ownerPage, role, notes) {
         await search.fill(expected.number);
         await row.click();
         await expect(page.getByText(expected.label, { exact: true })).toBeVisible();
+        await expect(page.getByText('سليم', { exact: true })).toHaveCount(expected.fieldCount);
+        await expect(page.getByText('لم يدقق', { exact: true })).toHaveCount(0);
         await expect(page.getByText(own.label, { exact: true })).toHaveCount(0);
         await page.getByRole('button', { name: 'تحديث القائمة' }).click();
         await expect(row).toBeVisible();
