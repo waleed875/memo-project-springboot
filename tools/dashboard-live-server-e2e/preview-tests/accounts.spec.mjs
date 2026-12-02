@@ -25,7 +25,9 @@ async function login(page, name, password) {
   await page.goto('/?view=admin');
   await page.getByLabel('اسم المستخدم', { exact: true }).fill(name);
   await page.getByLabel('كلمة المرور', { exact: true }).fill(password);
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+  return response;
 }
 async function rotate(page, password) {
   await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
@@ -71,16 +73,22 @@ test('real Docker preview: anonymous denial and account lifecycle through the Ar
     await expectRole(entry, 'DATA_ENTRY');
     await denyAdmin(entry);
 
+    // Deliberately do not refresh the admin list after the user rotates the password.
+    // The stale row still reports a pending change; editing must not request it again.
+    await expect(row(page, username)).toContainText('مطلوب التغيير عند الدخول');
     await edit(page, async f => {
+      await expect(f.locator('#userMustChangeCheck')).not.toBeChecked();
       await f.locator('input[type=text]').nth(1).fill('Browser CI Edited');
       await f.locator('#userActiveCheck').uncheck();
     });
     await expect(row(page, username)).toContainText('معطل');
     await expect(row(page, username)).toContainText('Browser CI Edited');
+    await expect(row(page, username)).not.toContainText('مطلوب التغيير عند الدخول');
     await expect.poll(async () => (await session(entry)).authenticated).toBe(false);
     await entry.reload();
     await expect(entry.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
-    await login(entry, username, rotated);
+    const denied = await login(entry, username, rotated);
+    expect(denied.status()).toBe(401);
     await expect(entry.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeEnabled();
     expect((await session(entry)).authenticated).toBe(false);
 
@@ -90,7 +98,9 @@ test('real Docker preview: anonymous denial and account lifecycle through the Ar
       await f.locator('select').selectOption(await option.getAttribute('value'));
     });
     await expect(row(page, username)).toContainText('نشط');
-    await login(entry, username, rotated);
+    const reviewerLogin = await login(entry, username, rotated);
+    expect(reviewerLogin.status()).toBe(200);
+    expect(await reviewerLogin.json()).toMatchObject({ authenticated: true, role: 'REVIEWER' });
     await expectRole(entry, 'REVIEWER');
     await denyAdmin(entry);
 
@@ -99,7 +109,9 @@ test('real Docker preview: anonymous denial and account lifecycle through the Ar
       await f.locator('select').selectOption(await option.getAttribute('value'));
     });
     await expect.poll(async () => (await session(entry)).authenticated).toBe(false);
-    await login(entry, username, rotated);
+    const viewerLogin = await login(entry, username, rotated);
+    expect(viewerLogin.status()).toBe(200);
+    expect(await viewerLogin.json()).toMatchObject({ authenticated: true, role: 'VIEWER' });
     await expectRole(entry, 'VIEWER');
     await denyAdmin(entry);
 
