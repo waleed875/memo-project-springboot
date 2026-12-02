@@ -94,7 +94,12 @@ async function verifySystemStatus(ownerPage, role) {
           await expect(field('إصدار المخطط المتوقع')).toHaveText('070');
           await expect(field('الترحيلات')).toHaveText('مكتملة');
         } else {
-          expect(await detailsResponse.text()).toBe('');
+          // Chromium DevTools may not retain a body for empty 401/403
+          // responses. Check the actual browser response status above and
+          // verify its empty HTTP contract using the same cookie jar.
+          const denied = await page.request.get('/api/admin/system-status');
+          expect(denied.status()).toBe(role === 'GUEST' ? 401 : 403);
+          expect(await denied.text()).toBe('');
           await expect(field('قاعدة البيانات')).toHaveText('يتطلب صلاحية المدير');
           for (const label of ['إصدار قاعدة البيانات', 'إصدار المخطط المتوقع', 'الترحيلات']) {
             await expect(field(label)).toHaveText('—');
