@@ -50,7 +50,7 @@ public final class NoteEditCommandController {
         "markAllIndicatorsCorrect", "fieldValues", "metadata");
     private static final Set<String> METADATA_FIELDS = Set.of(
         "noteNumber", "companyId", "noteTypeId", "factoryId",
-        "productionLineId", "writingDate", "arrivalAt");
+        "productionLineId", "writingDate", "arrivalAt", "changeFacility");
     private static final Set<String> ADMIN_TEXT_FIELDS =
         Set.of("expectedUpdatedAt", "notes");
     private static final Set<String> INDICATOR_FIELDS =
@@ -123,18 +123,22 @@ public final class NoteEditCommandController {
 
     private static NoteDraftMetadata metadata(Object raw) {
         var data = strictObject(raw, METADATA_FIELDS);
-        for (String key : METADATA_FIELDS) require(data, key);
+        for (String key : METADATA_FIELDS) {
+            if (!key.equals("changeFacility")) require(data, key);
+        }
+        boolean changeFacility = data.containsKey("changeFacility")
+            && requiredBoolean(data.get("changeFacility"));
         String number = optionalText(data.get("noteNumber"));
         if (number == null || number.isBlank()) throw invalid("رقم المذكرة مطلوب.");
-        // Catalog identifiers are a snapshot only. The repository compares
-        // them against the locked note before applying number/date changes.
+        // Default to the original snapshot-only contract. Facility changes
+        // must be explicit and never authorize a type change.
         return new NoteDraftMetadata(number,
             metadataId(data.get("companyId"), false),
             metadataId(data.get("noteTypeId"), false),
             metadataId(data.get("factoryId"), true),
             metadataId(data.get("productionLineId"), true),
             metadataDate(data.get("writingDate"), true),
-            metadataDate(data.get("arrivalAt"), false), true);
+            metadataDate(data.get("arrivalAt"), false), !changeFacility, true);
     }
 
     private static UUID metadataId(Object raw, boolean nullable) {
