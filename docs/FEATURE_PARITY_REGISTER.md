@@ -9,7 +9,7 @@
 | مجموعة المسارات | حالة التحقق بعد PR #71 | العمل/البوابة |
 |---|---|---|
 | `/api/auth/**` و`/api/admin/login/session` | Partial | 68: أدوار حقيقية وتغيير كلمة المرور والأمن |
-| `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B merged PR #71: HTTP/DB edit/reset, session invalidation and last-admin protection tested; concurrency verified and merged PR #90; browser acceptance pending PR #89 in MEMO-68C #72 |
+| `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B merged PR #71: HTTP/DB edit/reset, session invalidation and last-admin protection tested; concurrency verified and merged PR #90; real browser lifecycle verified and merged PR #89 (run 46843167238); broader role/screen acceptance remains in MEMO-68C #72 |
 | `/api/admin/audit-logs`, `/audit-actions`, `/system-mode` | Gap | 77 |
 | `/api/master/**` | Partial | 73؛ كل شاشة CRUD + صلاحيات |
 | `GET /api/notes`, `/{id}` | Partial | 69؛ JSON، ownership، فلترة |
