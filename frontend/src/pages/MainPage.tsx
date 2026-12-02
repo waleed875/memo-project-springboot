@@ -403,7 +403,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           )}
 
           {/* Action 6: Advanced Analytics */}
-          <div
+          {(import.meta.env.VITE_MEMO_BACKEND !== 'spring' || isAdmin) && <div
             onClick={() => onNavigate('analytics')}
             className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:border-cyan-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
           >
@@ -423,7 +423,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
               <span>الانتقال للرسوم البيانية</span>
               <span>←</span>
             </div>
-          </div>
+          </div>}
         </div>
       </section>
 
