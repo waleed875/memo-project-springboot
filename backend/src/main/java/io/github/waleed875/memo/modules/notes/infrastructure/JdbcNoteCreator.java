@@ -147,6 +147,24 @@ public class JdbcNoteCreator implements NoteCreator {
                         }
                     });
             }
+            // Append a separate, deterministic extension only for commands
+            // carrying reasons. Legacy reasonless operation hashes remain
+            // byte-for-byte identical, including explicit null reasons.
+            if (n.fieldValues() != null) {
+                var reasons = n.fieldValues().stream()
+                    .filter(v -> v.inactiveReason() != null)
+                    .sorted(java.util.Comparator.comparing(v ->
+                        v.fieldId() == null ? "" : v.fieldId().toString()))
+                    .toList();
+                if (!reasons.isEmpty()) {
+                    put(data, "indicator-reasons-v1");
+                    data.writeInt(reasons.size());
+                    for (var v : reasons) {
+                        put(data, v.fieldId());
+                        put(data, v.inactiveReason());
+                    }
+                }
+            }
             data.flush();
             return HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray()));
@@ -381,6 +399,12 @@ public class JdbcNoteCreator implements NoteCreator {
         HashSet<UUID> activeIds = new HashSet<>();
         definitions.stream().filter(RequiredNoteField::isActive)
             .forEach(field -> activeIds.add(field.fieldId()));
+        // Keep the established filtering behavior for old reasonless commands,
+        // but never silently discard a submitted field comment.
+        if (c.fieldValues() != null && c.fieldValues().stream().anyMatch(v ->
+                v != null && v.inactiveReason() != null && !activeIds.contains(v.fieldId()))) {
+            throw new NoteSaveValidationException("لا يمكن حفظ ملاحظة لبند غير فعال أو غير تابع لنوع المذكرة.");
+        }
         List<NoteSaveCandidate.IndicatorInput> submitted = c.fieldValues() == null
             ? null : c.fieldValues().stream()
                 .filter(v -> v != null && activeIds.contains(v.fieldId())).toList();
@@ -426,9 +450,9 @@ public class JdbcNoteCreator implements NoteCreator {
             jdbc.update("""
                 insert into core.note_field_values(
                     id, note_id, field_id, field_value, inactive_reason)
-                values (?, ?, ?, ?, null)
+                values (?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), noteId, value.fieldId(),
-                (short) value.value().ordinal());
+                (short) value.value().ordinal(), value.inactiveReason());
         }
 
         if (command.attachment() != null) {

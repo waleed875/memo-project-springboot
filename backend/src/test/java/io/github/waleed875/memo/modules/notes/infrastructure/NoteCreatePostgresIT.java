@@ -176,6 +176,63 @@ class NoteCreatePostgresIT {
         assertThrows(NoteCreateConflict.class,()->creator.create(changed,ACTOR,TODAY));
     }
 
+    private NoteCreateCommand withReason(NoteCreateCommand original, UUID fieldId, String reason) {
+        var c = original.candidate();
+        return new NoteCreateCommand(original.operationId(), original.noteId(),
+            new NoteSaveCandidate(c.noteNumber(), c.companyId(), c.noteTypeId(),
+                c.factoryId(), c.productionLineId(), c.writingDate(), c.arrivalAt(),
+                c.saveAsDraft(), c.markAllIndicatorsCorrect(),
+                List.of(new NoteSaveCandidate.IndicatorInput(fieldId, IndicatorValue.Correct, reason))),
+            original.notes(), original.attachment(), original.relatedNoteIds(), original.resolution());
+    }
+
+    @Test
+    void storesArabicReasonAndRejectsChangedReasonOnReplay() {
+        var c = withReason(command("131", false), FIELD, "ملاحظة القياس");
+        UUID id = creator.create(c, ACTOR, TODAY);
+        assertEquals("ملاحظة القياس", jdbc.queryForObject(
+            "select inactive_reason from core.note_field_values where note_id=?", String.class, id));
+        assertEquals(id, creator.create(c, ACTOR, TODAY));
+        assertThrows(NoteCreateConflict.class,
+            () -> creator.create(withReason(c, FIELD, "سبب مختلف"), ACTOR, TODAY));
+        assertThrows(NoteCreateConflict.class,
+            () -> creator.create(withReason(c, FIELD, null), ACTOR, TODAY));
+        assertEquals(1L, count("select count(*) from core.note_field_values"));
+        assertEquals(2L, count("select count(*) from audit.logs"));
+    }
+
+    @Test
+    void legacyReasonlessFingerprintRemainsUnchanged() {
+        var c = command("124", false);
+        UUID id = creator.create(c, ACTOR, TODAY);
+        // Independently computed from the pre-change note-create-core-2
+        // length-prefixed bytes using the deterministic fixture constants.
+        assertEquals("25562a7db77c48a25dfbea32d044b24e22aa2381712c6ac2847e369b89ed379a",
+            jdbc.queryForObject("select fingerprint from core.note_create_operations where note_id=?",
+                String.class, id));
+        assertEquals(id, creator.create(withReason(c, FIELD, null), ACTOR, TODAY));
+        assertThrows(NoteCreateConflict.class,
+            () -> creator.create(withReason(c, FIELD, "تعليق جديد"), ACTOR, TODAY));
+    }
+
+    @Test
+    void inactiveFieldReasonCannotDisappearSilently() {
+        var c = withReason(draftCommand("132"), INACTIVE, "يجب ألا تضيع هذه الملاحظة");
+        assertThrows(NoteSaveValidationException.class, () -> creator.create(c, ACTOR, TODAY));
+        assertEquals(0L, count("select count(*) from core.note_create_operations"));
+        assertEquals(0L, count("select count(*) from core.note_field_values"));
+        assertEquals(0L, count("select count(*) from audit.logs"));
+    }
+
+    @Test
+    void reasonRollsBackWithNoteWhenAuditFails() {
+        var c = withReason(command("999", false), FIELD, "ملاحظة قبل الفشل");
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            () -> creator.create(c, ACTOR, TODAY));
+        assertEquals(0L, count("select count(*) from core.note_field_values"));
+        assertEquals(0L, count("select count(*) from core.note_create_operations"));
+    }
+
     @Test
     void sameNoteIdCannotBeReusedWithNewOperation() {
         var c=command("125",false);

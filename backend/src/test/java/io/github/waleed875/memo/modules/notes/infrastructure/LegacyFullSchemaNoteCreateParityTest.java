@@ -217,6 +217,22 @@ class LegacyFullSchemaNoteCreateParityTest {
     }
 
     @Test
+    void fullSchemaRetainsIndicatorReasonAndReplayIdentity() {
+        var original = allCorrect().getFirst();
+        var c = command(true, false, List.of(), List.of(
+            new NoteSaveCandidate.IndicatorInput(original.fieldId(), original.value(), "ملاحظة عربية")));
+        assertEquals(c.noteId(), service.create(actor, c));
+        assertEquals("ملاحظة عربية", jdbc.queryForObject("""
+            select inactive_reason from core.note_field_values
+            where note_id = ? and field_id = ?
+            """, String.class, c.noteId(), original.fieldId()));
+        int audit = auditCount(c.noteId());
+        assertEquals(c.noteId(), service.create(actor, c));
+        assertEquals(audit, auditCount(c.noteId()));
+        assertEquals(1, reservations(c.operationId()));
+    }
+
+    @Test
     void draftAllowsIncompleteIndicatorsWithOriginalHistoryAndAuditNames() {
         var c = command(true, false, List.of(), List.of());
         assertEquals(c.noteId(), service.create(actor, c));

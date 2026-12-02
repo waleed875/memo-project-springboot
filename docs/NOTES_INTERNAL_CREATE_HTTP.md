@@ -24,7 +24,7 @@ actor's active database role again and performs the write atomically.
     "arrivalAt": "2026-11-24",
     "saveAsDraft": true,
     "markAllIndicatorsCorrect": false,
-    "fieldValues": [{"fieldId": "d99517ad-e783-4c18-afbd-a135deae80a1", "value": "Correct"}]
+    "fieldValues": [{"fieldId": "d99517ad-e783-4c18-afbd-a135deae80a1", "value": "Correct", "inactiveReason": "Optional comment"}]
   },
   "notes": "Sample",
   "relatedNoteIds": [],
@@ -36,6 +36,7 @@ All UUIDs must be nonzero; `operationId` and `noteId` are **client-generated
 stable identifiers** to make retries deterministic through the existing JDBC
 idempotency ledger. A retry of the same command should reuse both IDs.
 The arrival date is mandatory; indicator enum spellings are case-sensitive.
+Optional `inactiveReason` accepts a string or null and is stored with the indicator in the same transaction. Reasons for inactive or unmapped fields are rejected rather than silently discarded. Reasonless commands retain their original `note-create-core-2` fingerprint, while commands with reasons append the deterministic `indicator-reasons-v1` extension (including field identity and exact text). Changing or removing a reason on replay conflicts. This does not expose legacy save routes or implement reviewer-targeted correction comments.
 The same SQL catalog/duplicate/required-field validations run under the
 transaction, not on an earlier HTTP lookup.
 

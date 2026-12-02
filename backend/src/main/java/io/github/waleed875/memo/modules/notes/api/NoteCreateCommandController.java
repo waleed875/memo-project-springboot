@@ -148,13 +148,14 @@ public final class NoteCreateCommandController {
         List<NoteSaveCandidate.IndicatorInput> items = new ArrayList<>(list.size());
         Set<UUID> seen = new HashSet<>();
         for (Object element : list) {
-            var field = object(element, Set.of("fieldId", "value"));
+            var field = object(element, Set.of("fieldId", "value", "inactiveReason"));
             UUID fieldId = uuid(field.get("fieldId"), true);
             if (!seen.add(fieldId)) throw invalid("لا يمكن تكرار المؤشر.");
             String spelling = string(field.get("value"), true);
             try {
                 items.add(new NoteSaveCandidate.IndicatorInput(
-                    fieldId, IndicatorValue.valueOf(spelling)));
+                    fieldId, IndicatorValue.valueOf(spelling),
+                    string(field.get("inactiveReason"), false)));
             } catch (IllegalArgumentException ex) {
                 throw invalid("قيمة المؤشر غير معروفة.");
             }

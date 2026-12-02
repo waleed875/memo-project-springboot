@@ -104,7 +104,30 @@ class NoteCreateCommandControllerTest {
             "\"saveAsDraft\":true", "\"saveAsDraft\":true,\"isInvoice\":true")))
             .andExpect(status().isBadRequest());
         mvc.perform(submit(payload().replace(
-            "\"value\":\"Correct\"", "\"value\":\"Correct\",\"inactiveReason\":\"x\"")))
+            "\"value\":\"Correct\"", "\"value\":\"Correct\",\"unsupportedField\":\"x\"")))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(creator);
+    }
+
+    @Test void indicatorReasonIsForwardedWithoutDroppingArabicText() throws Exception {
+        UUID actor = UUID.randomUUID();
+        user("DATA_ENTRY", actor);
+        when(creator.create(any(NoteCreateCommand.class), eq(actor), any(LocalDate.class)))
+            .thenReturn(note);
+        String request = payload().replace(
+            "\"value\":\"Correct\"", "\"value\":\"Incorrect\",\"inactiveReason\":\"خلل في القياس\"");
+        mvc.perform(submit(request)).andExpect(status().isOk());
+        var command = ArgumentCaptor.forClass(NoteCreateCommand.class);
+        verify(creator).create(command.capture(), eq(actor), any(LocalDate.class));
+        var value = command.getValue().candidate().fieldValues().getFirst();
+        assertEquals("خلل في القياس", value.inactiveReason());
+        assertEquals("Incorrect", value.value().name());
+    }
+
+    @Test void nonTextIndicatorReasonIsRejectedBeforeWriting() throws Exception {
+        user("ADMIN", UUID.randomUUID());
+        mvc.perform(submit(payload().replace(
+            "\"value\":\"Correct\"", "\"value\":\"Correct\",\"inactiveReason\":123")))
             .andExpect(status().isBadRequest());
         verifyNoInteractions(creator);
     }
