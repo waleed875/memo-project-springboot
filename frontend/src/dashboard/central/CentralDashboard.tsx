@@ -230,7 +230,9 @@ export function CentralDashboard({ config, onEditConnection }: CentralDashboardP
             {activeTab === 'companies' && (
               <CompaniesTab data={data} lookups={lookups} filters={filters} onChange={setFilters} />
             )}
-            {activeTab === 'review' && <ReviewTab filters={filters} lookupsReady={lookups !== null} />}
+            {activeTab === 'review' && (import.meta.env.VITE_MEMO_BACKEND === 'spring'
+              ? <p role="status" className="central-section">طابور التدقيق التحليلي غير متاح بعد في نسخة Spring Boot. استخدم طابور التدقيق من القائمة الرئيسية.</p>
+              : <ReviewTab filters={filters} lookupsReady={lookups !== null} />)}
           </div>
         ) : isLoading ? (
           <SkeletonLoader />
@@ -468,7 +470,7 @@ function CompaniesTab({
   const [monthly, setMonthly] = useState<CompanyMonthlyRow[] | null>(null)
 
   useEffect(() => {
-    if (!filters.companyId) {
+    if (!filters.companyId || import.meta.env.VITE_MEMO_BACKEND === 'spring') {
       setMonthly(null)
       return
     }
@@ -486,6 +488,7 @@ function CompaniesTab({
     onChange(next)
   }
 
+  // The Spring preview exposes the snapshot, not the separate legacy monthly endpoint.
   const monthlyMixed = useMemo(() => {
     const rows = monthly ?? []
     const volume = monthly
