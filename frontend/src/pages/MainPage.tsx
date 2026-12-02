@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import SyrianLogo from '../assets/Syrian_logo_icon_gold.svg';
@@ -13,36 +13,50 @@ interface MainPageProps {
 export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
   const { user, role, isAdmin, isReviewer, isDataEntry } = useAuth();
   const [loading, setLoading] = useState(true);
+  const canReview = isAdmin || isReviewer;
+  const canOpenMaster = isAdmin || isReviewer;
+  const requestVersion = useRef(0);
+  const [pulseError, setPulseError] = useState(false);
   const [isNewMemoOpen, setIsNewMemoOpen] = useState(false);
 
   // High-level pulse statistics
-  const [stats, setStats] = useState({
-    totalMemos: 0,
-    approvedMemos: 0,
-    pendingReview: 0,
-    activeCompanies: 0,
-    activeFactories: 0,
+  const [stats, setStats] = useState<{
+    totalMemos: number | null;
+    approvedMemos: number | null;
+    pendingReview: number | null;
+    activeCompanies: number | null;
+    activeFactories: number | null;
+  }>({
+    totalMemos: null,
+    approvedMemos: null,
+    pendingReview: null,
+    activeCompanies: null,
+    activeFactories: null,
   });
 
   const [recentNotes, setRecentNotes] = useState<NoteDetailsModel[]>([]);
 
   const loadDashboardPulse = useCallback(async () => {
+    const version = ++requestVersion.current;
     setLoading(true);
+    setPulseError(false);
     try {
       const [memosRes, approvedRes, reviewRes, companiesRes, factoriesRes] = await Promise.allSettled([
         api.searchNotes({ page: 1, pageSize: 5 }),
         api.searchNotes({ status: 'APPROVED', page: 1, pageSize: 1 }),
-        api.getReviewQueueItems(),
+        canReview ? api.getReviewQueueItems() : Promise.resolve(null),
         api.getCompanies(),
         api.getFactories(),
       ]);
 
+      if (version !== requestVersion.current) return;
+      setPulseError([memosRes, approvedRes, reviewRes, companiesRes, factoriesRes].some(result => result.status === 'rejected'));
       const recentItems = memosRes.status === 'fulfilled' ? memosRes.value.items || [] : [];
-      const totalCount = memosRes.status === 'fulfilled' ? memosRes.value.totalCount || 0 : 0;
-      const approvedCount = approvedRes.status === 'fulfilled' ? approvedRes.value.totalCount || 0 : 0;
-      const pendingCount = reviewRes.status === 'fulfilled' ? reviewRes.value.length || 0 : 0;
-      const compCount = companiesRes.status === 'fulfilled' ? companiesRes.value.filter((c) => c.isActive).length : 0;
-      const factCount = factoriesRes.status === 'fulfilled' ? factoriesRes.value.filter((f) => f.isActive).length : 0;
+      const totalCount = memosRes.status === 'fulfilled' ? memosRes.value.totalCount : null;
+      const approvedCount = approvedRes.status === 'fulfilled' ? approvedRes.value.totalCount : null;
+      const pendingCount = reviewRes.status === 'fulfilled' ? reviewRes.value?.length ?? null : null;
+      const compCount = companiesRes.status === 'fulfilled' ? companiesRes.value.filter((c) => c.isActive).length : null;
+      const factCount = factoriesRes.status === 'fulfilled' ? factoriesRes.value.filter((f) => f.isActive).length : null;
 
       setStats({
         totalMemos: totalCount,
@@ -53,14 +67,19 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
       });
       setRecentNotes(recentItems);
     } catch (err) {
+      if (version !== requestVersion.current) return;
       console.error('Failed to load main page pulse', err);
+      setStats({ totalMemos: null, approvedMemos: null, pendingReview: null, activeCompanies: null, activeFactories: null });
+      setRecentNotes([]);
+      setPulseError(true);
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
-  }, []);
+  }, [canReview]);
 
   useEffect(() => {
-    loadDashboardPulse();
+    void loadDashboardPulse();
+    return () => { ++requestVersion.current; };
   }, [loadDashboardPulse]);
 
   const getRoleArabicName = (r?: string | null) => {
@@ -168,6 +187,12 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
+      {!loading && pulseError && (
+        <p role="alert" className="app-surface rounded-xl border app-border p-3 text-sm app-text">
+          تعذر تحميل بعض مؤشرات الصفحة الرئيسية. أعد تحديث البيانات للتحقق من القيم غير المتاحة.
+        </p>
+      )}
+
       {/* Summary KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Memos */}
@@ -181,7 +206,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold app-text font-mono">
-              {loading ? '—' : stats.totalMemos.toLocaleString('ar-SY')}
+              {loading || stats.totalMemos === null ? '—' : stats.totalMemos.toLocaleString('ar-SY')}
             </span>
             <span className="text-xs app-text-muted">مذكرة تفتيشية</span>
           </div>
@@ -199,7 +224,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-              {loading ? '—' : stats.approvedMemos.toLocaleString('ar-SY')}
+              {loading || stats.approvedMemos === null ? '—' : stats.approvedMemos.toLocaleString('ar-SY')}
             </span>
             <span className="text-xs app-text-muted">مكتملة ومدققة</span>
           </div>
@@ -207,7 +232,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         </div>
 
         {/* Card 3: Pending Review */}
-        <div
+        {canReview && <div
           onClick={() => onNavigate('review')}
           className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer group"
         >
@@ -217,17 +242,17 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-amber-600 dark:text-amber-400 font-mono">
-              {loading ? '—' : stats.pendingReview.toLocaleString('ar-SY')}
+              {loading || stats.pendingReview === null ? '—' : stats.pendingReview.toLocaleString('ar-SY')}
             </span>
             <span className="text-xs app-text-muted">تحتاج إجراء</span>
           </div>
           <p className="mt-2 text-[11px] text-amber-600 dark:text-amber-400 group-hover:underline">فتح طابور التدقيق ←</p>
-        </div>
+        </div>}
 
         {/* Card 4: Active Facilities */}
         <div
-          onClick={() => onNavigate('master')}
-          className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer group"
+          onClick={canOpenMaster ? () => onNavigate('master') : undefined}
+          className={`app-surface rounded-2xl border app-border p-5 shadow-sm ${canOpenMaster ? 'hover:shadow-md transition-shadow cursor-pointer group' : ''}`}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold app-text-muted">المنشآت الصناعية الفعالة</span>
@@ -235,11 +260,11 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-purple-600 dark:text-purple-400 font-mono">
-              {loading ? '—' : `${stats.activeCompanies} / ${stats.activeFactories}`}
+              {loading ? '—' : `${stats.activeCompanies ?? '—'} / ${stats.activeFactories ?? '—'}`}
             </span>
             <span className="text-xs app-text-muted">شركة / معمل</span>
           </div>
-          <p className="mt-2 text-[11px] text-purple-600 dark:text-purple-400 group-hover:underline">إدارة البيانات الأساسية ←</p>
+          {canOpenMaster && <p className="mt-2 text-[11px] text-purple-600 dark:text-purple-400 group-hover:underline">إدارة البيانات الأساسية ←</p>}
         </div>
       </section>
 
@@ -289,7 +314,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
                   <div>
                     <h3 className="text-sm font-bold app-text">طابور التدقيق والاعتماد</h3>
                     <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
-                      {stats.pendingReview > 0 ? `${stats.pendingReview} مذكرة معلقة` : 'مكتمل حالياً'}
+                      {loading ? 'جارٍ التحميل...' : stats.pendingReview === null ? 'غير متاح حالياً' : stats.pendingReview > 0 ? `${stats.pendingReview} مذكرة معلقة` : 'مكتمل حالياً'}
                     </span>
                   </div>
                 </div>
@@ -414,12 +439,14 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
             onClick={() => onNavigate('memos')}
             className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
           >
-            عرض الكل ({stats.totalMemos}) ←
+            عرض الكل ({loading ? '—' : stats.totalMemos ?? '—'}) ←
           </button>
         </div>
 
         {loading ? (
           <div className="p-8 text-center app-text-muted text-xs">جارٍ تحميل المذكرات الأخيرة...</div>
+        ) : stats.totalMemos === null ? (
+          <div className="p-8 text-center app-text-muted text-xs">تعذر تحميل المذكرات الأخيرة.</div>
         ) : recentNotes.length === 0 ? (
           <div className="p-8 text-center app-text-muted text-xs">لا توجد مذكرات مسجلة بعد.</div>
         ) : (
