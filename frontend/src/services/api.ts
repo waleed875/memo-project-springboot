@@ -25,6 +25,7 @@ import type {
   NoteDuplicateModel
 } from '../types/memo'
 import { t } from '../i18n'
+import { decodeNoteIndicators } from './indicatorValues'
 
 export interface SetupPayload {
   host: string
@@ -459,8 +460,13 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     }
     return requestJson<PagedResult<NoteDetailsModel>>(`/api/notes?${params}`)
   },
-  getNote(id: string): Promise<NoteModel> {
-    return requestJson<NoteModel>(`/api/notes/${id}`)
+  async getNote(id: string): Promise<NoteModel> {
+    const note = await requestJson<Parameters<typeof decodeNoteIndicators>[0]>(`/api/notes/${id}`)
+    try {
+      return decodeNoteIndicators(note)
+    } catch (error) {
+      throw new ApiRequestError(error instanceof Error ? error.message : t('snapshot.invalidResponse'), 200, 'invalid_indicator_value', null, 'invalid-response')
+    }
   },
   getNoteById(id: string): Promise<NoteModel> {
     return this.getNote(id)
