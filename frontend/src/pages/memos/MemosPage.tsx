@@ -526,7 +526,16 @@ export const MemosPage: React.FC = () => {
                         <span className="text-[10px] text-slate-500">({n.activeCount}/{n.totalFields})</span>
                       </div>
                     </td>
-                    <td className="px-4 py-3">{getStatusBadge(n.status)}</td>
+                    <td className="px-4 py-3">
+                      {getStatusBadge(n.status)}
+                      {normalizeNoteStatus(n.status) === 'RETURNED_FOR_CORRECTION' && user?.role === 'DATA_ENTRY' && user.id && n.createdBy === user.id && (
+                        <button type="button" onClick={() => handleOpenView(n.noteId)}
+                          aria-label={`عرض سبب إرجاع المذكرة ${n.noteNumber}`}
+                          className="mt-1 block text-start text-[11px] font-semibold text-rose-300 hover:underline">
+                          عرض سبب الإرجاع
+                        </button>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       {n.imagePath ? (
                         <button
