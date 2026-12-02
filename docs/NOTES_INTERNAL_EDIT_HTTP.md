@@ -81,9 +81,9 @@ The Spring-mode memo register and detail window only offer the restricted
 owner editor to DATA_ENTRY for that actor's DRAFT or RETURNED_FOR_CORRECTION
 note. The editor reloads the note and its active definitions and checks
 ownership and status again; the API/transaction remain authoritative.
-Company, type, factory, line, links, sources, flags and attachments are
-preserved, not writable by this editor. Number and dates may be changed
-via the optional metadata object described below. Administrator edit and
+Type, links, sources, flags and attachments are preserved, not writable
+by this editor. Number and dates and explicitly requested facility changes
+are supported by the optional metadata object described below. Administrator edit and
 full legacy metadata editing remain separate acceptance gaps.
 
 The command includes only the exact server revision (no Date conversion),
@@ -137,7 +137,33 @@ operational-date boundary, active catalog/hierarchy checks, version,
 ownership, audit and transaction remain in force. Arabic digit spelling
 is retained; numeric comparison uses the normalized number. Metadata
 updates preserve current attachment bytes, links and sources. Returned
-notes retain their reason on temporary save. Changes to company/type,
-factory/line and any wider legacy update remain separate acceptance work.
+notes retain their reason on temporary save. The explicit facility-change extension below permits company/factory/line
+correction; type changes and wider legacy updates remain separate work.
 This is still a draft pending new CI evidence and the blocked #105 browser
 integration; earlier green runs do not establish acceptance for this change.
+
+
+## MEMO-69C2b1 — facility correction (candidate)
+
+The same optional metadata object accepts an additional Boolean key
+`changeFacility: true`. Omit it or use false for number/date-only edits.
+The existing seven keys remain mandatory. With true, the server may change
+company, factory and production line after checking the actual hierarchy.
+The server-generated preserveNoteType policy rejects changes to the type
+under the note row lock. The existing transaction rejects company changes
+when links or sources exist; the UI also prevents changing a linked note's
+company. The active indicator ID set must exactly match the submitted set
+and contain all persisted historical field IDs. Changed definitions cause
+a conflict before mutation rather than silently discarding history.
+All ownership, role, write gate, CSRF, revision, date, duplicate and audit
+checks are unchanged. No public legacy route is enabled.
+
+The optional editor loads the existing read-only catalogs, lists active
+companies and filters factories by selected company and lines by selected
+factory. Parent changes clear dependent selections; failed or cancelled
+lookups cannot be used for a write. Cancel facility editing to retain the
+original values. Indicator values and remarks remain editable and the
+returned status/reason are preserved during temporary saves.
+Type change is intentionally deferred pending explicit historical indicator
+retention and business-rule review. Actual browser acceptance and merge
+remain blocked by #105; see #73 for CI evidence.
