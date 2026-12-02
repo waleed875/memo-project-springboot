@@ -382,6 +382,81 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
         assertEquals(0, count("core.note_review_history", "note_id", id));
     }
 
+    private UUID compatibleTarget(List<UUID> fields) {
+        UUID type = UUID.randomUUID();
+        jdbc.update("insert into core.note_types(id,code,name_ar,is_active,is_deleted) values (?,?,?,true,false)",
+            type, "TEST_" + type.toString().substring(0, 8), "نوع تجريبي");
+        int order = 0;
+        for (UUID field : fields) {
+            jdbc.update("""
+                insert into core.note_type_fields(id,note_type_id,field_id,sort_order,is_required,is_active,is_deleted)
+                values (?,?,?,?,true,true,false)
+                """, UUID.randomUUID(), type, field, ++order);
+        }
+        return type;
+    }
+
+    private NoteDraftEditCommand typeCorrection(UUID id, UUID target,
+            List<NoteDraftEditCommand.IndicatorInput> values) {
+        String number = jdbc.queryForObject("select note_number from core.notes where id=?", String.class, id);
+        var meta = new NoteDraftMetadata(number, company, target, null, null,
+            java.time.LocalDate.of(2026, 11, 20), java.time.LocalDate.of(2026, 11, 24),
+            false, false, true);
+        return new NoteDraftEditCommand(id, version(id), "after", true, false,
+            values, null, null, null, meta);
+    }
+
+    @Test void compatibleTypeCorrectionPreservesStoredFieldAndAddsUnreviewedField() {
+        UUID id = note(entryType, "DRAFT");
+        UUID common = requiredCorrect().getFirst().fieldId();
+        UUID extra = UUID.randomUUID();
+        jdbc.update("insert into core.note_fields(id,code,name_ar,is_active,is_deleted) values (?,?,?,true,false)",
+            extra, "TEST_" + extra.toString().substring(0, 8), "بند جديد");
+        UUID target = compatibleTarget(List.of(common, extra));
+        jdbc.update("""
+            insert into core.note_field_values(id,note_id,field_id,field_value,inactive_reason)
+            values (?,?,?,2,?)
+            """, UUID.randomUUID(), id, common, "ملاحظة محفوظة");
+        jdbc.update("update core.notes set attachment_data=? where id=?", PDF, id);
+        var values = List.of(new NoteDraftEditCommand.IndicatorInput(common, IndicatorValue.Incorrect, "ملاحظة محفوظة"),
+            new NoteDraftEditCommand.IndicatorInput(extra, IndicatorValue.Unreviewed, null));
+        assertEquals("DRAFT", service.edit(actor, typeCorrection(id, target, values)).status().name());
+        assertEquals(target, jdbc.queryForObject("select note_type_id from core.notes where id=?", UUID.class, id));
+        assertEquals("ملاحظة محفوظة", jdbc.queryForObject("""
+            select inactive_reason from core.note_field_values where note_id=? and field_id=?
+            """, String.class, id, common));
+        assertEquals(0, jdbc.queryForObject("""
+            select field_value from core.note_field_values where note_id=? and field_id=?
+            """, Integer.class, id, extra));
+        assertArrayEquals(PDF, jdbc.queryForObject("select attachment_data from core.notes where id=?", byte[].class, id));
+        assertEquals(2, count("core.note_field_values", "note_id", id));
+    }
+
+    @Test void typeCorrectionRejectsHistoricalLossAndClassifiedOrReturnedNotes() {
+        UUID id = note(entryType, "DRAFT");
+        UUID common = requiredCorrect().getFirst().fieldId();
+        UUID target = compatibleTarget(List.of());
+        jdbc.update("""
+            insert into core.note_field_values(id,note_id,field_id,field_value,inactive_reason)
+            values (?,?,?,2,?)
+            """, UUID.randomUUID(), id, common, "لا تحذف");
+        assertThrows(NoteDraftEditConflict.class, () -> service.edit(actor, typeCorrection(id, target, List.of())));
+        UUID classified = note(entryType, "DRAFT");
+        jdbc.update("update core.notes set is_loot=true where id=?", classified);
+        assertThrows(NoteSaveValidationException.class, () -> service.edit(actor, typeCorrection(classified, target, List.of())));
+        UUID returned = note(entryType, "RETURNED_FOR_CORRECTION");
+        jdbc.update("update core.notes set return_reason='fix' where id=?", returned);
+        assertThrows(NoteSaveValidationException.class, () -> service.edit(actor, typeCorrection(returned, target, List.of())));
+        UUID linked = note(entryType, "DRAFT");
+        UUID exit = note(exitType, "COMPLETE");
+        jdbc.update("insert into core.note_links(source_note_id, related_note_id, created_by) values (?,?,?)", linked, exit, user);
+        assertThrows(NoteSaveValidationException.class, () -> service.edit(actor, typeCorrection(linked, target, List.of())));
+        assertEquals(entryType, jdbc.queryForObject("select note_type_id from core.notes where id=?", UUID.class, id));
+        assertEquals("لا تحذف", jdbc.queryForObject("select inactive_reason from core.note_field_values where note_id=?", String.class, id));
+        assertEquals(0, count("core.note_review_history", "note_id", id));
+        assertEquals(1, links(linked));
+    }
+
     @Test void refusesDuplicateNumberWithoutAuditOrMetadataMutation() {
         UUID existing = note(entryType, "COMPLETE");
         UUID edited = note(entryType, "DRAFT");
