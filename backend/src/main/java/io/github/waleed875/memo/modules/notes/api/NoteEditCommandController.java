@@ -8,6 +8,7 @@ import io.github.waleed875.memo.modules.notes.application.AdminNoteTextEditComma
 import io.github.waleed875.memo.modules.notes.application.AdminNoteTextEditService;
 import io.github.waleed875.memo.modules.notes.application.NoteAccessDenied;
 import io.github.waleed875.memo.modules.notes.application.NoteDraftEditCommand;
+import io.github.waleed875.memo.modules.notes.application.NoteDraftMetadata;
 import io.github.waleed875.memo.modules.notes.application.NoteDraftEditConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteDraftEditRepository;
 import io.github.waleed875.memo.modules.notes.application.NoteDraftEditService;
@@ -15,6 +16,7 @@ import io.github.waleed875.memo.modules.notes.domain.IndicatorValue;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
 import io.github.waleed875.memo.platform.security.SessionUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -45,7 +47,10 @@ import org.springframework.web.bind.annotation.RestController;
 public final class NoteEditCommandController {
     private static final Set<String> DRAFT_FIELDS = Set.of(
         "expectedUpdatedAt", "notes", "saveAsDraft",
-        "markAllIndicatorsCorrect", "fieldValues");
+        "markAllIndicatorsCorrect", "fieldValues", "metadata");
+    private static final Set<String> METADATA_FIELDS = Set.of(
+        "noteNumber", "companyId", "noteTypeId", "factoryId",
+        "productionLineId", "writingDate", "arrivalAt");
     private static final Set<String> ADMIN_TEXT_FIELDS =
         Set.of("expectedUpdatedAt", "notes");
     private static final Set<String> INDICATOR_FIELDS =
@@ -76,7 +81,7 @@ public final class NoteEditCommandController {
             requiredBoolean(body.get("saveAsDraft")),
             requiredBoolean(body.get("markAllIndicatorsCorrect")),
             indicators(body.get("fieldValues")),
-            null, null, null, null);
+            null, null, null, body.containsKey("metadata") ? metadata(body.get("metadata")) : null);
         NoteDraftEditRepository.EditResult updated = ownerEdits.edit(actor, command);
         return Map.of(
             "id", updated.noteId(),
@@ -114,6 +119,44 @@ public final class NoteEditCommandController {
     private static void require(Map<String, Object> input, String key) {
         if (!input.containsKey(key))
             throw invalid("الحقل مطلوب: " + key);
+    }
+
+    private static NoteDraftMetadata metadata(Object raw) {
+        var data = strictObject(raw, METADATA_FIELDS);
+        for (String key : METADATA_FIELDS) require(data, key);
+        String number = optionalText(data.get("noteNumber"));
+        if (number == null || number.isBlank()) throw invalid("رقم المذكرة مطلوب.");
+        // Catalog identifiers are a snapshot only. The repository compares
+        // them against the locked note before applying number/date changes.
+        return new NoteDraftMetadata(number,
+            metadataId(data.get("companyId"), false),
+            metadataId(data.get("noteTypeId"), false),
+            metadataId(data.get("factoryId"), true),
+            metadataId(data.get("productionLineId"), true),
+            metadataDate(data.get("writingDate"), true),
+            metadataDate(data.get("arrivalAt"), false), true);
+    }
+
+    private static UUID metadataId(Object raw, boolean nullable) {
+        if (raw == null && nullable) return null;
+        if (!(raw instanceof String value)) throw invalid("معرّف البيانات الأساسية غير صالح.");
+        try {
+            UUID id = UUID.fromString(value);
+            if (id.equals(new UUID(0, 0))) throw invalid("معرّف البيانات الأساسية فارغ.");
+            return id;
+        } catch (IllegalArgumentException ex) {
+            throw invalid("معرّف البيانات الأساسية غير صالح.");
+        }
+    }
+
+    private static LocalDate metadataDate(Object raw, boolean nullable) {
+        if (raw == null && nullable) return null;
+        if (!(raw instanceof String value)) throw invalid("التاريخ غير صالح.");
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException ex) {
+            throw invalid("التاريخ يجب أن يكون بصيغة YYYY-MM-DD.");
+        }
     }
 
     private static LocalDateTime revision(Object raw) {
