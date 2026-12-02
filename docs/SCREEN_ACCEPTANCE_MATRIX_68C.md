@@ -14,6 +14,9 @@ This is an inventory of delivered code and historical evidence, not a claim of n
 - S: [system status and lifecycle 46845195680](https://github.com/waleed875/memo-project-springboot/actions/runs/46845195680), real Docker Chromium all five access states passed; merged PR #92 da10ebc7ac.
 - M: [memo register React 46845431127](https://github.com/waleed875/memo-project-springboot/actions/runs/46845431127), 97/97 tests including six new memo read-state cases; PR #93 merged 272795e00d, [Docker 46845431072](https://github.com/waleed875/memo-project-springboot/actions/runs/46845431072) passed.
 
+- H: [home pulse 46847664459](https://github.com/waleed875/memo-project-springboot/actions/runs/46847664459), 103/103 React, PR #95 merged 88bb1c916c; Docker 46847664582 passed.
+- C: [master read-state 46849456215](https://github.com/waleed875/memo-project-springboot/actions/runs/46849456215), 106/106 React, PR #96 merged 30803b2966; Docker 46849456139 passed. Real catalog browser acceptance pending.
+
 ## Screen-to-contract inventory
 
 | React screen / query | Exposed contract and restriction | Existing evidence | Remaining browser acceptance / work package |
@@ -49,11 +52,11 @@ A=ADMIN, R=REVIEWER, E=DATA_ENTRY, V=VIEWER, G=guest. This is the reviewed targe
 
 Use real sessions and CSRF through Nginx; seed deterministic, non-empty fixtures on disposable CI PostgreSQL only. Assert JSON shapes and row identities, not status codes alone. Validate denied mutation requests and absence of side effects. Capture JUnit reports/trace on failure. Reuse existing account browser runner from merged PR #89; avoid duplicate bootstrap and respect Retry-After. No production DB or volume deletion.
 
-C2b run 46846179927 reached the fixture setup but the default preview correctly rejected company creation with HTTP 409. The CI job now checks that exact default read-only behavior and absence of a persisted probe, then enables the three write-gate prerequisites only in its disposable PostgreSQL and CI Compose overlay. The normal preview/deployment configuration and application gate remain unchanged. CI verifies the database name/user/schema before the setting update; the container is recreated before browser sessions are established. This correction is pending CI verification.
+C2b run 46846179927 reached the fixture setup but the default preview correctly rejected company creation with HTTP 409. The CI job now checks that exact default read-only behavior and absence of a persisted probe, then enables the three write-gate prerequisites only in its disposable PostgreSQL and CI Compose overlay. The normal preview/deployment configuration and application gate remain unchanged. CI verifies the database name/user/schema before the setting update; the container is recreated before browser sessions are established. Run 46847382492 confirmed default read-only probe and writable setup; rerun installed Playwright and created both drafts, and ADMIN list/pagination passed via HTTP. The real browser then failed to show the memo heading despite successful network responses. Shared authentication startup and browser exception/route diagnostics added; actual root cause of that UI failure remains unconfirmed until next CI. No ownership acceptance claimed.
 
 ## Source review findings (not yet fixed or browser-verified)
 
-1. MainPage uses Promise.allSettled and maps each rejected pulse request to zero or empty data; this obscures authorization and outage failures. In particular it requests the reviewer-only queue for all roles, and its KPI links to review/master are unconditional although Header hides those navigation items for certain roles. Verify and fix behavior without broadening backend access.
+1. Fixed in #95 (H): nullable failed counts, explicit partial failure, reviewer-only queue requests and role-scoped KPI navigation; remaining real browser acceptance pending.
 2. Fixed in PR #93 (M): ADMIN-only creator lookup/filter; failures explicitly displayed instead of empty results, stale responses ignored. Real ownership browser acceptance pending C2b; no permissions expanded.
 3. Header currently offers analytics and reports to all authenticated roles although snapshot is admin-only preview and reports are incomplete. Route and availability messaging require review in current stabilization; actual future functionality belongs to the already registered MEMO-74/75/76 issues.
 4. AdminConsolePage's audit/system tabs still call denied legacy endpoints; those are recorded in #81, not completed by account-management verification.
