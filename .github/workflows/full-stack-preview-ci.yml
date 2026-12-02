@@ -100,6 +100,9 @@ jobs:
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/system-status | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['database']=='CONNECTED' and d['databaseVersion']=='070' and d['migrations']=='CURRENT',d"
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/dashboard/snapshot | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['isHealthy'] is True and 'summary' in d and 'views' in d and 'companies' in d and 'snapshot' not in d, d.keys()"
           curl --fail --silent http://127.0.0.1:8081/api/system/health | python3 -c "import json,sys; assert json.load(sys.stdin)['backend']=='UP'"
+          # The standard preview must reject writes even for an authenticated ADMIN.
+          curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"name":"CI Read-only Guard Probe","isActive":true}' http://127.0.0.1:8081/api/master/companies | grep -qx '409'
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/master/companies | python3 -c "import json,sys; assert not any(x['name']=='CI Read-only Guard Probe' for x in json.load(sys.stdin))"
           # Complete user life cycle: ADMIN creates a DATA_ENTRY login,
           # password rotation is mandatory, and DATA_ENTRY cannot administer accounts.
           curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/admin/users | grep -qx '401'
