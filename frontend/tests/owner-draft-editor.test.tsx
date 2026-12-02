@@ -54,15 +54,33 @@ describe('owner correction editor', () => {
     })
     expect(callbacks.onClose).toHaveBeenCalledTimes(1)
   })
-  it('shows the saved return reason and permits resubmission only', async () => {
+  it('shows the saved return reason and permits resubmission', async () => {
     vi.mocked(api.getNote).mockResolvedValue(note('RETURNED_FOR_CORRECTION'))
     renderEditor()
     await screen.findByText('يرجى تصحيح الوزن')
+    expect(screen.getByRole('button', { name: 'حفظ التصحيحات مؤقتاً' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'حفظ كمسودة' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText(/الوزن \*/), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText(/العدد \*/), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'إرسال للمراجعة' }))
     await waitFor(() => expect(api.editOwnerDraft).toHaveBeenCalledWith('memo', expect.objectContaining({ saveAsDraft: false })))
+  })
+  it('saves returned correction progress and displays the same reason after reopening', async () => {
+    const original = note('RETURNED_FOR_CORRECTION')
+    vi.mocked(api.getNote).mockResolvedValue(original)
+    vi.mocked(api.editOwnerDraft).mockResolvedValue({
+      id: 'memo', status: 'RETURNED_FOR_CORRECTION', updatedAt: '2026-11-24T11:00:00', message: 'saved',
+    })
+    const callbacks = renderEditor()
+    await screen.findByText('يرجى تصحيح الوزن')
+    fireEvent.change(screen.getByLabelText(/الوزن \*/), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ التصحيحات مؤقتاً' }))
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.editOwnerDraft).toHaveBeenCalledWith('memo', expect.objectContaining({ saveAsDraft: true }))
+    cleanup()
+    vi.mocked(api.getNote).mockResolvedValue({ ...original, updatedAt: '2026-11-24T11:00:00' })
+    renderEditor()
+    expect(await screen.findByText('يرجى تصحيح الوزن')).toBeVisible()
   })
   it('blocks edits to another owner and denies approved status', async () => {
     renderEditor('DATA_ENTRY', 'other-owner')
@@ -90,6 +108,6 @@ describe('owner correction editor', () => {
   it('rejects obsolete values and timezone-bearing revisions before write', () => {
     expect(() => initialDraftFields(note(), [fields[1]])).toThrow('تغيرت تعريفات')
     expect(() => ownerDraftBody({ ...note(), updatedAt: '2026-11-24T10:20:30Z' }, {}, null, true)).toThrow('نسخة المذكرة')
-    expect(() => ownerDraftBody(note('RETURNED_FOR_CORRECTION'), {}, null, true)).toThrow('أعد إرسال')
+    expect(ownerDraftBody(note('RETURNED_FOR_CORRECTION'), {}, null, true).saveAsDraft).toBe(true)
   })
 })
