@@ -20,5 +20,10 @@ public record NoteSaveCandidate(
         fieldValues = fieldValues == null ? null : List.copyOf(fieldValues);
     }
 
-    public record IndicatorInput(UUID fieldId, IndicatorValue value) {}
+    public record IndicatorInput(UUID fieldId, IndicatorValue value, String inactiveReason) {
+        /** Preserve the original reasonless internal command contract. */
+        public IndicatorInput(UUID fieldId, IndicatorValue value) {
+            this(fieldId, value, null);
+        }
+    }
 }
