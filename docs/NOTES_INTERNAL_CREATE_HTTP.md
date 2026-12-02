@@ -73,3 +73,33 @@ production release.
 
 The original .NET repository was only read. No main merge, production rollout,
 or Gitea deployment is part of this increment.
+
+
+## MEMO-69B1 — restricted React creation
+
+The Spring-mode new-note editor now maps its supported fields to this existing
+command. The C# backend mode still uses its legacy client methods. Save as
+draft and submit use the same command with different `saveAsDraft` values;
+the server computes the status. The UI waits for the current note-type fields,
+filters active definitions and encodes the numeric React values as exact enum
+names. Unavailable or stale field definitions cannot be saved as an empty set.
+
+The adapter refuses selected attachments, link selections, loot/invoice flags
+and duplicate classifications before any create request. It does not transmit
+client identity, timestamps, status or approval fields. The server's duplicate,
+catalog, authorization, CSRF and write-mode checks remain authoritative.
+
+For a retry of the same command after an uncertain response, the open editor
+retains both UUIDs and the exact mapped payload. A changed payload cannot be
+sent under that uncertain operation. A first explicit HTTP 400/401/403/409
+rejection allows a corrected attempt. Closing the editor warns the user to
+check the memo register first; the retry key is in memory only, not guaranteed
+across reloads, browser crashes or tabs. The client verifies the returned
+note ID before reporting success. No attachment bytes or notes are stored in
+browser storage.
+
+The normal read-only write gate remains unchanged; the existing isolated CI
+fixture mode is used for writable browser acceptance in 69B2. This increment
+does not open public legacy POST/PUT, support full duplicate decisions or
+complete draft editing, and is not production approval. See issue #73 for
+actual acceptance evidence.
