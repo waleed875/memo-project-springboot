@@ -100,6 +100,9 @@ jobs:
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/system-status | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['database']=='CONNECTED' and d['databaseVersion']=='070' and d['migrations']=='CURRENT',d"
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/dashboard/snapshot | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['isHealthy'] is True and 'summary' in d and 'views' in d and 'companies' in d and 'snapshot' not in d, d.keys()"
           curl --fail --silent http://127.0.0.1:8081/api/system/health | python3 -c "import json,sys; assert json.load(sys.stdin)['backend']=='UP'"
+          # The standard preview must reject writes even for an authenticated ADMIN.
+          curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"name":"CI Read-only Guard Probe","isActive":true}' http://127.0.0.1:8081/api/master/companies | grep -qx '409'
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/master/companies | python3 -c "import json,sys; assert not any(x['name']=='CI Read-only Guard Probe' for x in json.load(sys.stdin))"
           # Complete user life cycle: ADMIN creates a DATA_ENTRY login,
           # password rotation is mandatory, and DATA_ENTRY cannot administer accounts.
           curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/admin/users | grep -qx '401'
@@ -130,6 +133,30 @@ jobs:
           curl --fail --silent -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"newPassword":"CI-Only-Reset-Password-12345"}' "http://127.0.0.1:8081/api/admin/users/$entryId/reset-password"
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/users | python3 -c "import json,sys; u=next(x for x in json.load(sys.stdin) if x['username']=='entry.ci'); assert u['fullName']=='CI Edited Entry' and u['mustChangePassword'] is True"
 
+
+      - name: Enable writable fixture mode in disposable CI PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          test "$("${db[@]}" -c "select database_version from system.database_settings where singleton is true")" = '070'
+          "${db[@]}" -c "insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict (key) do update set value=excluded.value, updated_at=now()"
+          test "$("${db[@]}" -c "select value from system.app_settings where key='APP_MODE'")" = SERVER
+          export MEMO_CI_WRITES_ENABLED=true MEMO_CI_CONNECTION_PROFILE_TYPE=SERVER
+          printf '%s\n' 'MEMO_CI_WRITES_ENABLED=true' 'MEMO_CI_CONNECTION_PROFILE_TYPE=SERVER' >> "$GITHUB_ENV"
+          docker compose "${files[@]}" up -d --no-deps --no-build --force-recreate memo-api
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:8081/api/system/health | grep -q '"backend":"UP"' &&
+               curl --fail --silent --max-time 5 http://127.0.0.1:8080/actuator/health/readiness | grep -q '"status":"UP"'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Writable CI preview failed to become ready' >&2
+          exit 1
 
       - name: Setup Node for real preview browser acceptance
         uses: actions/setup-node@v4

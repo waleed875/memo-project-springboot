@@ -5,3 +5,7 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile.prebuilt
+    # Explicitly opt in only from the isolated GitHub Actions job. All
+    # ordinary preview/deployment files retain the fail-closed defaults.
+    environment:
+      SPRING_APPLICATION_JSON: '{"memo":{"masterdata":{"writes-enabled":"${MEMO_CI_WRITES_ENABLED:-false}","connection-profile-type":"${MEMO_CI_CONNECTION_PROFILE_TYPE:-LOCAL}"}}}'
