@@ -334,6 +334,54 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
         assertEquals(0, count("audit.logs", "record_id", id));
     }
 
+    @Test void explicitFacilityCorrectionChangesHierarchyWithoutLosingIndicators() {
+        UUID id = note(entryType, "DRAFT");
+        UUID target = UUID.randomUUID(), factory = UUID.randomUUID(), line = UUID.randomUUID();
+        jdbc.update("insert into core.companies(id,name) values (?, 'Facility target')", target);
+        jdbc.update("insert into core.factories(id,name,company_id) values (?, 'Factory target', ?)", factory, target);
+        jdbc.update("insert into core.production_lines(id,name,factory_id) values (?, 'Line target', ?)", line, factory);
+        var first = requiredCorrect().getFirst();
+        jdbc.update("""
+            insert into core.note_field_values(id,note_id,field_id,field_value,inactive_reason)
+            values (?,?,?,1,?)
+            """, UUID.randomUUID(), id, first.fieldId(), "ملاحظة محفوظة");
+        var indicators = requiredCorrect().stream().map(value -> value.fieldId().equals(first.fieldId())
+            ? new NoteDraftEditCommand.IndicatorInput(value.fieldId(), value.value(), "ملاحظة محفوظة")
+            : value).toList();
+        var meta = new NoteDraftMetadata("81234567", target, entryType, factory, line,
+            java.time.LocalDate.of(2026, 11, 20), java.time.LocalDate.of(2026, 11, 24), false, true);
+        service.edit(actor, new NoteDraftEditCommand(id, version(id), "after",
+            true, false, indicators, null, null, null, meta));
+        assertEquals(target, jdbc.queryForObject("select company_id from core.notes where id=?", UUID.class, id));
+        assertEquals(factory, jdbc.queryForObject("select factory_id from core.notes where id=?", UUID.class, id));
+        assertEquals(line, jdbc.queryForObject("select production_line_id from core.notes where id=?", UUID.class, id));
+        assertEquals(entryType, jdbc.queryForObject("select note_type_id from core.notes where id=?", UUID.class, id));
+        assertEquals("ملاحظة محفوظة", jdbc.queryForObject("""
+            select inactive_reason from core.note_field_values where note_id=? and field_id=?
+            """, String.class, id, first.fieldId()));
+    }
+
+    @Test void facilityCorrectionRejectsTypeChangeLinksAndStaleIndicatorSet() {
+        UUID id = note(entryType, "DRAFT");
+        UUID otherCompany = UUID.randomUUID();
+        jdbc.update("insert into core.companies(id,name) values (?, 'Other facility')", otherCompany);
+        var writing = java.time.LocalDate.of(2026, 11, 20);
+        var arrival = java.time.LocalDate.of(2026, 11, 24);
+        var changed = new NoteDraftMetadata("81234567", otherCompany, entryType, null, null,
+            writing, arrival, false, true);
+        assertThrows(NoteSaveValidationException.class, () -> service.edit(actor, withMetadata(id,
+            new NoteDraftMetadata("81234567", company, exitType, null, null, writing, arrival, false, true))));
+        assertThrows(NoteDraftEditConflict.class, () -> service.edit(actor,
+            new NoteDraftEditCommand(id, version(id), "after", true, false, List.of(),
+                null, null, null, changed)));
+        UUID exit = note(exitType, "COMPLETE");
+        jdbc.update("insert into core.note_links(source_note_id, related_note_id, created_by) values (?,?,?)", id, exit, user);
+        assertThrows(NoteSaveValidationException.class, () -> service.edit(actor, withMetadata(id, changed)));
+        assertEquals(company, jdbc.queryForObject("select company_id from core.notes where id=?", UUID.class, id));
+        assertEquals(1, links(id));
+        assertEquals(0, count("core.note_review_history", "note_id", id));
+    }
+
     @Test void refusesDuplicateNumberWithoutAuditOrMetadataMutation() {
         UUID existing = note(entryType, "COMPLETE");
         UUID edited = note(entryType, "DRAFT");
