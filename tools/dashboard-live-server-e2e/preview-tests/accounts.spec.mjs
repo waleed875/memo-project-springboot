@@ -1,0 +1,138 @@
+import { test, expect } from '@playwright/test';
+
+const username = 'entry.browser.ci';
+const initial = 'CI-Only-Browser-Initial-12345';
+const rotated = 'CI-Only-Browser-Rotated-12345';
+const reset = 'CI-Only-Browser-Reset-12345';
+const finalPassword = 'CI-Only-Browser-Final-12345';
+const adminPassword = 'CI-Only-Preview-Admin-Pass-12345';
+const row = (page, name) => page.getByRole('row').filter({
+  has: page.getByRole('cell', { name, exact: true }),
+});
+const save = page => page.getByRole('button', { name: 'حفظ بيانات المستخدم', exact: true });
+const session = async page => {
+  const response = await page.request.get('/api/admin/session');
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+};
+const expectRole = async (page, role) => {
+  await expect.poll(async () => {
+    const s = await session(page);
+    return s.authenticated ? s.role : null;
+  }).toBe(role);
+};
+async function login(page, name, password) {
+  await page.goto('/?view=admin');
+  await page.getByLabel('اسم المستخدم', { exact: true }).fill(name);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+}
+async function rotate(page, password) {
+  await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
+  await page.getByPlaceholder('8 محارف على الأقل').fill(password);
+  await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(password);
+  await page.getByRole('button', { name: 'حفظ والدخول' }).click();
+}
+async function denyAdmin(page) {
+  await expect(page.getByRole('alert')).toHaveText('ليس لديك صلاحية الوصول إلى لوحة الإدارة.');
+  await expect(page.getByRole('button', { name: '+ إضافة مستخدم جديد', exact: true })).toHaveCount(0);
+  expect((await page.request.get('/api/admin/users')).status()).toBe(403);
+  expect((await page.request.get('/api/admin/roles')).status()).toBe(403);
+}
+async function edit(page, change) {
+  await row(page, username).getByRole('button', { name: 'تعديل', exact: true }).click();
+  await change(page.locator('form').filter({ has: save(page) }));
+  await save(page).click();
+  await expect(save(page)).toHaveCount(0);
+}
+
+test('real Docker preview: anonymous denial and account lifecycle through the Arabic React UI', async ({ browser, page }) => {
+  expect((await page.request.get('/api/admin/users')).status()).toBe(401);
+  await login(page, 'admin', adminPassword);
+  await expectRole(page, 'ADMIN');
+  await expect(row(page, 'admin')).toBeVisible();
+
+  await page.getByRole('button', { name: '+ إضافة مستخدم جديد', exact: true }).click();
+  const form = page.locator('form').filter({ has: save(page) });
+  await form.locator('input[type=text]').nth(0).fill(username);
+  await form.locator('input[type=text]').nth(1).fill('Browser CI Entry');
+  const entryOption = form.locator('select option').filter({ hasText: '(DATA_ENTRY)' });
+  await expect(entryOption).toHaveCount(1);
+  await form.locator('select').selectOption(await entryOption.getAttribute('value'));
+  await form.locator('input[type=password]').fill(initial);
+  await save(page).click();
+  await expect(row(page, username)).toContainText('مطلوب التغيير عند الدخول');
+
+  const entryContext = await browser.newContext({ baseURL: 'http://127.0.0.1:8081' });
+  try {
+    const entry = await entryContext.newPage();
+    await login(entry, username, initial);
+    await rotate(entry, rotated);
+    await expectRole(entry, 'DATA_ENTRY');
+    await denyAdmin(entry);
+
+    await edit(page, async f => {
+      await f.locator('input[type=text]').nth(1).fill('Browser CI Edited');
+      await f.locator('#userActiveCheck').uncheck();
+    });
+    await expect(row(page, username)).toContainText('معطل');
+    await expect(row(page, username)).toContainText('Browser CI Edited');
+    await expect.poll(async () => (await session(entry)).authenticated).toBe(false);
+    await entry.reload();
+    await expect(entry.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+    await login(entry, username, rotated);
+    await expect(entry.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeEnabled();
+    expect((await session(entry)).authenticated).toBe(false);
+
+    await edit(page, async f => {
+      await f.locator('#userActiveCheck').check();
+      const option = f.locator('select option').filter({ hasText: '(REVIEWER)' });
+      await f.locator('select').selectOption(await option.getAttribute('value'));
+    });
+    await expect(row(page, username)).toContainText('نشط');
+    await login(entry, username, rotated);
+    await expectRole(entry, 'REVIEWER');
+    await denyAdmin(entry);
+
+    await edit(page, async f => {
+      const option = f.locator('select option').filter({ hasText: '(VIEWER)' });
+      await f.locator('select').selectOption(await option.getAttribute('value'));
+    });
+    await expect.poll(async () => (await session(entry)).authenticated).toBe(false);
+    await login(entry, username, rotated);
+    await expectRole(entry, 'VIEWER');
+    await denyAdmin(entry);
+
+    await row(page, username).getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }).click();
+    await page.getByPlaceholder('8 محارف على الأقل').fill(reset);
+    const dialog = page.waitForEvent('dialog');
+    const click = page.getByRole('button', { name: 'تأكيد التعيين' }).click();
+    const notice = await dialog;
+    const message = notice.message();
+    await notice.accept();
+    await click;
+    expect(message).toContain('تم إعادة تعيين كلمة المرور بنجاح');
+    await expect(row(page, username)).toContainText('مطلوب التغيير عند الدخول');
+    await expect.poll(async () => (await session(entry)).authenticated).toBe(false);
+    await login(entry, username, reset);
+    await rotate(entry, finalPassword);
+    await expectRole(entry, 'VIEWER');
+    await denyAdmin(entry);
+  } finally {
+    await entryContext.close();
+  }
+
+  // The original bootstrap administrator is the sole usable ADMIN.
+  await row(page, 'admin').getByRole('button', { name: 'تعديل', exact: true }).click();
+  await page.locator('#userActiveCheck').uncheck();
+  const dialog = page.waitForEvent('dialog');
+  const click = save(page).click();
+  const warning = await dialog;
+  const message = warning.message();
+  await warning.accept();
+  await click;
+  expect(message).toContain('آخر مدير');
+  await page.getByRole('button', { name: 'إلغاء', exact: true }).click();
+  await expect(row(page, 'admin')).toContainText('نشط');
+  await expectRole(page, 'ADMIN');
+});
