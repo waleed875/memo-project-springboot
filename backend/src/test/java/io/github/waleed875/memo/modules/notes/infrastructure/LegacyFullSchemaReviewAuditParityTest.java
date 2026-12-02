@@ -244,6 +244,33 @@ class LegacyFullSchemaReviewAuditParityTest {
         assertEquals((short) 1, jdbc.queryForObject("""
             select field_value from core.note_field_values where note_id = ? and field_id = ?
             """, Short.class, id, requiredField));
+
+        var reader = new JdbcNoteDetailsReader(jdbc);
+        var details = reader.find(id, creator, true).orElseThrow();
+        assertEquals("تصحيح البيانات", details.returnReason());
+        var event = details.reviewHistory().stream()
+            .filter(h -> h.action().equals("RETURN_FOR_CORRECTION")).findFirst().orElseThrow();
+        assertEquals(1, event.fieldCorrections().size());
+        var remark = event.fieldCorrections().getFirst();
+        assertEquals(requiredField, remark.fieldId());
+        assertEquals("Required parity field", remark.fieldName());
+        assertEquals("يرجى تصحيح الوزن", remark.remark());
+        assertTrue(details.reviewHistory().stream()
+            .filter(h -> h.action().equals("START_REVIEW"))
+            .allMatch(h -> h.fieldCorrections().isEmpty()));
+        assertTrue(reader.find(id, reviewer2, true).isEmpty());
+
+        // Historical guidance retains its original label after catalog rename.
+        jdbc.update("update core.note_fields set name_ar = 'Renamed parity field' where id = ?", requiredField);
+        assertEquals("Required parity field", reader.find(id, creator, true).orElseThrow()
+            .reviewHistory().stream().filter(h -> h.action().equals("RETURN_FOR_CORRECTION"))
+            .findFirst().orElseThrow().fieldCorrections().getFirst().fieldName());
+
+        UUID another = note("COMPLETE", (short) 1);
+        service.start(actor(reviewer, "REVIEWER"), another, version(another));
+        service.returnForCorrection(actor(reviewer, "REVIEWER"), another, "سبب عام فقط", version(another));
+        assertTrue(reader.find(another, creator, true).orElseThrow().reviewHistory()
+            .stream().allMatch(h -> h.fieldCorrections().isEmpty()));
     }
 
     @Test
