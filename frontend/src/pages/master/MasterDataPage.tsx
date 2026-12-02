@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { Modal } from '../../components/common/Modal';
@@ -27,7 +27,9 @@ export const MasterDataPage: React.FC = () => {
   const canEdit = hasRole('ADMIN');
 
   const [activeTab, setActiveTab] = useState<MasterTab>('companies');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState(false);
+  const catalogVersion = useRef(0);
   const [submitting, setSubmitting] = useState(false);
   const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
@@ -50,6 +52,12 @@ export const MasterDataPage: React.FC = () => {
   const [selectedNoteType, setSelectedNoteType] = useState<NoteTypeModel | null>(null);
   const [selectedFields, setSelectedFields] = useState<NoteTypeFieldModel[]>([]);
   const [loadingFields, setLoadingFields] = useState(false);
+  const [fieldError, setFieldError] = useState(false);
+  const [loadedTypeId, setLoadedTypeId] = useState<string | null>(null);
+  const fieldVersion = useRef(0);
+  const currentTypeId = useRef<string | null>(null);
+  const selectedTypeId = selectedNoteType?.id ?? null;
+  const fieldsReady = !!selectedTypeId && loadedTypeId === selectedTypeId && !loadingFields && !fieldError;
 
   // Modals state
   const [companyModal, setCompanyModal] = useState<{ isOpen: boolean; id: string | null; name: string; isActive: boolean }>({
@@ -124,7 +132,9 @@ export const MasterDataPage: React.FC = () => {
   };
 
   const loadData = useCallback(async () => {
+    const version = ++catalogVersion.current;
     setLoading(true);
+    setCatalogError(false);
     try {
       const [compRes, factRes, lineRes, typeRes] = await Promise.all([
         api.getCompanies(),
@@ -132,45 +142,63 @@ export const MasterDataPage: React.FC = () => {
         api.getProductionLines(),
         api.getNoteTypes(),
       ]);
+      if (version !== catalogVersion.current) return;
       setCompanies(compRes);
       setFactories(factRes);
       setLines(lineRes);
       setTypes(typeRes);
 
-      if (typeRes.length > 0 && !selectedNoteType) {
-        setSelectedNoteType(typeRes[0]);
-      }
+      setSelectedNoteType(previous => typeRes.find(type => type.id === previous?.id) ?? typeRes[0] ?? null);
     } catch (err) {
+      if (version !== catalogVersion.current) return;
       console.error('Failed to load master data', err);
-      showNotification('فشل تحميل البيانات الأساسية من الخادم.', 'error');
+      setCatalogError(true);
+      setCompanies([]); setFactories([]); setLines([]); setTypes([]);
+      setSelectedNoteType(null);
     } finally {
-      setLoading(false);
-    }
-  }, [selectedNoteType]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  // Load indicator fields when selected note type changes
-  const loadFieldsForNoteType = useCallback(async (noteTypeId: string) => {
-    setLoadingFields(true);
-    try {
-      const defs = await api.getFieldDefinitions(noteTypeId);
-      setSelectedFields(defs || []);
-    } catch (err) {
-      console.error('Failed to load fields', err);
-      setSelectedFields([]);
-    } finally {
-      setLoadingFields(false);
+      if (version === catalogVersion.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (selectedNoteType) {
-      loadFieldsForNoteType(selectedNoteType.id);
+    void loadData();
+    return () => { ++catalogVersion.current; };
+  }, [loadData]);
+
+  // Load indicator fields when selected note type changes
+  const loadFieldsForNoteType = useCallback(async (noteTypeId: string) => {
+    if (currentTypeId.current !== noteTypeId) return;
+    const version = ++fieldVersion.current;
+    setLoadingFields(true);
+    setFieldError(false);
+    setLoadedTypeId(null);
+    setSelectedFields([]);
+    try {
+      const defs = await api.getFieldDefinitions(noteTypeId);
+      if (version !== fieldVersion.current) return;
+      setSelectedFields(defs || []);
+      setLoadedTypeId(noteTypeId);
+    } catch (err) {
+      if (version !== fieldVersion.current) return;
+      console.error('Failed to load fields', err);
+      setFieldError(true);
+      setSelectedFields([]);
+    } finally {
+      if (version === fieldVersion.current) setLoadingFields(false);
     }
-  }, [selectedNoteType, loadFieldsForNoteType]);
+  }, []);
+
+  useEffect(() => {
+    currentTypeId.current = selectedTypeId;
+    if (selectedTypeId) void loadFieldsForNoteType(selectedTypeId);
+    else {
+      setSelectedFields([]);
+      setLoadedTypeId(null);
+      setLoadingFields(false);
+      setFieldError(false);
+    }
+    return () => { ++fieldVersion.current; currentTypeId.current = null; };
+  }, [selectedTypeId, loadFieldsForNoteType]);
 
   // ==================== Companies Handlers ====================
   const handleSaveCompany = async (e: React.FormEvent) => {
@@ -535,7 +563,10 @@ export const MasterDataPage: React.FC = () => {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={loadData}
+            onClick={() => {
+              void loadData();
+              if (selectedTypeId) void loadFieldsForNoteType(selectedTypeId);
+            }}
             disabled={loading}
             className="px-4 py-2 text-xs font-semibold rounded-lg border app-border app-surface-muted app-hover app-text transition-colors flex items-center gap-2"
           >
@@ -544,6 +575,9 @@ export const MasterDataPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {catalogError && <p role="alert" className="app-surface rounded-xl border app-border p-3 text-sm app-text">تعذر تحميل البيانات الأساسية. أعد تحديث البيانات.</p>}
+      {loading && <p role="status" className="text-xs app-text-muted">جارٍ تحميل البيانات الأساسية...</p>}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b app-border pb-1 overflow-x-auto">
@@ -559,7 +593,7 @@ export const MasterDataPage: React.FC = () => {
           <span>🏢</span>
           <span>الشركات</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 dark:bg-slate-700 app-text">
-            {companies.length}
+            {loading || catalogError ? '—' : companies.length}
           </span>
         </button>
 
@@ -575,7 +609,7 @@ export const MasterDataPage: React.FC = () => {
           <span>🏭</span>
           <span>المعامل والمصانع</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 dark:bg-slate-700 app-text">
-            {factories.length}
+            {loading || catalogError ? '—' : factories.length}
           </span>
         </button>
 
@@ -591,7 +625,7 @@ export const MasterDataPage: React.FC = () => {
           <span>⚙️</span>
           <span>خطوط الإنتاج</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 dark:bg-slate-700 app-text">
-            {lines.length}
+            {loading || catalogError ? '—' : lines.length}
           </span>
         </button>
 
@@ -607,7 +641,7 @@ export const MasterDataPage: React.FC = () => {
           <span>📋</span>
           <span>أنواع المذكرات وبنود الفحص</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 dark:bg-slate-700 app-text">
-            {types.length}
+            {loading || catalogError ? '—' : types.length}
           </span>
         </button>
       </div>
@@ -615,7 +649,7 @@ export const MasterDataPage: React.FC = () => {
       {/* ========================================================= */}
       {/* Tab 1: Companies (الشركات) */}
       {/* ========================================================= */}
-      {activeTab === 'companies' && (
+      {!loading && !catalogError && activeTab === 'companies' && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
             <div className="flex items-center gap-3 flex-1 max-w-md">
@@ -726,7 +760,7 @@ export const MasterDataPage: React.FC = () => {
       {/* ========================================================= */}
       {/* Tab 2: Factories (المعامل والمصانع) */}
       {/* ========================================================= */}
-      {activeTab === 'factories' && (
+      {!loading && !catalogError && activeTab === 'factories' && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
             <div className="flex flex-wrap items-center gap-3 flex-1">
@@ -860,7 +894,7 @@ export const MasterDataPage: React.FC = () => {
       {/* ========================================================= */}
       {/* Tab 3: Production Lines (خطوط الإنتاج) */}
       {/* ========================================================= */}
-      {activeTab === 'lines' && (
+      {!loading && !catalogError && activeTab === 'lines' && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
             <div className="flex flex-wrap items-center gap-3 flex-1">
@@ -990,7 +1024,7 @@ export const MasterDataPage: React.FC = () => {
       {/* Tab 4: Note Types & Dynamic Fields (أنواع المذكرات وبنود الفحص) */}
       {/* Master-Detail layout directly matching FrmNoteTypes.cs */}
       {/* ========================================================= */}
-      {activeTab === 'types' && (
+      {!loading && !catalogError && activeTab === 'types' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Right Column: Note Types List */}
           <div className="lg:col-span-4 app-surface rounded-2xl border app-border p-4 shadow-sm space-y-3">
@@ -1045,7 +1079,7 @@ export const MasterDataPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs app-text-muted mt-1">
-                  البنود المسجلة تظهر ديناميكياً أثناء إنشاء وتدقيق مذكرات هذا النوع (عدد البنود: {selectedFields.length}).
+                  البنود المسجلة تظهر ديناميكياً أثناء إنشاء وتدقيق مذكرات هذا النوع (عدد البنود: {fieldsReady ? selectedFields.length : '—'}).
                 </p>
               </div>
 
@@ -1053,7 +1087,7 @@ export const MasterDataPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleOpenAddField}
-                  disabled={!selectedNoteType}
+                  disabled={!fieldsReady}
                   className="btn-primary px-4 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                 >
                   <span>+</span>
@@ -1062,11 +1096,16 @@ export const MasterDataPage: React.FC = () => {
               )}
             </div>
 
-            {loadingFields ? (
+            {fieldError && !loadingFields ? (
+              <div role="alert" className="p-8 text-center app-text-muted text-xs space-y-3">
+                <p>تعذر تحميل بنود الفحص لهذا النوع.</p>
+                <button type="button" className="rounded-lg border app-border px-3 py-2" onClick={() => { if (selectedTypeId) void loadFieldsForNoteType(selectedTypeId); }}>إعادة تحميل البنود</button>
+              </div>
+            ) : selectedTypeId && !fieldsReady ? (
               <div className="p-12 text-center app-text-muted text-xs">جارٍ جلب بنود الفحص...</div>
             ) : selectedFields.length === 0 ? (
               <div className="p-12 text-center app-text-muted text-xs">
-                لا توجد بنود فحص مخصصة لهذا النوع حتى الآن. يمكنك إضافة بنود جديدة بالضغط على «إضافة بند فحص جديد».
+                {selectedTypeId ? 'لا توجد بنود فحص مخصصة لهذا النوع حتى الآن.' : 'اختر نوع المذكرة لعرض بنود الفحص.'}
               </div>
             ) : (
               <div className="overflow-x-auto">
