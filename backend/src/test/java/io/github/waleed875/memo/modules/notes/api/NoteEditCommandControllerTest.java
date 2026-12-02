@@ -20,6 +20,7 @@ import io.github.waleed875.memo.platform.security.SessionUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -113,6 +114,56 @@ class NoteEditCommandControllerTest {
         assertNull(command.getValue().relatedNoteIds());
         assertNull(command.getValue().expectedRelatedNoteIds());
         verifyNoInteractions(adminTexts);
+    }
+
+    private String withMetadata(String metadata) {
+        return draftJson().replace("\"saveAsDraft\":true", "\"metadata\":" + metadata + ",\"saveAsDraft\":true");
+    }
+
+    @Test void ownerMetadataMapsExactNumberDatesAndReadOnlyCatalogSnapshot() throws Exception {
+        UUID actor = UUID.randomUUID(), company = UUID.randomUUID(), type = UUID.randomUUID();
+        user("DATA_ENTRY", actor);
+        when(drafts.edit(any(NoteDraftEditCommand.class), eq(actor), any(LocalDate.class)))
+            .thenReturn(new NoteDraftEditRepository.EditResult(note, NoteStatus.DRAFT, REVISION.plusMinutes(1)));
+        String metadata = """
+            {"noteNumber":"٨١٢٣","companyId":"%s","noteTypeId":"%s",
+             "factoryId":null,"productionLineId":null,
+             "writingDate":null,"arrivalAt":"2026-11-24"}
+            """.formatted(company, type);
+        mvc.perform(owner(withMetadata(metadata))).andExpect(status().isOk());
+        var capture = ArgumentCaptor.forClass(NoteDraftEditCommand.class);
+        verify(drafts).edit(capture.capture(), eq(actor), any(LocalDate.class));
+        var mapped = capture.getValue().metadata();
+        assertEquals("٨١٢٣", mapped.noteNumber());
+        assertEquals(company, mapped.companyId());
+        assertEquals(type, mapped.noteTypeId());
+        assertNull(mapped.factoryId());
+        assertNull(mapped.productionLineId());
+        assertNull(mapped.writingDate());
+        assertEquals(LocalDate.parse("2026-11-24"), mapped.arrivalAt());
+        assertTrue(mapped.preserveCatalogIdentity());
+        assertNull(capture.getValue().relatedNoteIds());
+        assertNull(capture.getValue().attachment());
+    }
+
+    @Test void metadataRejectsNullMissingKeysInvalidDatesAndUnknownFlags() throws Exception {
+        user("DATA_ENTRY", UUID.randomUUID());
+        String valid = """
+            {"noteNumber":"123","companyId":"%s","noteTypeId":"%s",
+             "factoryId":null,"productionLineId":null,
+             "writingDate":null,"arrivalAt":"2026-11-24"}
+            """.formatted(UUID.randomUUID(), UUID.randomUUID());
+        for (String malformed : List.of("null", "{}",
+                valid.replace("\"factoryId\":null,", ""),
+                valid.replace("\"writingDate\":null,", ""),
+                valid.replace("2026-11-24", "2026-02-30"),
+                valid.replace("2026-11-24", "2026-11-24T00:00:00Z"),
+                valid.replace("\"factoryId\":null", "\"factoryId\":123"),
+                valid.replace("\"factoryId\":null", "\"factoryId\":null,\"preserveCatalogIdentity\":false"),
+                valid.replace("\"factoryId\":null", "\"factoryId\":null,\"isLoot\":true"))) {
+            mvc.perform(owner(withMetadata(malformed))).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(drafts);
     }
 
     @Test void administratorTextEditPreservesOtherFieldsAndSupportsExplicitNull() throws Exception {
