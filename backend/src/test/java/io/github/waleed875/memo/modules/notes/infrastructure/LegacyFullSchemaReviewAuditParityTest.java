@@ -196,7 +196,7 @@ class LegacyFullSchemaReviewAuditParityTest {
         var invalid = new ReviewCorrectionRequest("تصحيح", List.of(
             new ReviewCorrectionRequest.FieldCorrection(UUID.randomUUID(), "بند غير تابع")));
         assertThrows(NoteSaveValidationException.class, () ->
-            repository.returnWithFieldCorrections(id, reviewer, invalid, before));
+            service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, invalid.reason(), invalid.fields(), before));
         assertEquals("UNDER_REVIEW", status(id));
         assertEquals(1, history(id));
         assertEquals(1, audits(id));
@@ -205,9 +205,9 @@ class LegacyFullSchemaReviewAuditParityTest {
         var valid = new ReviewCorrectionRequest("تصحيح البيانات", List.of(
             new ReviewCorrectionRequest.FieldCorrection(requiredField, "يرجى تصحيح الوزن")));
         assertThrows(NoteReviewConflict.class, () ->
-            repository.returnWithFieldCorrections(id, reviewer2, valid, before));
+            service.returnWithFieldCorrections(actor(reviewer2, "REVIEWER"), id, valid.reason(), valid.fields(), before));
         assertThrows(NoteReviewConflict.class, () ->
-            repository.returnWithFieldCorrections(id, reviewer, valid, before.minusDays(1)));
+            service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, valid.reason(), valid.fields(), before.minusDays(1)));
 
         jdbc.execute("""
             alter table core.note_review_field_corrections add constraint ck_test_reject_correction
@@ -215,7 +215,7 @@ class LegacyFullSchemaReviewAuditParityTest {
             """);
         try {
             assertThrows(Exception.class, () ->
-                repository.returnWithFieldCorrections(id, reviewer, valid, before));
+                service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, valid.reason(), valid.fields(), before));
             assertEquals("UNDER_REVIEW", status(id));
             assertEquals(1, history(id));
             assertEquals(1, audits(id));
@@ -226,7 +226,7 @@ class LegacyFullSchemaReviewAuditParityTest {
                 """);
         }
 
-        repository.returnWithFieldCorrections(id, reviewer, valid, before);
+        service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, valid.reason(), valid.fields(), before);
         assertEquals("RETURNED_FOR_CORRECTION", status(id));
         assertEquals(2, history(id));
         assertEquals(2, audits(id));
