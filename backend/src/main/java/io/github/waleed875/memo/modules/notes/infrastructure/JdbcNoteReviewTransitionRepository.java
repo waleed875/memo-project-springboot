@@ -92,9 +92,9 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
         if (correction != null && !correction.fields().isEmpty()) {
             UUID typeId = jdbc.queryForObject(
                 "select note_type_id from core.notes where id = ?", UUID.class, noteId);
-            jdbc.query("""
-                select pg_advisory_xact_lock(hashtextextended(cast(? as text), 712))
-                """, rs -> {}, typeId);
+            String key = "note-type-fields:" + typeId.toString().replace("-", "");
+            jdbc.queryForObject("select pg_advisory_xact_lock(hashtextextended(?, 712))",
+                (rs, row) -> rs.getObject(1), key);
             jdbc.query("""
                 select nf.id, nf.name_ar
                   from core.note_type_fields ntf
