@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../src/context/AuthContext'
 import { MemosPage } from '../src/pages/memos/MemosPage'
+import { MemoViewModal } from '../src/pages/memos/MemoViewModal'
+import type { NoteModel } from '../src/types/memo'
 import { api } from '../src/services/api'
 
 const empty = { items: [], totalCount: 0, totalPages: 1, pageNumber: 1, pageSize: 25 }
@@ -29,6 +31,61 @@ describe('memo register read-state', () => {
     expect(api.getUsers).not.toHaveBeenCalled()
     expect(screen.queryByText('كافة المدخلين')).not.toBeInTheDocument()
     expect(api.searchNotes).toHaveBeenCalledWith(expect.objectContaining({ createdBy: undefined }))
+  })
+
+  it('opens the actual stored return reason from the owner register only for returned memos', async () => {
+    const row = { noteId: 'returned', noteNumber: '123', noteTypeName: 'إدخال',
+      companyName: 'شركة', arrivalAt: '2026-11-24', status: 'RETURNED_FOR_CORRECTION' as const,
+      createdBy: 'test-user', createdAt: '2026-11-24T10:00:00', updatedAt: '2026-11-24T11:00:00',
+      totalFields: 1, activeCount: 0, inactiveCount: 1, unknownCount: 0,
+      accuracyPercentage: 0, errorPercentage: 100 }
+    vi.mocked(api.searchNotes).mockResolvedValue({ ...empty, totalCount: 3, items: [
+      row, { ...row, noteId: 'other', noteNumber: '124', createdBy: 'other-user' },
+      { ...row, noteId: 'draft', noteNumber: '125', status: 'DRAFT' },
+    ] })
+    vi.spyOn(api, 'getNoteAttachments').mockResolvedValue([])
+    vi.spyOn(api, 'getNote').mockResolvedValue({
+      id: row.noteId, noteNumber: row.noteNumber, noteTypeId: 'entry', noteTypeName: row.noteTypeName,
+      companyId: 'company', companyName: row.companyName, arrivalAt: row.arrivalAt, status: row.status,
+      createdBy: row.createdBy, createdAt: row.createdAt, updatedAt: row.updatedAt,
+      returnReason: 'يرجى تصحيح الوزن', fieldValues: [], reviewHistory: [],
+    })
+    renderRole('DATA_ENTRY')
+    const action = await screen.findByRole('button', { name: 'عرض سبب إرجاع المذكرة 123' })
+    expect(screen.queryByRole('button', { name: 'عرض سبب إرجاع المذكرة 124' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'عرض سبب إرجاع المذكرة 125' })).not.toBeInTheDocument()
+    expect(api.getNote).not.toHaveBeenCalled()
+    fireEvent.click(action)
+    expect(await screen.findByText('يرجى تصحيح الوزن')).toBeVisible()
+    expect(api.getNote).toHaveBeenCalledWith('returned')
+  })
+
+  it('does not show a previous memo return reason when its request finishes after switching memos', async () => {
+    const details = (id: string, reason: string): NoteModel => ({
+      id, noteNumber: id, noteTypeId: 'entry', noteTypeName: 'إدخال',
+      companyId: 'company', companyName: 'شركة', arrivalAt: '2026-11-24',
+      status: 'RETURNED_FOR_CORRECTION', createdBy: 'test-user',
+      createdAt: '2026-11-24T10:00:00', updatedAt: '2026-11-24T11:00:00',
+      returnReason: reason, fieldValues: [], reviewHistory: [],
+    })
+    let finishOld!: (value: NoteModel) => void
+    vi.spyOn(api, 'getNote').mockImplementation(id => id === '123'
+      ? new Promise(resolve => { finishOld = resolve })
+      : Promise.resolve(details(id, 'سبب الإرجاع الثاني')))
+    vi.spyOn(api, 'getNoteAttachments').mockResolvedValue([])
+    const view = (id: string) => (
+      <AuthProvider initialSession={{ authenticated: true, id: 'test-user', role: 'DATA_ENTRY' }}>
+        <MemoViewModal isOpen noteId={id} onClose={() => {}} />
+      </AuthProvider>
+    )
+    const mounted = render(view('123'))
+    await waitFor(() => expect(api.getNote).toHaveBeenCalledWith('123'))
+    mounted.rerender(view('124'))
+    expect(await screen.findByText('سبب الإرجاع الثاني')).toBeVisible()
+    await act(async () => { finishOld(details('123', 'سبب الإرجاع الأول')) })
+    expect(screen.getByText('سبب الإرجاع الثاني')).toBeVisible()
+    expect(screen.queryByText('سبب الإرجاع الأول')).not.toBeInTheDocument()
+    expect(screen.getByText('تفاصيل المذكرة رقم 124')).toBeVisible()
   })
 
   it('retains the creator filter for an administrator', async () => {

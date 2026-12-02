@@ -15,5 +15,29 @@ public record NoteDraftMetadata(
     UUID factoryId,
     UUID productionLineId,
     LocalDate writingDate,
-    LocalDate arrivalAt
-) {}
+    LocalDate arrivalAt,
+    boolean preserveCatalogIdentity,
+    boolean preserveNoteType,
+    boolean compatibleTypeChangeOnly
+) {
+    public NoteDraftMetadata(String noteNumber, UUID companyId, UUID noteTypeId,
+                             UUID factoryId, UUID productionLineId,
+                             LocalDate writingDate, LocalDate arrivalAt,
+                             boolean preserveCatalogIdentity, boolean preserveNoteType) {
+        this(noteNumber, companyId, noteTypeId, factoryId, productionLineId,
+            writingDate, arrivalAt, preserveCatalogIdentity, preserveNoteType, false);
+    }
+    public NoteDraftMetadata(String noteNumber, UUID companyId, UUID noteTypeId,
+                             UUID factoryId, UUID productionLineId,
+                             LocalDate writingDate, LocalDate arrivalAt,
+                             boolean preserveCatalogIdentity) {
+        this(noteNumber, companyId, noteTypeId, factoryId, productionLineId,
+            writingDate, arrivalAt, preserveCatalogIdentity, preserveCatalogIdentity);
+    }
+    public NoteDraftMetadata(String noteNumber, UUID companyId, UUID noteTypeId,
+                             UUID factoryId, UUID productionLineId,
+                             LocalDate writingDate, LocalDate arrivalAt) {
+        this(noteNumber, companyId, noteTypeId, factoryId, productionLineId,
+            writingDate, arrivalAt, false);
+    }
+}
