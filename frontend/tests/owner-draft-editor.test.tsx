@@ -115,6 +115,61 @@ describe('owner correction editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
     await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
   })
+  function mockFacilities() {
+    vi.spyOn(api, 'getCompanies').mockResolvedValue([
+      { id: 'company', name: 'الشركة الأولى', isActive: true },
+      { id: 'other', name: 'الشركة الثانية', isActive: true },
+      { id: 'inactive', name: 'شركة غير فعالة', isActive: false },
+    ])
+    vi.spyOn(api, 'getFactories').mockResolvedValue([
+      { id: 'factory1', name: 'المعمل الأول', companyId: 'company', isActive: true },
+      { id: 'factory2', name: 'المعمل الثاني', companyId: 'other', isActive: true },
+    ])
+    vi.spyOn(api, 'getProductionLines').mockResolvedValue([
+      { id: 'line1', name: 'الخط الأول', factoryId: 'factory1', factoryName: 'المعمل الأول', isActive: true },
+      { id: 'line2', name: 'الخط الثاني', factoryId: 'factory2', factoryName: 'المعمل الثاني', isActive: true },
+    ])
+  }
+  it('scopes company, factory and line selections and preserves note type and remarks', async () => {
+    mockFacilities()
+    vi.mocked(api.getNote).mockResolvedValue({ ...note(), relatedNoteIds: [],
+      factoryId: 'factory1', productionLineId: 'line1' })
+    const callbacks = renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    fireEvent.click(screen.getByRole('button', { name: 'تغيير الشركة والمعمل والخط' }))
+    const company = await screen.findByLabelText('الشركة الجديدة')
+    expect(screen.queryByRole('option', { name: 'شركة غير فعالة' })).not.toBeInTheDocument()
+    fireEvent.change(company, { target: { value: 'other' } })
+    expect(screen.getByLabelText('المعمل الجديد')).toHaveValue('')
+    expect(screen.getByLabelText('خط الإنتاج الجديد')).toHaveValue('')
+    expect(screen.queryByRole('option', { name: 'المعمل الأول' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('المعمل الجديد'), { target: { value: 'factory2' } })
+    expect(screen.queryByRole('option', { name: 'الخط الأول' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('خط الإنتاج الجديد'), { target: { value: 'line2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.editOwnerDraft).toHaveBeenCalledWith('memo', expect.objectContaining({
+      metadata: expect.objectContaining({ companyId: 'other', factoryId: 'factory2',
+        productionLineId: 'line2', noteTypeId: 'entry', changeFacility: true }),
+      fieldValues: expect.arrayContaining([expect.objectContaining({
+        fieldId: 'f1', inactiveReason: 'ملاحظة البند السابقة',
+      })]),
+    }))
+  })
+  it('blocks linked company changes and permits cancelling failed facility lookup', async () => {
+    mockFacilities()
+    vi.mocked(api.getCompanies).mockRejectedValueOnce(new Error('unavailable'))
+    renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    fireEvent.click(screen.getByRole('button', { name: 'تغيير الشركة والمعمل والخط' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('تعذر تحميل بيانات المنشأة')
+    expect(screen.getByRole('button', { name: 'حفظ كمسودة' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'إعادة تحميل المنشآت' }))
+    expect(await screen.findByLabelText('الشركة الجديدة')).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'إلغاء تغيير المنشأة' }))
+    expect(screen.getByRole('button', { name: 'حفظ كمسودة' })).toBeEnabled()
+    expect(api.editOwnerDraft).not.toHaveBeenCalled()
+  })
   it('blocks edits to another owner and denies approved status', async () => {
     renderEditor('DATA_ENTRY', 'other-owner')
     expect(await screen.findByRole('alert')).toHaveTextContent('لا تملك صلاحية')
