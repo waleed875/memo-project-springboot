@@ -1,5 +1,6 @@
 name: Legacy C# core golden-master parity
 on:
+  workflow_call:
   push:
     paths:
       - '.github/workflows/legacy-core-parity-ci.yml'
@@ -50,3 +51,10 @@ jobs:
         env:
           MEMO_CSHARP_ORACLE: ${{ runner.temp }}/legacy-core-golden.tsv
         run: mvn -B -ntp -f backend/pom.xml -Dtest=LegacyCoreGoldenParityTest test
+      - name: Upload core parity test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-core-parity-reports
+          path: backend/target/surefire-reports/
+          if-no-files-found: warn
