@@ -95,6 +95,18 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
             throw new NoteSaveValidationException(
                 "تغيير نوع المذكرة يتطلب معالجة تعريفات المؤشرات أولاً.");
         }
+        if (submittedMeta != null && submittedMeta.compatibleTypeChangeOnly()) {
+            if (existing.status() != NoteStatus.DRAFT
+                || !java.util.Objects.equals(submittedMeta.companyId(), existing.companyId())
+                || !java.util.Objects.equals(submittedMeta.factoryId(), existing.factoryId())
+                || !java.util.Objects.equals(submittedMeta.productionLineId(), existing.lineId())
+                || Boolean.TRUE.equals(jdbc.queryForObject("""
+                    select is_loot or is_invoice from core.notes where id=?
+                    """, Boolean.class, command.noteId()))) {
+                throw new NoteSaveValidationException(
+                    "تغيير النوع متاح لمسودة غير مصنفة فقط دون تغيير المنشأة.");
+            }
+        }
         boolean changingIdentity = submittedMeta != null
             && (!submittedMeta.companyId().equals(existing.companyId())
                 || !submittedMeta.noteTypeId().equals(existing.typeId()));
@@ -149,10 +161,10 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
         for (var definition : definitions) {
             if (definition.isActive()) active.add(definition.fieldId());
         }
-        // Facility edits must not implicitly discard historical indicator
+        // Facility/type edits must not implicitly discard historical indicator
         // values or accept a catalog that changed since the editor loaded.
-        if (submittedMeta != null && submittedMeta.preserveNoteType()
-            && !submittedMeta.preserveCatalogIdentity()) {
+        if (submittedMeta != null && (submittedMeta.compatibleTypeChangeOnly()
+            || (submittedMeta.preserveNoteType() && !submittedMeta.preserveCatalogIdentity()))) {
             Set<UUID> supplied = new HashSet<>();
             for (var value : command.fieldValues()) supplied.add(value.fieldId());
             List<UUID> historical = jdbc.query("""
@@ -161,7 +173,7 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
                 """, (rs, row) -> rs.getObject(1, UUID.class), command.noteId());
             if (!supplied.equals(active) || !active.containsAll(historical)) {
                 throw new NoteDraftEditConflict(
-                    "تغيرت تعريفات بنود الفحص؛ أعد تحميل المذكرة قبل تغيير المنشأة.");
+                    "تعذر تغيير البيانات دون فقد بنود الفحص؛ تحقق من التعريفات الحالية.");
             }
         }
         // C# SaveNote filters incoming indicators by currently effective fields.
