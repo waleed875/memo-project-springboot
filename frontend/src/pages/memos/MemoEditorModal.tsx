@@ -128,7 +128,9 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       setFactoryId('');
       return;
     }
-    api.getFactories(companyId).then(setFactories).catch(console.error);
+    let active = true;
+    api.getFactories(companyId).then(data => { if (active) setFactories(data); }).catch(console.error);
+    return () => { active = false; };
   }, [companyId]);
 
   // Load lines when factory changes
@@ -138,7 +140,9 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       setProductionLineId('');
       return;
     }
-    api.getProductionLines(factoryId).then(setLines).catch(console.error);
+    let active = true;
+    api.getProductionLines(factoryId).then(data => { if (active) setLines(data); }).catch(console.error);
+    return () => { active = false; };
   }, [factoryId]);
 
   // Never let a previous type's field request replace the current type.
@@ -217,7 +221,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         if (!active) return;
         setDuplicatesList(dups || []);
         if (dups && dups.length > 0) {
-          setDuplicateWarning(`تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة في النظام. يرجى تدوين سبب الاستمرار أدناه.`);
+          setDuplicateWarning(basicCreate ? `تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة. معالجة التكرار غير متاحة بعد.` : `تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة في النظام. يرجى تدوين سبب الاستمرار أدناه.`);
         } else {
           setDuplicateWarning(null);
         }
@@ -226,7 +230,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       }
     }, 400);
     return () => { active = false; clearTimeout(timer); };
-  }, [isOpen, noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes]);
+  }, [isOpen, noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes, basicCreate]);
 
   const handleResolveDuplicateDecision = async (
     classification: DuplicateClassification,
@@ -970,7 +974,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                   <label className="block text-xs font-bold text-amber-300">
                     سبب الاستمرار رغم تكرار رقم المذكرة مع نفس الشركة *
                   </label>
-                  {duplicatesList.length > 0 && (
+                  {!basicCreate && duplicatesList.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setShowDuplicateResolution(true)}
@@ -1087,7 +1091,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-sm font-bold text-slate-200">حقول المؤشرات المطلوبة للمراجعة</h3>
-                <p className="text-xs text-slate-400">جميع المؤشرات مهيأة كـ «صحيح» افتراضياً. الملاحظة إلزامية فقط في حالات الخلل والنقص</p>
+                <p className="text-xs text-slate-400">جميع المؤشرات مهيأة كـ «صحيح» افتراضياً. ملاحظات البنود اختيارية.</p>
               </div>
               {fields.length > 0 && (
                 <button
