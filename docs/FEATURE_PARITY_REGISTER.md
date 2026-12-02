@@ -4,10 +4,10 @@
 الأوضاع: **Verified (مُختبر HTTP+DB+UI)**، **Partial**، **Internal**، **Gap**، **Replaced**.
 وجود Controller لا يساوي Verified.
 
-| مجموعة المسارات | حالة البدء بعد PR #67 | العمل/البوابة |
+| مجموعة المسارات | حالة التحقق بعد PR #71 | العمل/البوابة |
 |---|---|---|
 | `/api/auth/**` و`/api/admin/login/session` | Partial | 68: أدوار حقيقية وتغيير كلمة المرور والأمن |
-| `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B: edit/deactivate/reactivate/password reset/session invalidation |
+| `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B merged PR #71: HTTP/DB edit/reset, session invalidation and last-admin protection tested; browser, deactivate/reactivate and role/concurrency acceptance pending in MEMO-68C #72 |
 | `/api/admin/audit-logs`, `/audit-actions`, `/system-mode` | Gap | 77 |
 | `/api/master/**` | Partial | 73؛ كل شاشة CRUD + صلاحيات |
 | `GET /api/notes`, `/{id}` | Partial | 69؛ JSON، ownership، فلترة |
