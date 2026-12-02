@@ -15,5 +15,13 @@ public record NoteDraftMetadata(
     UUID factoryId,
     UUID productionLineId,
     LocalDate writingDate,
-    LocalDate arrivalAt
-) {}
+    LocalDate arrivalAt,
+    boolean preserveCatalogIdentity
+) {
+    public NoteDraftMetadata(String noteNumber, UUID companyId, UUID noteTypeId,
+                             UUID factoryId, UUID productionLineId,
+                             LocalDate writingDate, LocalDate arrivalAt) {
+        this(noteNumber, companyId, noteTypeId, factoryId, productionLineId,
+            writingDate, arrivalAt, false);
+    }
+}
