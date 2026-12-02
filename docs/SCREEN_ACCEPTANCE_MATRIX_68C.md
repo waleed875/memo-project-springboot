@@ -49,6 +49,8 @@ A=ADMIN, R=REVIEWER, E=DATA_ENTRY, V=VIEWER, G=guest. This is the reviewed targe
 
 Use real sessions and CSRF through Nginx; seed deterministic, non-empty fixtures on disposable CI PostgreSQL only. Assert JSON shapes and row identities, not status codes alone. Validate denied mutation requests and absence of side effects. Capture JUnit reports/trace on failure. Reuse existing account browser runner from merged PR #89; avoid duplicate bootstrap and respect Retry-After. No production DB or volume deletion.
 
+C2b run 46846179927 reached the fixture setup but the default preview correctly rejected company creation with HTTP 409. The CI job now checks that exact default read-only behavior and absence of a persisted probe, then enables the three write-gate prerequisites only in its disposable PostgreSQL and CI Compose overlay. The normal preview/deployment configuration and application gate remain unchanged. CI verifies the database name/user/schema before the setting update; the container is recreated before browser sessions are established. This correction is pending CI verification.
+
 ## Source review findings (not yet fixed or browser-verified)
 
 1. MainPage uses Promise.allSettled and maps each rejected pulse request to zero or empty data; this obscures authorization and outage failures. In particular it requests the reviewer-only queue for all roles, and its KPI links to review/master are unconditional although Header hides those navigation items for certain roles. Verify and fix behavior without broadening backend access.
