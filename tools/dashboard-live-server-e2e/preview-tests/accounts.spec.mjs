@@ -23,10 +23,31 @@ const expectRole = async (page, role) => {
 };
 async function login(page, name, password) {
   await page.goto('/?view=admin');
-  await page.getByLabel('اسم المستخدم', { exact: true }).fill(name);
-  await page.getByLabel('كلمة المرور', { exact: true }).fill(password);
-  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
-  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+  const submit = async () => {
+    await page.getByLabel('اسم المستخدم', { exact: true }).fill(name);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(password);
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+    return response;
+  };
+  let response = await submit();
+  // The preceding curl smoke and this browser share the real proxy address.
+  // Respect the server's 10-attempt/minute window rather than weakening it
+  // or forging client addresses. Allow one bounded retry, only for HTTP 429.
+  if (response.status() === 429) {
+    const retryAfter = response.headers()['retry-after'];
+    expect(retryAfter).toMatch(/^\d+$/);
+    const seconds = Number(retryAfter);
+    expect(seconds).toBeGreaterThanOrEqual(1);
+    expect(seconds).toBeLessThanOrEqual(60);
+    expect((await session(page)).authenticated).toBe(false);
+    console.log('Authentication rate limit reached; respecting Retry-After:', seconds);
+    // The server rounds the remaining duration down to whole seconds.
+    await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+    await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeEnabled();
+    response = await submit();
+    expect(response.status(), 'authentication must resume after Retry-After').not.toBe(429);
+  }
   return response;
 }
 async function rotate(page, password) {
