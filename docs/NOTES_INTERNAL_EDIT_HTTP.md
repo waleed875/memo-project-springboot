@@ -20,11 +20,12 @@ commands backed by existing transaction-tested application services.
 }
 ```
 
-- All five root keys are required, including `notes` (explicit `null` may clear
+- All five base root keys are required, including `notes` (explicit `null` may clear
   optional text). `fieldValues` must supply the desired full current set:
   the transactional repository removes no-longer-supplied indicator values.
 - This path **preserves** existing attachments, links and note identity metadata.
-  These options are rejected if supplied here, rather than silently dropped.
+  Media, links and source changes are rejected rather than silently dropped.
+  An optional restricted metadata object is documented below.
 - The repository rechecks live actor role, ownership, status (DRAFT /
   RETURNED_FOR_CORRECTION), exact `updated_at`, indicator definitions,
   workflow transitions, audit and post-save revision inside the transaction.
@@ -80,9 +81,10 @@ The Spring-mode memo register and detail window only offer the restricted
 owner editor to DATA_ENTRY for that actor's DRAFT or RETURNED_FOR_CORRECTION
 note. The editor reloads the note and its active definitions and checks
 ownership and status again; the API/transaction remain authoritative.
-Metadata, links, sources, flags and attachments are shown as preserved,
-not writable by this editor. Administrator edit and full legacy metadata
-editing remain separate acceptance gaps.
+Company, type, factory, line, links, sources, flags and attachments are
+preserved, not writable by this editor. Number and dates may be changed
+via the optional metadata object described below. Administrator edit and
+full legacy metadata editing remain separate acceptance gaps.
 
 The command includes only the exact server revision (no Date conversion),
 notes, flags and full current active indicator set. Missing indicators
@@ -103,3 +105,39 @@ history action records progress. No schema or role changes. Field-specific
 reviewer remarks and end-to-end return acceptance still belong to #73/#74.
 No browser acceptance or release claimed until CI evidence and predecessor
 #105 are accepted.
+
+
+## MEMO-69C2a — number and dates (candidate)
+
+Optional additional root key `metadata` on the existing owner draft command:
+
+```json
+{
+  "noteNumber": "٨١٢٣",
+  "companyId": "aa2f9fe0-248b-4686-870a-f3476cbfc79a",
+  "noteTypeId": "b12f9fe0-248b-4686-870a-f3476cbfc79a",
+  "factoryId": null,
+  "productionLineId": null,
+  "writingDate": null,
+  "arrivalAt": "2026-11-24"
+}
+```
+
+Omit this object when no number/date changes are requested. If present,
+all seven keys must exist (nullable factory/line/writing date are explicit).
+The catalog IDs are the original locked-note snapshot, not permission to
+change catalog identity; the controller sets the server-only restriction
+and the repository checks it against the locked row. Unknown keys, null
+metadata, invalid types and invalid dates are rejected. Existing internal
+seven-argument metadata constructors retain their previous wider behavior;
+no public legacy PUT, additional role or schema changes.
+
+The existing duplicate lock/normalized-number check, date ordering,
+operational-date boundary, active catalog/hierarchy checks, version,
+ownership, audit and transaction remain in force. Arabic digit spelling
+is retained; numeric comparison uses the normalized number. Metadata
+updates preserve current attachment bytes, links and sources. Returned
+notes retain their reason on temporary save. Changes to company/type,
+factory/line and any wider legacy update remain separate acceptance work.
+This is still a draft pending new CI evidence and the blocked #105 browser
+integration; earlier green runs do not establish acceptance for this change.
