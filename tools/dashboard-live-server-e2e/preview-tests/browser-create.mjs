@@ -23,14 +23,17 @@ async function fillEditor(page, catalog, number) {
   const type = catalog.types.find(t => t.code === 'ENTRY' && t.isActive);
   const fields = catalog.definitions[type.id].filter(f => f.isActive);
   expect(fields.length).toBeGreaterThan(0);
-  const select = id => page.locator('select').filter({ has: page.locator('option[value="' + id + '"]') });
+  // The register has its own company/type/date filters. Scope to the editor,
+  // not the whole page, to avoid selecting a register filter by accident.
+  const editor = page.locator('fieldset').filter({ has: page.getByPlaceholder(numberInput) });
+  const select = id => editor.locator('select').filter({ has: page.locator('option[value="' + id + '"]') });
   await page.getByPlaceholder(numberInput).fill(number);
   await select(type.id).selectOption(type.id);
   await select(catalog.company.id).selectOption(catalog.company.id);
   await select(catalog.factory.id).selectOption(catalog.factory.id);
   await select(catalog.line.id).selectOption(catalog.line.id);
-  await page.locator('input[type=date]').nth(0).fill('2026-11-20');
-  await page.locator('input[type=date]').nth(1).fill('2026-11-24');
+  await editor.locator('input[type=date]').nth(0).fill('2026-11-20');
+  await editor.locator('input[type=date]').nth(1).fill('2026-11-24');
   await page.getByPlaceholder('أي ملاحظات عامة حول المذكرة أو استثناءات...').fill('CI Browser Create ' + number);
   await expect(page.getByRole('button', { name: 'حفظ كمسودة', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'غير صحيح', exact: true })).toHaveCount(fields.length);
@@ -53,6 +56,7 @@ async function checkStored(page, command, catalog, expectedStatus, fieldCount) {
 async function showDetail(page, number) {
   await page.goto('/?view=memos');
   await page.getByPlaceholder('بحث بالرقم...').fill(number);
+  await page.getByRole('button', { name: 'بحث وتصفية', exact: true }).click();
   await page.getByRole('button', { name: number, exact: true }).click();
   await expect(page.getByRole('heading', { name: 'تفاصيل المذكرة رقم ' + number })).toBeVisible();
 }
@@ -103,7 +107,9 @@ export async function verifyBrowserCreate(admin, entry, catalog) {
       expect(committed.id).toBe(commands[0].noteId);
       const draft = await checkStored(page, commands[0], catalog, 'DRAFT', fields.length);
       created.push(draft);
-      expect(draft.fieldValues.find(f => f.fieldId === fields[0].fieldId)).toMatchObject({
+      const erroneous = commands[0].candidate.fieldValues.filter(field => field.value === 'Incorrect');
+      expect(erroneous).toHaveLength(1);
+      expect(draft.fieldValues.find(f => f.fieldId === erroneous[0].fieldId)).toMatchObject({
         fieldValue: 'Incorrect', inactiveReason: noteReason,
       });
 
