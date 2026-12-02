@@ -62,6 +62,69 @@ async function denyAdmin(page) {
   expect((await page.request.get('/api/admin/users')).status()).toBe(403);
   expect((await page.request.get('/api/admin/roles')).status()).toBe(403);
 }
+// Reuse authenticated browser contexts: no duplicate account provisioning or
+// login attempts. A separate tab leaves the administrator's stale-list
+// regression fixture untouched.
+async function verifySystemStatus(ownerPage, role) {
+  await test.step('system status: ' + role, async () => {
+    const page = await ownerPage.context().newPage();
+    try {
+      const field = name => page.locator('dl > div').filter({
+        has: page.getByText(name, { exact: true }),
+      }).locator('dd');
+      const expectResponses = async action => {
+        const health = page.waitForResponse(r =>
+          new URL(r.url()).pathname === '/api/system/health' && r.request().method() === 'GET');
+        const details = page.waitForResponse(r =>
+          new URL(r.url()).pathname === '/api/admin/system-status' && r.request().method() === 'GET');
+        await action();
+        const [healthResponse, detailsResponse] = await Promise.all([health, details]);
+        expect(healthResponse.status()).toBe(200);
+        expect(await healthResponse.json()).toEqual({ backend: 'UP' });
+        expect(detailsResponse.status()).toBe(role === 'ADMIN' ? 200 : role === 'GUEST' ? 401 : 403);
+        if (role === 'ADMIN') {
+          // An exact response contract prevents accidentally exposing new
+          // connection credentials or internal diagnostics.
+          expect(await detailsResponse.json()).toEqual({
+            backend: 'UP', database: 'CONNECTED', databaseVersion: '070',
+            expectedDatabaseVersion: '070', migrations: 'CURRENT',
+          });
+          await expect(field('قاعدة البيانات')).toHaveText('متصلة');
+          await expect(field('إصدار قاعدة البيانات')).toHaveText('070');
+          await expect(field('إصدار المخطط المتوقع')).toHaveText('070');
+          await expect(field('الترحيلات')).toHaveText('مكتملة');
+        } else {
+          expect(await detailsResponse.text()).toBe('');
+          await expect(field('قاعدة البيانات')).toHaveText('يتطلب صلاحية المدير');
+          for (const label of ['إصدار قاعدة البيانات', 'إصدار المخطط المتوقع', 'الترحيلات']) {
+            await expect(field(label)).toHaveText('—');
+          }
+          await expect(page.getByText(role === 'GUEST'
+            ? 'سجّل الدخول بصلاحية مدير النظام لعرض حالة قاعدة البيانات والترحيلات.'
+            : 'هذه المعلومات متاحة لمدير النظام فقط.', { exact: true })).toBeVisible();
+        }
+        await expect(field('الخادم الخلفي')).toHaveText('متصل');
+      };
+      await expectResponses(() => page.goto('/?systemStatus=1'));
+      await expect(page.getByRole('heading', { name: 'حالة النظام', exact: true })).toBeVisible();
+      await expectResponses(() => page.getByRole('button', { name: 'تحديث الحالة', exact: true }).click());
+      await page.getByRole('button', { name: 'العودة', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'حالة النظام', exact: true })).toHaveCount(0);
+      if (role === 'GUEST') {
+        await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+        expect((await session(page)).authenticated).toBe(false);
+      } else {
+        await expectRole(page, role);
+        await expect(page.getByRole('heading', {
+          name: 'نظام تدقيق المذكرات والرقابة والتفتيش الصناعي', exact: true,
+        })).toBeVisible();
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}
+
 async function edit(page, change) {
   await row(page, username).getByRole('button', { name: 'تعديل', exact: true }).click();
   await change(page.locator('form').filter({ has: save(page) }));
@@ -69,11 +132,13 @@ async function edit(page, change) {
   await expect(save(page)).toHaveCount(0);
 }
 
-test('real Docker preview: anonymous denial and account lifecycle through the Arabic React UI', async ({ browser, page }) => {
+test('real Docker preview: account lifecycle and role-scoped system status through the Arabic React UI', async ({ browser, page }) => {
   expect((await page.request.get('/api/admin/users')).status()).toBe(401);
+  await verifySystemStatus(page, 'GUEST');
   await login(page, 'admin', adminPassword);
   await expectRole(page, 'ADMIN');
   await expect(row(page, 'admin')).toBeVisible();
+  await verifySystemStatus(page, 'ADMIN');
 
   await page.getByRole('button', { name: '+ إضافة مستخدم جديد', exact: true }).click();
   const form = page.locator('form').filter({ has: save(page) });
@@ -93,6 +158,7 @@ test('real Docker preview: anonymous denial and account lifecycle through the Ar
     await rotate(entry, rotated);
     await expectRole(entry, 'DATA_ENTRY');
     await denyAdmin(entry);
+    await verifySystemStatus(entry, 'DATA_ENTRY');
 
     // Deliberately do not refresh the admin list after the user rotates the password.
     // The stale row still reports a pending change; editing must not request it again.
@@ -124,6 +190,7 @@ test('real Docker preview: anonymous denial and account lifecycle through the Ar
     expect(await reviewerLogin.json()).toMatchObject({ authenticated: true, role: 'REVIEWER' });
     await expectRole(entry, 'REVIEWER');
     await denyAdmin(entry);
+    await verifySystemStatus(entry, 'REVIEWER');
 
     await edit(page, async f => {
       const option = f.locator('select option').filter({ hasText: '(VIEWER)' });
@@ -135,6 +202,7 @@ test('real Docker preview: anonymous denial and account lifecycle through the Ar
     expect(await viewerLogin.json()).toMatchObject({ authenticated: true, role: 'VIEWER' });
     await expectRole(entry, 'VIEWER');
     await denyAdmin(entry);
+    await verifySystemStatus(entry, 'VIEWER');
 
     await row(page, username).getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }).click();
     await page.getByPlaceholder('8 محارف على الأقل').fill(reset);
