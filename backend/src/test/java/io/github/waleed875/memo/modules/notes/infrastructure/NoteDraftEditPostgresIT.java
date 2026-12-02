@@ -160,6 +160,62 @@ class NoteDraftEditPostgresIT {
         assertEquals("COMPLETE", result.status().name());
     }
 
+    @Test void savingCorrectionProgressRetainsReasonUntilExplicitResubmission() {
+        UUID id = note(USER, "RETURNED_FOR_CORRECTION");
+        String reason = "يرجى تصحيح الوزن والعدد";
+        jdbc.update("update core.notes set return_reason=? where id=?", reason, id);
+        jdbc.update("""
+            insert into core.note_review_history(note_id, action, user_id, reason)
+            values (?, 'RETURN_FOR_CORRECTION', ?, ?)
+            """, id, OTHER, reason);
+        var first = cmd(id, true, IndicatorValue.Unreviewed);
+        var saved = repository.edit(first, USER, TODAY);
+        assertEquals("RETURNED_FOR_CORRECTION", saved.status().name());
+        assertEquals("RETURNED_FOR_CORRECTION", status(id));
+        assertEquals(reason, jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertEquals("after", jdbc.queryForObject(
+            "select notes from core.notes where id=?", String.class, id));
+        assertEquals(1, jdbc.queryForObject("""
+            select count(*) from core.note_review_history
+            where note_id=? and action='SAVE_DRAFT'
+            """, Integer.class, id));
+        assertThrows(NoteDraftEditConflict.class, () -> repository.edit(first, USER, TODAY));
+        assertThrows(NoteSaveValidationException.class,
+            () -> repository.edit(cmd(id, false, IndicatorValue.Unreviewed), USER, TODAY));
+        assertEquals(reason, jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertEquals(saved.updatedAt(), version(id));
+        var submitted = repository.edit(cmd(id, false, IndicatorValue.Correct), USER, TODAY);
+        assertEquals("COMPLETE", submitted.status().name());
+        assertNull(jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertEquals(reason, jdbc.queryForObject("""
+            select reason from core.note_review_history
+            where note_id=? and action='RETURN_FOR_CORRECTION'
+            """, String.class, id));
+        assertEquals(3, count("core.note_review_history", id, "note_id"));
+    }
+
+    @Test void failedCorrectionSaveDoesNotLoseOriginalReturnReason() {
+        UUID id = note(USER, "RETURNED_FOR_CORRECTION");
+        jdbc.update("update core.notes set return_reason='review reason' where id=?", id);
+        LocalDateTime before = version(id);
+        jdbc.execute("""
+            alter table audit.logs add constraint reject_correction_test
+            check (action_type <> 'SAVE_INDICATORS')
+            """);
+        assertThrows(Exception.class,
+            () -> repository.edit(cmd(id, true, IndicatorValue.Correct), USER, TODAY));
+        assertEquals("RETURNED_FOR_CORRECTION", status(id));
+        assertEquals("review reason", jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertEquals("before", jdbc.queryForObject(
+            "select notes from core.notes where id=?", String.class, id));
+        assertEquals(before, version(id));
+        assertEquals(0, count("core.note_review_history", id, "note_id"));
+    }
+
     @Test void rejectsForeignOwnerAndNonDraftStatusWithNoAudit() {
         UUID foreign = note(OTHER, "DRAFT");
         assertThrows(NoteAccessDenied.class,
