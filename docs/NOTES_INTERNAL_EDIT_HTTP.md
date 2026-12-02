@@ -81,8 +81,8 @@ The Spring-mode memo register and detail window only offer the restricted
 owner editor to DATA_ENTRY for that actor's DRAFT or RETURNED_FOR_CORRECTION
 note. The editor reloads the note and its active definitions and checks
 ownership and status again; the API/transaction remain authoritative.
-Type, links, sources, flags and attachments are preserved, not writable
-by this editor. Number and dates and explicitly requested facility changes
+Links, sources, flags and attachments are preserved, not writable by this editor.
+Number, dates, explicit facility changes and compatible draft type correction
 are supported by the optional metadata object described below. Administrator edit and
 full legacy metadata editing remain separate acceptance gaps.
 
@@ -164,6 +164,35 @@ factory. Parent changes clear dependent selections; failed or cancelled
 lookups cannot be used for a write. Cancel facility editing to retain the
 original values. Indicator values and remarks remain editable and the
 returned status/reason are preserved during temporary saves.
-Type change is intentionally deferred pending explicit historical indicator
-retention and business-rule review. Actual browser acceptance and merge
+Type correction is covered by the compatible-history-only extension below; wider
+changes that would discard historical values remain deferred. Actual browser acceptance and merge
 remain blocked by #105; see #73 for CI evidence.
+
+
+## MEMO-69C2b2 — compatible draft type correction (candidate)
+
+The optional metadata object accepts Boolean `changeType: true`, mutually
+exclusive with `changeFacility: true`. All seven base metadata keys remain
+required. The server permits only a DRAFT owned by the authenticated
+DATA_ENTRY actor, unchanged company/factory/line, no loot/invoice flags,
+and no links or sources. The selected type must be active. Under existing
+transaction locks the exact submitted active indicator IDs must match
+the target type and contain every persisted historical field ID.
+Incompatible mappings are rejected, never silently deleted. The original
+full internal metadata constructors remain compatible; other HTTP
+metadata contracts retain their restrictions.
+
+The editor loads active types on request, keeps common values and remarks,
+and initializes newly introduced fields as Unreviewed. It rejects removal
+of historical fields or locally entered non-default values/comments and
+does not replace the visible form on failure. Facility changes must be
+saved separately. Returned notes cannot change type in this increment;
+their return reason and review context are not migrated. Wider type changes
+requiring historical archival/migration are intentionally outside this
+candidate. No public legacy route, schema or permissions change.
+
+New tests cover explicit request mapping, combined-change rejection,
+successful compatible type change with retained comments/media, rejection
+of incompatible/linked/classified/returned notes, and React retention and
+failure behavior. Real Chromium acceptance remains blocked by #105 and
+CI must pass on the exact candidate before merge.
