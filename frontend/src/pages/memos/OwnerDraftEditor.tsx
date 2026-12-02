@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../../components/common/Modal'
 import { useAuth } from '../../context/AuthContext'
 import { api, ApiRequestError } from '../../services/api'
-import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
-import { IndicatorValue, type NoteModel, type NoteTypeFieldModel } from '../../types/memo'
+import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, initialFacility, type EditableFacility, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
+import { IndicatorValue, type NoteModel, type NoteTypeFieldModel, type CompanyModel, type FactoryModel, type ProductionLineModel } from '../../types/memo'
 
 type Props = { noteId: string; onClose: () => void; onSaved: () => void }
 const options = [
@@ -23,6 +23,11 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const [values, setValues] = useState<DraftFields>({})
   const [notes, setNotes] = useState('')
   const [dates, setDates] = useState<EditableMemoDates>({ noteNumber: '', writingDate: '', arrivalAt: '' })
+  const [facility, setFacility] = useState<EditableFacility | null>(null)
+  const editingFacility = facility !== null
+  const [facilityCatalog, setFacilityCatalog] = useState<{ companies: CompanyModel[]; factories: FactoryModel[]; lines: ProductionLineModel[] } | null>(null)
+  const [facilityError, setFacilityError] = useState('')
+  const [facilityRetry, setFacilityRetry] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -37,6 +42,8 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     setNote(null)
     setDefinitions([])
     setValues({})
+    setFacility(null)
+    setFacilityCatalog(null)
     setError('')
     setReloadRequired(false)
     void (async () => {
@@ -62,6 +69,34 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     return () => { ++generation.current }
   }, [noteId, user?.id, user?.role, revision])
 
+  useEffect(() => {
+    if (!editingFacility) return
+    let active = true
+    setFacilityCatalog(null)
+    setFacilityError('')
+    void Promise.all([api.getCompanies(), api.getFactories(), api.getProductionLines()]).then(([companies, factories, lines]) => {
+      if (active) setFacilityCatalog({
+        companies: companies.filter(item => item.isActive),
+        factories: factories.filter(item => item.isActive),
+        lines: lines.filter(item => item.isActive),
+      })
+    }).catch(() => { if (active) setFacilityError('تعذر تحميل بيانات المنشأة.') })
+    return () => { active = false }
+  }, [editingFacility, facilityRetry, noteId])
+
+  const availableFactories = facilityCatalog?.factories.filter(item => item.companyId === facility?.companyId) ?? []
+  const availableLines = facilityCatalog?.lines.filter(item => item.factoryId === facility?.factoryId) ?? []
+  const validFacility = !facility || Boolean(facilityCatalog
+    && facilityCatalog.companies.some(item => item.id === facility.companyId)
+    && (!facility.factoryId || availableFactories.some(item => item.id === facility.factoryId))
+    && (!facility.productionLineId || (facility.factoryId && availableLines.some(item => item.id === facility.productionLineId))))
+  const toggleFacility = () => {
+    if (!note) return
+    setFacilityCatalog(null)
+    setFacilityError('')
+    setFacility(previous => previous ? null : initialFacility(note))
+  }
+
   const close = () => { if (!busy.current) onClose() }
   const reload = () => {
     if (!busy.current && window.confirm('سيتم تحميل آخر نسخة من الخادم وقد تفقد التعديلات غير المحفوظة. هل تريد المتابعة؟')) {
@@ -72,9 +107,10 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     if (busy.current || loading || reloadRequired || !note || note.id !== noteId ||
       !canEditOwnDraft(user?.role, user?.id, note)) return
     setError('')
+    if (!validFacility) { setError('حدد منشأة فعالة من القوائم المحملة أو ألغ تغيير المنشأة.'); return }
     let command: ReturnType<typeof ownerDraftBody>
     try {
-      command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft, dates)
+      command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft, dates, facility ?? undefined)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'بيانات المذكرة غير صالحة.')
       return
@@ -110,13 +146,40 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
           <p className="mt-2 whitespace-pre-wrap text-sm">{note.returnReason || 'لا يوجد سبب مفصل مسجل.'}</p>
           <p className="mt-2 text-xs">يمكنك حفظ التصحيحات مؤقتاً مع بقاء حالة الإرجاع وملاحظة المدقق، ثم إعادة إرسال المذكرة بعد إتمام التصحيح.</p>
         </div>}
-        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل رقم المذكرة وتاريخَي التحرير والورود والنص وبنود الفحص. تبقى الشركة والنوع والمعمل والخط والمرفقات والروابط والمصادر دون تغيير.</p>
+        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يبقى نوع المذكرة والمرفقات والروابط والمصادر دون تغيير.</p>
         <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 text-xs md:grid-cols-3">
           {[
             ['الشركة', note.companyName], ['نوع المذكرة', note.noteTypeName],
             ['المعمل', note.factoryName], ['خط الإنتاج', note.productionLineName],
           ].map(([label, value]) => <div key={label}><dt className="text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-200">{value || '—'}</dd></div>)}
         </dl>
+        <div className="space-y-3 rounded-xl border border-slate-800 p-3">
+          <button type="button" onClick={toggleFacility} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold">{editingFacility ? 'إلغاء تغيير المنشأة' : 'تغيير الشركة والمعمل والخط'}</button>
+          {editingFacility && facilityError && <div role="alert" className="text-xs text-rose-300">{facilityError} <button type="button" onClick={() => setFacilityRetry(value => value + 1)} className="underline">إعادة تحميل المنشآت</button></div>}
+          {editingFacility && !facilityCatalog && !facilityError && <p role="status" className="text-xs text-slate-400">جارٍ تحميل المنشآت...</p>}
+          {facility && facilityCatalog && <div className="grid gap-3 sm:grid-cols-3">
+            <label className="block text-xs font-semibold text-slate-300">الشركة الجديدة
+              <select value={facility.companyId} disabled={Boolean(note.relatedNoteIds?.length)} onChange={event => setFacility({ companyId: event.target.value, factoryId: '', productionLineId: '' })} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2">
+                <option value="">اختر الشركة</option>
+                {facilityCatalog.companies.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-slate-300">المعمل الجديد
+              <select value={facility.factoryId} disabled={!facility.companyId} onChange={event => setFacility({ ...facility, factoryId: event.target.value, productionLineId: '' })} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2">
+                <option value="">غير محدد</option>
+                {availableFactories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-slate-300">خط الإنتاج الجديد
+              <select value={facility.productionLineId} disabled={!facility.factoryId} onChange={event => setFacility({ ...facility, productionLineId: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2">
+                <option value="">غير محدد</option>
+                {availableLines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            {Boolean(note.relatedNoteIds?.length) && <p className="text-xs text-amber-300 sm:col-span-3">يجب معالجة الروابط قبل تغيير الشركة. يتحقق الخادم أيضاً من المصادر.</p>}
+            {!validFacility && <p role="alert" className="text-xs text-amber-300 sm:col-span-3">المنشأة الحالية غير فعالة أو غير متاحة. اختر منشأة فعالة أو ألغ التغيير.</p>}
+          </div>}
+        </div>
         <div className="grid gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 sm:grid-cols-3">
           <label className="block text-xs font-semibold text-slate-300">رقم المذكرة
             <input value={dates.noteNumber} onChange={event => setDates(previous => ({ ...previous, noteNumber: event.target.value }))} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-sm"/>
@@ -149,8 +212,8 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
         </div>)}
         <div className="flex flex-wrap justify-end gap-3 border-t border-slate-800 pt-4">
           <button type="button" onClick={close} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">إلغاء</button>
-          <button type="button" onClick={() => void save(true)} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold">{note.status === 'RETURNED_FOR_CORRECTION' ? 'حفظ التصحيحات مؤقتاً' : 'حفظ كمسودة'}</button>
-          <button type="button" onClick={() => void save(false)} className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white">{saving ? 'جارٍ الحفظ...' : 'إرسال للمراجعة'}</button>
+          <button type="button" onClick={() => void save(true)} disabled={!validFacility} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold">{note.status === 'RETURNED_FOR_CORRECTION' ? 'حفظ التصحيحات مؤقتاً' : 'حفظ كمسودة'}</button>
+          <button type="button" onClick={() => void save(false)} disabled={!validFacility} className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white">{saving ? 'جارٍ الحفظ...' : 'إرسال للمراجعة'}</button>
         </div>
       </fieldset>}
     </div>
