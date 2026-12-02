@@ -1,0 +1,56 @@
+# MEMO-68C — Screen and API acceptance matrix
+
+Task #72, slice C1. Source baseline main `3bcb7cd4efc753fec0f52b2480a0229a0b91a744`.
+This is an inventory of delivered code and historical evidence, not a claim of new browser acceptance. Live completion is tracked only in #72. Do not reopen denied legacy APIs in verification work.
+
+## Evidence anchors
+
+- B: [backend verification 46841802582](https://github.com/waleed875/memo-project-springboot/actions/runs/46841802582) on PR #90 head. Named test counts below come from its Maven log; 312 Surefire (29 skipped), 166 Failsafe (11 skipped), no failures or errors.
+- F: [full legacy schema 46840069992](https://github.com/waleed875/memo-project-springboot/actions/runs/46840069992), all 40 gated cases executed and passed. Internal service evidence is not UI acceptance.
+- D: [Docker smoke 46840069245](https://github.com/waleed875/memo-project-springboot/actions/runs/46840069245), successful retry on PR #88, original 68A/B HTTP smoke.
+- W: [dashboard database and browser parity 46828710211](https://github.com/waleed875/memo-project-springboot/actions/runs/46828710211), five Chromium cases against the dedicated legacy React harness, not all screens of the Docker build.
+- U: [frontend verification 46843167460](https://github.com/waleed875/memo-project-springboot/actions/runs/46843167460), PR #89 head, unit/build evidence only. Full account browser acceptance remains in #89.
+
+## Screen-to-contract inventory
+
+| React screen / query | Exposed contract and restriction | Existing evidence | Remaining browser acceptance / work package |
+|---|---|---|---|
+| AdminLoginPage / startup | /api/admin/csrf, login, session, logout; /api/auth/change-password; public transport, credentials and CSRF enforced | B LegacyAuthControllerTest 7, IdentityPostgresIT 7; D | full lifecycle PR #89, reload, logout, roles; no live production claim |
+| AdminConsolePage users / view=admin | GET users/roles, POST users, PUT users/{id}, POST users/{id}/reset-password; ADMIN only | B AdminUserControllerTest 6, IdentityPostgresIT 7; D; #90 | PR #89; assert direct route denial for non-ADMIN |
+| MainPage / default | GET notes, approved filter, review-queue, companies/factories | B note/master cases below | all roles; non-empty seeded results; unavailable metric must not masquerade as zero; verify role-specific quick links |
+| MemosPage / view=memos | GET notes, notes/{id}; all authenticated roles, DATA_ENTRY forced to own notes by NoteSearchService and NoteDetailsQueryService | B NoteSearchServiceTest 4, NoteSearchControllerTest 4, NoteSearchPostgresIT 5; NoteDetailsQueryServiceTest 4, NoteDetailsControllerTest 4, NoteDetailsPostgresIT 3 | search and detail for four roles; own/other notes, filters/pagination; guest denied; #73 for save/edit contract |
+| MemoEditorModal / create/edit | legacy POST /api/notes and PUT /api/notes/{id} remain denied; internal create/edit/link/media are restricted separate contracts | F | unavailable legacy saves must not be called verified; #73, #75, #76; don't bypass guard |
+| MemosPage / delete and sources | DELETE notes/{id}; GET/POST/DELETE notes/{id}/source; role and ownership guards in services | #9 and existing backend CI; F for internal link/media transaction only | verify authorized/denied cases, audit, source/link parity in #73–76 |
+| ReviewQueuePage / view=review | GET notes/review-queue, POST notes/{id}/start-review, approve, return, release-review; queue ADMIN/REVIEWER per NoteReviewQueueService | B NoteReviewQueueServiceTest 2, NoteReviewQueueControllerTest 4, NoteReviewQueuePostgresIT 3; F review 7 | seeded pending note, role-specific UI and queue ownership; full write lifecycle #74 |
+| IncompleteIndicatorsPage / view=incomplete | GET notes/incomplete-indicators explicitly denied; legacy complete command not exposed | security allowlist | gap #74; not a passing empty list |
+| MasterDataPage / view=master | GET companies/{id}, companies, factories, production-lines, note-types, note-types/{id}/fields; reads allowed for authenticated roles (MasterDataQueryService); master writes ADMIN + writable gate; header shows screen ADMIN/REVIEWER | B MasterDataQueryServiceTest 2, MasterDataReadControllerTest 3, MasterDataPostgresIT 3; MasterDataCommandServiceTest 3, MasterDataWriteControllerTest 6, MasterDataWritePostgresIT 6; PRs #3–6 | verify visible rows and selectors, read-only roles, no unauthorized writes; CRUD/fields #77 |
+| LegacyDashboard / view=analytics; CentralDashboard / view=central | GET dashboard/snapshot (ADMIN preview flag), lookups (ADMIN); other legacy paths not opened by this gate | B LegacyDashboardSnapshotControllerTest 4, DashboardLookupsControllerTest 4, DashboardLookupsPostgresIT 4; W; D | test actual built React and non-ADMIN denial/unavailability; filters, non-empty seeded parity; #78 |
+| SystemStatusPage / systemStatus=1 | GET /api/system/health public, /api/admin/system-status ADMIN only | B SystemStatusControllerTest 5; D real health and schema 070 | guest public health only; ADMIN sees CONNECTED/070/CURRENT; other roles receive 403 with no private details |
+| ReportsHubPage / view=reports; CompanyReportPage / report=company | reports and company report legacy APIs denied by default; master lookup reads only | SecurityConfiguration default deny | gap #79–80; do not expose exports to pass acceptance |
+| SetupPage / Spring startup | original setup routes not exposed; Docker controls database configuration | D | intentional replacement; #82 documentation and policy |
+| AdminConsolePage audit/system tabs | audit-logs, audit-actions, system-mode not exposed | SecurityConfiguration default deny | gap #81; do not display a successful zero/normal state for an unavailable service |
+
+## Cross-role acceptance design
+
+A=ADMIN, R=REVIEWER, E=DATA_ENTRY, V=VIEWER, G=guest. This is the reviewed target for the currently exposed read paths, not execution results.
+
+| API | A | R | E | V | G |
+|---|---|---|---|---|---|
+| /api/admin/users and roles | 200 | 403 | 403 | 403 | 401 |
+| /api/master/companies, factories, production-lines | 200 | 200 | 200 | 200 | 401 |
+| /api/notes list | 200 | 200 | 200 own only | 200 | 401 |
+| /api/notes/review-queue | 200 | 200 | 403 | 403 | 401 |
+| /api/dashboard/snapshot (preview enabled), lookups | 200 | 403 | 403 | 403 | 401 |
+| /api/system/health | 200 | 200 | 200 | 200 | 200 |
+| /api/admin/system-status | 200 | 403 | 403 | 403 | 401 |
+
+Use real sessions and CSRF through Nginx; seed deterministic, non-empty fixtures on disposable CI PostgreSQL only. Assert JSON shapes and row identities, not status codes alone. Validate denied mutation requests and absence of side effects. Capture JUnit reports/trace on failure. Use existing account browser runner after PR #89 is accepted; avoid duplicate bootstrap and respect Retry-After. No production DB or volume deletion.
+
+## Source review findings (not yet fixed or browser-verified)
+
+1. MainPage uses Promise.allSettled and maps each rejected pulse request to zero or empty data; this obscures authorization and outage failures. In particular it requests the reviewer-only queue for all roles, and its KPI links to review/master are unconditional although Header hides those navigation items for certain roles. Verify and fix behavior without broadening backend access.
+2. MemosPage requests admin-only getUsers even for non-ADMIN; error is swallowed and filter falls back to an empty list. Confirm whether this filter should be hidden or limited; do not grant access to account administration to solve it.
+3. Header currently offers analytics and reports to all authenticated roles although snapshot is admin-only preview and reports are incomplete. Route and availability messaging require review in current stabilization; actual future functionality belongs to the already registered MEMO-74/75/76 issues.
+4. AdminConsolePage's audit/system tabs still call denied legacy endpoints; those are recorded in #81, not completed by account-management verification.
+
+Next: verify PR #89 on current head, then add browser cases for SystemStatusPage and read-only notes/master matrix. Update this inventory with real CI evidence per accepted slice; do not mark the parent task complete until every gate is satisfied.
