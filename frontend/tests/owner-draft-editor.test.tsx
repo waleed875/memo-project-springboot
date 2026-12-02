@@ -238,6 +238,21 @@ describe('owner correction editor', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('تعذر تحميل البنود')
     expect(screen.queryByRole('button', { name: 'حفظ كمسودة' })).not.toBeInTheDocument()
   })
+  it('blocks the editor when active definitions belong to a different memo type', async () => {
+    vi.mocked(api.getNoteTypeFields).mockResolvedValue(fields.map(field => ({ ...field, noteTypeId: 'other' })))
+    renderEditor()
+    expect(await screen.findByRole('alert')).toHaveTextContent('تغيرت تعريفات')
+    expect(screen.queryByRole('button', { name: 'حفظ كمسودة' })).not.toBeInTheDocument()
+    expect(api.editOwnerDraft).not.toHaveBeenCalled()
+  })
+  it('rejects duplicate stored values rather than discarding one of their remarks', () => {
+    const original = note()
+    expect(() => initialDraftFields({
+      ...original, fieldValues: [...original.fieldValues, {
+        ...original.fieldValues[0], id: 'duplicate-value', inactiveReason: 'different remark',
+      }],
+    }, fields)).toThrow('تغيرت تعريفات')
+  })
   it('rejects obsolete values and timezone-bearing revisions before write', () => {
     expect(() => initialDraftFields(note(), [fields[1]])).toThrow('تغيرت تعريفات')
     expect(() => ownerDraftBody({ ...note(), updatedAt: '2026-11-24T10:20:30Z' }, {}, null, true)).toThrow('نسخة المذكرة')
