@@ -1,0 +1,140 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { Modal } from '../../components/common/Modal'
+import { useAuth } from '../../context/AuthContext'
+import { api, ApiRequestError } from '../../services/api'
+import { canEditOwnDraft, initialDraftFields, ownerDraftBody, type DraftFields } from '../../services/ownerDraftEdit'
+import { IndicatorValue, type NoteModel, type NoteTypeFieldModel } from '../../types/memo'
+
+type Props = { noteId: string; onClose: () => void; onSaved: () => void }
+const options = [
+  [IndicatorValue.Unreviewed, 'غير مدقق'],
+  [IndicatorValue.Correct, 'صحيح'],
+  [IndicatorValue.Incorrect, 'غير صحيح'],
+  [IndicatorValue.Missing, 'مفقود'],
+  [IndicatorValue.Unclear, 'غير واضح'],
+  [IndicatorValue.Incomplete, 'غير مكتمل'],
+  [IndicatorValue.NotApplicable, 'غير منطبق'],
+] as const
+
+export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
+  const { user } = useAuth()
+  const [note, setNote] = useState<NoteModel | null>(null)
+  const [definitions, setDefinitions] = useState<NoteTypeFieldModel[]>([])
+  const [values, setValues] = useState<DraftFields>({})
+  const [notes, setNotes] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [reloadRequired, setReloadRequired] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const busy = useRef(false)
+  const generation = useRef(0)
+
+  useEffect(() => {
+    const request = ++generation.current
+    setLoading(true)
+    setNote(null)
+    setDefinitions([])
+    setValues({})
+    setError('')
+    setReloadRequired(false)
+    void (async () => {
+      try {
+        if (user?.role !== 'DATA_ENTRY' || !user.id) throw new Error('التعديل متاح لمدخل البيانات صاحب المسودة أو المذكرة المعادة فقط.')
+        const original = await api.getNote(noteId)
+        if (request !== generation.current) return
+        if (original.id !== noteId || !canEditOwnDraft(user.role, user.id, original)) throw new Error('لا تملك صلاحية تعديل هذه المذكرة أو أن حالتها تغيرت.')
+        const catalog = await api.getNoteTypeFields(original.noteTypeId)
+        if (request !== generation.current) return
+        const fields = initialDraftFields(original, catalog)
+        setDefinitions(catalog.filter(field => field.isActive))
+        setValues(fields)
+        setNotes(original.notes ?? '')
+        setNote(original)
+      } catch (err) {
+        if (request === generation.current) setError(err instanceof Error ? err.message : 'تعذر تحميل المذكرة.')
+      } finally {
+        if (request === generation.current) setLoading(false)
+      }
+    })()
+    return () => { ++generation.current }
+  }, [noteId, user?.id, user?.role, revision])
+
+  const close = () => { if (!busy.current) onClose() }
+  const reload = () => {
+    if (!busy.current && window.confirm('سيتم تحميل آخر نسخة من الخادم وقد تفقد التعديلات غير المحفوظة. هل تريد المتابعة؟')) {
+      setRevision(value => value + 1)
+    }
+  }
+  const save = async (saveAsDraft: boolean) => {
+    if (busy.current || loading || reloadRequired || !note || note.id !== noteId ||
+      !canEditOwnDraft(user?.role, user?.id, note)) return
+    busy.current = true
+    setSaving(true)
+    setError('')
+    const request = generation.current
+    try {
+      const command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft)
+      await api.editOwnerDraft(note.id, command)
+      if (request === generation.current) {
+        onSaved()
+        onClose()
+      }
+    } catch (err) {
+      if (request !== generation.current) return
+      const uncertain = !(err instanceof ApiRequestError) || err.kind !== 'http' || err.status === 409 || (err.status ?? 500) >= 500
+      setReloadRequired(uncertain)
+      setError((err instanceof Error ? err.message : 'تعذر حفظ التعديل.') + (uncertain ? ' — تحقق من النسخة المحفوظة قبل إعادة المحاولة.' : ''))
+    } finally {
+      busy.current = false
+      if (request === generation.current) setSaving(false)
+    }
+  }
+
+  return <Modal isOpen onClose={close} title={note ? 'تعديل مذكرة التدقيق (' + note.noteNumber + ')' : 'تعديل مذكرة التدقيق'} maxWidth="4xl">
+    <div className="space-y-4" dir="rtl">
+      {loading && <p role="status" className="text-sm text-slate-400">جارٍ تحميل بيانات المذكرة...</p>}
+      {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</p>}
+      {!loading && (!note || reloadRequired) && <button type="button" onClick={reload} disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 text-sm">إعادة تحميل المذكرة</button>}
+      {note && !loading && <fieldset disabled={saving || reloadRequired} className="space-y-4 min-w-0 border-0 p-0">
+        {note.status === 'RETURNED_FOR_CORRECTION' && <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-rose-200">
+          <h3 className="text-sm font-bold">المذكرة معادة للتصحيح بواسطة المراجع:</h3>
+          <p className="mt-2 whitespace-pre-wrap text-sm">{note.returnReason || 'لا يوجد سبب مفصل مسجل.'}</p>
+          <p className="mt-2 text-xs">بعد إتمام التصحيح أعد إرسال المذكرة للتدقيق. حفظ المذكرة المعادة كمسودة غير متاح حالياً حتى لا يضيع سياق الإرجاع.</p>
+        </div>}
+        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يقتصر التعديل حالياً على نص المذكرة وبنود الفحص. تبقى البيانات الأساسية والمرفقات والروابط والمصادر دون تغيير.</p>
+        <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 text-xs md:grid-cols-3">
+          {[
+            ['رقم المذكرة', note.noteNumber], ['الشركة', note.companyName], ['نوع المذكرة', note.noteTypeName],
+            ['المعمل', note.factoryName], ['خط الإنتاج', note.productionLineName],
+            ['تاريخ التحرير', note.writingDate], ['تاريخ الورود', note.arrivalAt],
+          ].map(([label, value]) => <div key={label}><dt className="text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-200">{value || '—'}</dd></div>)}
+        </dl>
+        <label className="block text-xs font-semibold text-slate-300">ملاحظات المذكرة
+          <textarea value={notes} onChange={event => setNotes(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 p-3 text-sm" rows={3}/>
+        </label>
+        <h3 className="text-sm font-bold text-slate-200">بنود الفحص</h3>
+        {definitions.length === 0 && <p className="text-xs text-slate-400">لا توجد بنود فحص فعالة لهذا النوع.</p>}
+        {definitions.map(field => <div key={field.fieldId} className="space-y-2 rounded-lg border border-slate-700 bg-slate-800/60 p-3">
+          <label className="block text-xs font-semibold text-slate-200">{field.fieldNameAr}{field.isRequired ? ' *' : ''}
+            <select value={values[field.fieldId].value} onChange={event => setValues(previous => ({
+              ...previous, [field.fieldId]: { ...previous[field.fieldId], value: Number(event.target.value) as IndicatorValue },
+            }))} className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm">
+              {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs text-slate-400">ملاحظة البند — {field.fieldNameAr}
+            <input value={values[field.fieldId].reason ?? ''} onChange={event => setValues(previous => ({
+              ...previous, [field.fieldId]: { ...previous[field.fieldId], reason: event.target.value || null },
+            }))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"/>
+          </label>
+        </div>)}
+        <div className="flex flex-wrap justify-end gap-3 border-t border-slate-800 pt-4">
+          <button type="button" onClick={close} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">إلغاء</button>
+          {note.status === 'DRAFT' && <button type="button" onClick={() => void save(true)} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold">حفظ كمسودة</button>}
+          <button type="button" onClick={() => void save(false)} className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white">{saving ? 'جارٍ الحفظ...' : 'إرسال للمراجعة'}</button>
+        </div>
+      </fieldset>}
+    </div>
+  </Modal>
+}
