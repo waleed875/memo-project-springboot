@@ -48,6 +48,31 @@ public final class AdminUserManagement {
             request.isActive(), hasher.hash(password));
     }
 
+    public void edit(UserProfile actor, UUID id, String fullName, UUID roleId,
+                     Boolean active, Boolean mustChangePassword, String password) {
+        requireAdmin(actor);
+        if (id == null || roleId == null || active == null || mustChangePassword == null
+            || fullName == null || fullName.isBlank() || fullName.trim().length() > 255) {
+            throw new InvalidAdminUser("بيانات المستخدم والدور مطلوبة.");
+        }
+        String hash = password == null || password.isEmpty() ? null : encode(password);
+        users.edit(actor.id(), id, fullName.trim(), roleId, active, mustChangePassword, hash);
+    }
+
+    public void resetPassword(UserProfile actor, UUID id, String password) {
+        requireAdmin(actor);
+        if (id == null) throw new InvalidAdminUser("المستخدم غير صالح.");
+        users.resetPassword(actor.id(), id, encode(password));
+    }
+
+    private String encode(String password) {
+        if (password == null || password.isBlank() || password.length() < 12
+            || password.getBytes(StandardCharsets.UTF_8).length > 72 || password.indexOf('\0') >= 0) {
+            throw new InvalidAdminUser("كلمة المرور يجب أن تحتوي 12 محرفًا على الأقل ولا تتجاوز 72 بايت UTF-8.");
+        }
+        return hasher.hash(password);
+    }
+
     private static void requireAdmin(UserProfile actor) {
         if (actor == null || actor.id() == null) {
             throw new UnauthenticatedAdminUser();

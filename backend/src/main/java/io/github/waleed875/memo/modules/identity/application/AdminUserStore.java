@@ -12,6 +12,10 @@ public interface AdminUserStore {
     UUID create(UUID actorId, String username, String fullName, UUID roleId,
                 boolean active, String bcryptHash);
 
+    void edit(UUID actorId, UUID id, String fullName, UUID roleId,
+              boolean active, boolean mustChangePassword, String bcryptHash);
+    void resetPassword(UUID actorId, UUID id, String bcryptHash);
+
     record UserView(
         UUID id, String username, String fullName, UUID roleId,
         String roleCode, String roleNameAr, boolean isActive,
