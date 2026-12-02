@@ -6,6 +6,7 @@ import { calculateNoteDelay } from '../../utils/noteDelay';
 import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
 import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel } from '../../types/memo';
+import { canEditOwnDraft } from '../../services/ownerDraftEdit';
 
 interface MemoViewModalProps {
   isOpen: boolean;
@@ -569,7 +570,7 @@ export const MemoViewModal: React.FC<MemoViewModalProps> = ({
                     </button>
                   )}
 
-                  {canEdit && note.status !== 'APPROVED' && onEditNote && (
+                  {(import.meta.env.VITE_MEMO_BACKEND === 'spring' ? canEditOwnDraft(user?.role, user?.id, note) : canEdit && note.status !== 'APPROVED') && onEditNote && (
                     <button
                       type="button"
                       onClick={() => {
