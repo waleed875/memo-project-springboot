@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { MemoEditorModal } from './MemoEditorModal';
@@ -18,13 +18,16 @@ export const MemosPage: React.FC = () => {
   const { hasRole } = useAuth();
   const canEdit = hasRole('ADMIN', 'DATA_ENTRY');
   const canDelete = hasRole('ADMIN');
+  const canFilterByCreator = hasRole('ADMIN');
 
   const [notes, setNotes] = useState<NoteDetailsModel[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize] = useState(25);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [searchError, setSearchError] = useState(false);
+  const requestVersion = useRef(0);
 
   // Lookups
   const [companies, setCompanies] = useState<CompanyModel[]>([]);
@@ -64,18 +67,30 @@ export const MemosPage: React.FC = () => {
   useEffect(() => {
     api.getCompanies().then(setCompanies).catch(console.error);
     api.getNoteTypes().then(setNoteTypes).catch(console.error);
-    api.getUsers().then(setUsers).catch(() => setUsers([]));
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    setUsers([]);
+    if (canFilterByCreator) {
+      api.getUsers().then(items => { if (active) setUsers(items); }).catch(() => { if (active) setUsers([]); });
+    } else {
+      setCreatedBy('');
+    }
+    return () => { active = false; };
+  }, [canFilterByCreator]);
+
   const fetchNotes = useCallback(async () => {
+    const version = ++requestVersion.current;
     setLoading(true);
+    setSearchError(false);
     try {
       const res = await api.searchNotes({
         noteNumber: noteNumber.trim() || undefined,
         companyId: companyId || undefined,
         noteTypeId: noteTypeId || undefined,
         status: status || undefined,
-        createdBy: createdBy || undefined,
+        createdBy: canFilterByCreator ? createdBy || undefined : undefined,
         unlinkedOnly: unlinkedOnly ? true : undefined,
         hasWritingDate: missingWritingDateOnly ? false : undefined,
         isLoot: lootOnly ? true : undefined,
@@ -86,13 +101,19 @@ export const MemosPage: React.FC = () => {
         pageNumber,
         pageSize,
       });
+      if (version !== requestVersion.current) return;
       setNotes(res.items);
       setTotalCount(res.totalCount);
       setTotalPages(res.totalPages);
     } catch (err) {
+      if (version !== requestVersion.current) return;
       console.error('Failed to search notes', err);
+      setSearchError(true);
+      setNotes([]);
+      setTotalCount(0);
+      setTotalPages(1);
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   }, [
     noteNumber,
@@ -100,6 +121,7 @@ export const MemosPage: React.FC = () => {
     noteTypeId,
     status,
     createdBy,
+    canFilterByCreator,
     unlinkedOnly,
     missingWritingDateOnly,
     lootOnly,
@@ -112,13 +134,14 @@ export const MemosPage: React.FC = () => {
   ]);
 
   useEffect(() => {
-    fetchNotes();
+    void fetchNotes();
+    return () => { ++requestVersion.current; };
   }, [fetchNotes]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setPageNumber(1);
-    fetchNotes();
+    if (pageNumber === 1) void fetchNotes();
+    else setPageNumber(1);
   };
 
   const handleReset = () => {
@@ -283,6 +306,7 @@ export const MemosPage: React.FC = () => {
             </select>
           </div>
 
+          {canFilterByCreator && (
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">مدخل البيانات</label>
             <select
@@ -298,6 +322,7 @@ export const MemosPage: React.FC = () => {
               ))}
             </select>
           </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">أساس التاريخ</label>
@@ -391,7 +416,7 @@ export const MemosPage: React.FC = () => {
         </div>
 
         <div className="flex items-center justify-between pt-2">
-          <span className="text-xs text-slate-400">إجمالي النتائج: <strong className="text-slate-200 font-bold">{totalCount}</strong> مذكرة</span>
+          <span className="text-xs text-slate-400">إجمالي النتائج: <strong className="text-slate-200 font-bold">{loading || searchError ? '—' : totalCount}</strong> مذكرة</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -431,6 +456,12 @@ export const MemosPage: React.FC = () => {
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
                     جارٍ تحميل البيانات...
+                  </td>
+                </tr>
+              ) : searchError ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-12 text-center text-rose-400" role="alert">
+                    تعذر تحميل سجل المذكرات. تحقق من الاتصال ثم أعد البحث.
                   </td>
                 </tr>
               ) : notes.length === 0 ? (
@@ -586,7 +617,7 @@ export const MemosPage: React.FC = () => {
         </div>
 
         {/* Pagination bar */}
-        {totalPages > 1 && (
+        {!loading && !searchError && totalPages > 1 && (
           <div className="flex items-center justify-between border-t border-slate-800 px-4 py-3 text-xs text-slate-400">
             <div>
               الصفحة <strong className="text-slate-200">{pageNumber}</strong> من <strong className="text-slate-200">{totalPages}</strong>
