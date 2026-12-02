@@ -162,6 +162,40 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
             """, Integer.class, id.toString()));
     }
 
+    @Test void returnedCorrectionProgressPreservesReasonAndMediaUntilResubmit() {
+        UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
+        String reason = "تصحيح البيانات قبل إعادة الإرسال";
+        jdbc.update("""
+            update core.notes set return_reason=?, attachment_data=? where id=?
+            """, reason, PDF, id);
+        jdbc.update("""
+            insert into core.note_review_history(note_id, action, user_id, reason)
+            values (?, 'RETURN_FOR_CORRECTION', ?, ?)
+            """, id, user, reason);
+        var progress = new NoteDraftEditCommand(id, version(id), "correction progress",
+            true, false, requiredCorrect());
+        var saved = service.edit(actor, progress);
+        assertEquals("RETURNED_FOR_CORRECTION", saved.status().name());
+        assertEquals("RETURNED_FOR_CORRECTION", jdbc.queryForObject(
+            "select status from core.notes where id=?", String.class, id));
+        assertEquals(reason, jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertArrayEquals(PDF, jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?", byte[].class, id));
+        var submit = new NoteDraftEditCommand(id, version(id), "correction complete",
+            false, false, requiredCorrect());
+        assertEquals("COMPLETE", service.edit(actor, submit).status().name());
+        assertNull(jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertEquals(reason, jdbc.queryForObject("""
+            select reason from core.note_review_history
+            where note_id=? and action='RETURN_FOR_CORRECTION'
+            """, String.class, id));
+        assertEquals(3, count("core.note_review_history", "note_id", id));
+        assertArrayEquals(PDF, jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?", byte[].class, id));
+    }
+
     @Test void staleLinkSnapshotDoesNotLoseAnotherSourceReference() {
         UUID id = note(entryType, "DRAFT");
         UUID a = note(exitType, "COMPLETE");
