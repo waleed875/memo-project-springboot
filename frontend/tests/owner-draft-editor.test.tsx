@@ -170,6 +170,51 @@ describe('owner correction editor', () => {
     expect(screen.getByRole('button', { name: 'حفظ كمسودة' })).toBeEnabled()
     expect(api.editOwnerDraft).not.toHaveBeenCalled()
   })
+  it('changes a compatible draft type while preserving comments and leaving new fields unreviewed', async () => {
+    const original = { ...note(), isLoot: false, relatedNoteIds: [] }
+    vi.mocked(api.getNote).mockResolvedValue(original)
+    vi.mocked(api.getNoteTypeFields).mockImplementation(async id => id === 'entry' ? fields : [
+      { ...fields[0], noteTypeId: 'other' },
+      { ...fields[1], id: 'map-3', fieldId: 'f3', noteTypeId: 'other', fieldNameAr: 'بند جديد' },
+    ])
+    vi.spyOn(api, 'getNoteTypes').mockResolvedValue([
+      { id: 'entry', code: 'ENTRY', nameAr: 'إدخال', isActive: true },
+      { id: 'other', code: 'OTHER', nameAr: 'نوع جديد', isActive: true },
+    ])
+    const callbacks = renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    fireEvent.click(screen.getByRole('button', { name: 'تغيير نوع المذكرة' }))
+    fireEvent.change(await screen.findByLabelText('نوع المذكرة الجديد'), { target: { value: 'other' } })
+    expect(await screen.findByLabelText(/بند جديد \*/)).toHaveValue('0')
+    expect(screen.getByLabelText('ملاحظة البند — الوزن')).toHaveValue('ملاحظة البند السابقة')
+    expect(screen.getByRole('button', { name: 'تغيير الشركة والمعمل والخط' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.editOwnerDraft).toHaveBeenCalledWith('memo', expect.objectContaining({
+      metadata: expect.objectContaining({ noteTypeId: 'other', companyId: 'company', changeType: true }),
+      fieldValues: [
+        { fieldId: 'f1', value: 'Incorrect', inactiveReason: 'ملاحظة البند السابقة' },
+        { fieldId: 'f3', value: 'Unreviewed', inactiveReason: null },
+      ],
+    }))
+  })
+  it('keeps the original type and data when a new type omits a stored field', async () => {
+    vi.mocked(api.getNote).mockResolvedValue({ ...note(), isLoot: false, relatedNoteIds: [] })
+    vi.mocked(api.getNoteTypeFields).mockImplementation(async id => id === 'entry' ? fields : [])
+    vi.spyOn(api, 'getNoteTypes').mockResolvedValue([
+      { id: 'entry', code: 'ENTRY', nameAr: 'إدخال', isActive: true },
+      { id: 'other', code: 'OTHER', nameAr: 'نوع مختلف', isActive: true },
+    ])
+    renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    fireEvent.click(screen.getByRole('button', { name: 'تغيير نوع المذكرة' }))
+    const select = await screen.findByLabelText('نوع المذكرة الجديد')
+    fireEvent.change(select, { target: { value: 'other' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('لا يمكن تغيير النوع دون فقد')
+    expect(select).toHaveValue('entry')
+    expect(screen.getByLabelText('ملاحظة البند — الوزن')).toHaveValue('ملاحظة البند السابقة')
+    expect(api.editOwnerDraft).not.toHaveBeenCalled()
+  })
   it('blocks edits to another owner and denies approved status', async () => {
     renderEditor('DATA_ENTRY', 'other-owner')
     expect(await screen.findByRole('alert')).toHaveTextContent('لا تملك صلاحية')
