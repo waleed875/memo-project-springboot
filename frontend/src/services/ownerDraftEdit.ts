@@ -29,27 +29,35 @@ export type EditableMemoDates = { noteNumber: string; writingDate: string; arriv
 export function initialMemoDates(note: NoteModel): EditableMemoDates {
   return { noteNumber: note.noteNumber, writingDate: note.writingDate?.slice(0, 10) ?? '', arrivalAt: note.arrivalAt.slice(0, 10) }
 }
-export function ownerMetadata(note: NoteModel, dates?: EditableMemoDates) {
-  if (!dates) return undefined
+export type EditableFacility = { companyId: string; factoryId: string; productionLineId: string }
+export function initialFacility(note: NoteModel): EditableFacility {
+  return { companyId: note.companyId, factoryId: note.factoryId ?? '', productionLineId: note.productionLineId ?? '' }
+}
+export function ownerMetadata(note: NoteModel, dates = initialMemoDates(note), facility = initialFacility(note)) {
   const initial = initialMemoDates(note)
-  if (dates.noteNumber === initial.noteNumber && dates.writingDate === initial.writingDate && dates.arrivalAt === initial.arrivalAt) return undefined
+  const originalFacility = initialFacility(note)
+  const changeFacility = facility.companyId !== originalFacility.companyId || facility.factoryId !== originalFacility.factoryId || facility.productionLineId !== originalFacility.productionLineId
+  if (facility.companyId !== originalFacility.companyId && note.relatedNoteIds?.length) throw new Error('يجب معالجة روابط المذكرة قبل تغيير الشركة.')
+  if (!facility.companyId || (!facility.factoryId && facility.productionLineId)) throw new Error('حدد الشركة والمعمل المناسب لخط الإنتاج.')
+  if (!changeFacility && dates.noteNumber === initial.noteNumber && dates.writingDate === initial.writingDate && dates.arrivalAt === initial.arrivalAt) return undefined
   const number = dates.noteNumber.trim()
   if (!number || !dates.arrivalAt) throw new Error('رقم المذكرة وتاريخ الورود مطلوبان.')
   if (dates.writingDate && dates.writingDate > dates.arrivalAt) throw new Error('تاريخ التحرير لا يمكن أن يكون بعد تاريخ الورود.')
   return {
-    noteNumber: number, companyId: note.companyId, noteTypeId: note.noteTypeId,
-    factoryId: note.factoryId ?? null, productionLineId: note.productionLineId ?? null,
+    noteNumber: number, companyId: facility.companyId, noteTypeId: note.noteTypeId,
+    factoryId: facility.factoryId || null, productionLineId: facility.productionLineId || null,
+    ...(changeFacility ? { changeFacility: true } : {}),
     writingDate: dates.writingDate || null, arrivalAt: dates.arrivalAt,
   }
 }
 
-export function ownerDraftBody(note: NoteModel, values: DraftFields, notes: string | null, saveAsDraft: boolean, dates?: EditableMemoDates) {
+export function ownerDraftBody(note: NoteModel, values: DraftFields, notes: string | null, saveAsDraft: boolean, dates?: EditableMemoDates, facility?: EditableFacility) {
   if (note.status !== 'DRAFT' && note.status !== 'RETURNED_FOR_CORRECTION') throw new Error('حالة المذكرة لا تسمح بالتعديل.')
   // A returned memo stays returned when saving correction progress.
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(note.updatedAt)) {
     throw new Error('نسخة المذكرة غير صالحة. أعد تحميلها قبل التعديل.')
   }
-  const metadata = ownerMetadata(note, dates)
+  const metadata = ownerMetadata(note, dates, facility)
   return {
     ...(metadata ? { metadata } : {}),
     expectedUpdatedAt: note.updatedAt,
