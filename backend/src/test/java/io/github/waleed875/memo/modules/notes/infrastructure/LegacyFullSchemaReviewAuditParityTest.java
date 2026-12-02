@@ -7,6 +7,7 @@ import io.github.waleed875.memo.modules.notes.application.NoteReviewConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteReviewTransitionRepository;
 import io.github.waleed875.memo.modules.notes.application.NoteReviewTransitionService;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
+import io.github.waleed875.memo.modules.notes.domain.ReviewCorrectionRequest;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -35,6 +36,7 @@ import org.springframework.transaction.interceptor.TransactionProxyFactoryBean;
 class LegacyFullSchemaReviewAuditParityTest {
     private JdbcTemplate jdbc;
     private NoteReviewTransitionService service;
+    private NoteReviewTransitionRepository repository;
     private UUID creator;
     private UUID reviewer;
     private UUID reviewer2;
@@ -56,8 +58,8 @@ class LegacyFullSchemaReviewAuditParityTest {
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteReviewTransitionRepository.class});
         proxy.afterPropertiesSet();
-        service = new NoteReviewTransitionService(
-            (NoteReviewTransitionRepository) proxy.getObject(), () -> {});
+        repository = (NoteReviewTransitionRepository) proxy.getObject();
+        service = new NoteReviewTransitionService(repository, () -> {});
 
         var adminRole = role("ADMIN");
         var reviewerRole = role("REVIEWER");
@@ -179,6 +181,69 @@ class LegacyFullSchemaReviewAuditParityTest {
             """, String.class, id));
         assertEquals(2, history(id));
         assertEquals(2, audits(id));
+    }
+
+    @Test
+    void structuredReturnPreservesFieldRemarksAndRejectsForeignFieldsAtomically() throws Exception {
+        var migration = java.nio.file.Path.of("database/spring-migrations/001_review_field_corrections.sql");
+        if (!java.nio.file.Files.exists(migration)) migration = java.nio.file.Path.of("..").resolve(migration);
+        // Only in the explicitly enabled, disposable full-schema CI database.
+        jdbc.execute(java.nio.file.Files.readString(migration));
+
+        UUID id = note("COMPLETE", (short) 1);
+        service.start(actor(reviewer, "REVIEWER"), id, version(id));
+        LocalDateTime before = version(id);
+        var invalid = new ReviewCorrectionRequest("تصحيح", List.of(
+            new ReviewCorrectionRequest.FieldCorrection(UUID.randomUUID(), "بند غير تابع")));
+        assertThrows(NoteSaveValidationException.class, () ->
+            repository.returnWithFieldCorrections(id, reviewer, invalid, before));
+        assertEquals("UNDER_REVIEW", status(id));
+        assertEquals(1, history(id));
+        assertEquals(1, audits(id));
+        assertEquals(before, version(id));
+
+        var valid = new ReviewCorrectionRequest("تصحيح البيانات", List.of(
+            new ReviewCorrectionRequest.FieldCorrection(requiredField, "يرجى تصحيح الوزن")));
+        assertThrows(NoteReviewConflict.class, () ->
+            repository.returnWithFieldCorrections(id, reviewer2, valid, before));
+        assertThrows(NoteReviewConflict.class, () ->
+            repository.returnWithFieldCorrections(id, reviewer, valid, before.minusDays(1)));
+
+        jdbc.execute("""
+            alter table core.note_review_field_corrections add constraint ck_test_reject_correction
+            check (remark <> 'يرجى تصحيح الوزن') not valid
+            """);
+        try {
+            assertThrows(Exception.class, () ->
+                repository.returnWithFieldCorrections(id, reviewer, valid, before));
+            assertEquals("UNDER_REVIEW", status(id));
+            assertEquals(1, history(id));
+            assertEquals(1, audits(id));
+            assertEquals(before, version(id));
+        } finally {
+            jdbc.execute("""
+                alter table core.note_review_field_corrections drop constraint if exists ck_test_reject_correction
+                """);
+        }
+
+        repository.returnWithFieldCorrections(id, reviewer, valid, before);
+        assertEquals("RETURNED_FOR_CORRECTION", status(id));
+        assertEquals(2, history(id));
+        assertEquals(2, audits(id));
+        assertEquals("يرجى تصحيح الوزن", jdbc.queryForObject("""
+            select c.remark from core.note_review_field_corrections c
+              join core.note_review_history h on h.id = c.review_history_id
+             where h.note_id = ? and h.action = 'RETURN_FOR_CORRECTION'
+               and h.user_id = ? and c.field_id = ?
+            """, String.class, id, reviewer, requiredField));
+        assertEquals("Required parity field", jdbc.queryForObject("""
+            select c.field_name_snapshot from core.note_review_field_corrections c
+              join core.note_review_history h on h.id = c.review_history_id
+             where h.note_id = ? and c.field_id = ?
+            """, String.class, id, requiredField));
+        assertEquals((short) 1, jdbc.queryForObject("""
+            select field_value from core.note_field_values where note_id = ? and field_id = ?
+            """, Short.class, id, requiredField));
     }
 
     @Test
