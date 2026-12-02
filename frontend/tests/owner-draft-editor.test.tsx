@@ -82,6 +82,39 @@ describe('owner correction editor', () => {
     renderEditor()
     expect(await screen.findByText('يرجى تصحيح الوزن')).toBeVisible()
   })
+  it('submits changed number and dates with an unchanged catalog snapshot', async () => {
+    const original = { ...note(), factoryId: 'factory', productionLineId: 'line', writingDate: '2026-11-20' }
+    vi.mocked(api.getNote).mockResolvedValue(original)
+    const callbacks = renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    fireEvent.change(screen.getByLabelText('رقم المذكرة', { exact: true }), { target: { value: '٨١٢٣' } })
+    fireEvent.change(screen.getByLabelText('تاريخ التحرير', { exact: true }), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('تاريخ الورود', { exact: true }), { target: { value: '2026-11-25' } })
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.editOwnerDraft).toHaveBeenCalledWith('memo', expect.objectContaining({
+      expectedUpdatedAt: original.updatedAt,
+      metadata: {
+        noteNumber: '٨١٢٣', companyId: 'company', noteTypeId: 'entry',
+        factoryId: 'factory', productionLineId: 'line', writingDate: null, arrivalAt: '2026-11-25',
+      },
+    }))
+    expect(vi.mocked(api.editOwnerDraft).mock.calls[0][1]).not.toHaveProperty('relatedNoteIds')
+    expect(vi.mocked(api.editOwnerDraft).mock.calls[0][1]).not.toHaveProperty('attachmentFileName')
+  })
+  it('blocks an invalid date locally but allows correction without reloading', async () => {
+    const callbacks = renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    const writing = screen.getByLabelText('تاريخ التحرير', { exact: true })
+    fireEvent.change(writing, { target: { value: '2026-11-25' } })
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('تاريخ التحرير لا يمكن أن يكون بعد تاريخ الورود')
+    expect(api.editOwnerDraft).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'حفظ كمسودة' })).toBeEnabled()
+    fireEvent.change(writing, { target: { value: '2026-11-20' } })
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+  })
   it('blocks edits to another owner and denies approved status', async () => {
     renderEditor('DATA_ENTRY', 'other-owner')
     expect(await screen.findByRole('alert')).toHaveTextContent('لا تملك صلاحية')
