@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
-import { api } from '../../services/api';
+import { api, ApiRequestError } from '../../services/api';
+import { prepareBasicCreate, type BasicCreateAttempt } from '../../services/basicNoteCreate';
 import { calculateNoteDelay } from '../../utils/noteDelay';
 import {
   IndicatorValue,
@@ -52,6 +53,18 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const basicCreate = import.meta.env.VITE_MEMO_BACKEND === 'spring' && !noteId;
+  const createAttempt = useRef<BasicCreateAttempt | null>(null);
+  const createInFlight = useRef(false);
+  const [loadedFieldType, setLoadedFieldType] = useState<string | null>(null);
+  const [fieldLoadFailed, setFieldLoadFailed] = useState(false);
+  const [lookupRetry, setLookupRetry] = useState(0);
+  const requestClose = () => {
+    if (createInFlight.current || saving) return;
+    if (basicCreate && createAttempt.current && !window.confirm('نتيجة الحفظ غير مؤكدة. تحقق من سجل المذكرات قبل إعادة الإدخال. هل تريد الإغلاق؟')) return;
+    onClose();
+  };
 
   // Lookups
   const [companies, setCompanies] = useState<CompanyModel[]>([]);
@@ -128,30 +141,34 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     api.getProductionLines(factoryId).then(setLines).catch(console.error);
   }, [factoryId]);
 
-  // Load fields when note type changes
+  // Never let a previous type's field request replace the current type.
   useEffect(() => {
-    if (!noteTypeId) {
-      setFields([]);
-      return;
-    }
+    let active = true;
+    setLoadedFieldType(null);
+    setFieldLoadFailed(false);
+    setFields([]);
+    if (!isOpen || !noteTypeId) return;
     api.getNoteTypeFields(noteTypeId).then((data) => {
-      setFields(data);
-      // initialize missing field values with Correct = 1
+      if (!active) return;
+      const visible = basicCreate ? data.filter(field => field.isActive) : data;
+      setFields(visible);
       setFieldValues((prev) => {
-        const next = { ...prev };
-        for (const f of data) {
-          if (!next[f.fieldId]) {
-            next[f.fieldId] = { value: IndicatorValue.Correct, reason: '' };
-          }
+        const next = basicCreate ? {} as typeof prev : { ...prev };
+        for (const f of visible) {
+          next[f.fieldId] = prev[f.fieldId] ?? { value: IndicatorValue.Correct, reason: '' };
         }
         return next;
       });
-    }).catch(console.error);
-  }, [noteTypeId]);
+      setLoadedFieldType(noteTypeId);
+    }).catch(() => {
+      if (active) setFieldLoadFailed(true);
+    });
+    return () => { active = false; };
+  }, [isOpen, noteTypeId, basicCreate, lookupRetry]);
 
   // Fetch link candidates for Entry/Exit notes when company or noteTypeId changes
   useEffect(() => {
-    if (!companyId || !noteTypeId) {
+    if (basicCreate || !companyId || !noteTypeId) {
       setLinkCandidates([]);
       setRelatedNoteIds([]);
       return;
@@ -173,11 +190,14 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       setLinkCandidates([]);
       setRelatedNoteIds([]);
     }
-  }, [companyId, noteTypeId, noteTypes, noteId]);
+  }, [companyId, noteTypeId, noteTypes, noteId, basicCreate]);
 
   // Check duplicates
   useEffect(() => {
-    if (!noteNumber.trim() || !companyId || !noteTypeId) {
+    let active = true;
+    setDuplicateWarning(null);
+    setDuplicatesList([]);
+    if (!isOpen || !noteNumber.trim() || !companyId || !noteTypeId) {
       setDuplicateWarning(null);
       setDuplicatesList([]);
       return;
@@ -194,6 +214,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           currentNoteId: noteId || undefined,
           isInvoice: isExitInvoice,
         });
+        if (!active) return;
         setDuplicatesList(dups || []);
         if (dups && dups.length > 0) {
           setDuplicateWarning(`تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة في النظام. يرجى تدوين سبب الاستمرار أدناه.`);
@@ -204,14 +225,18 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         // ignore check errors
       }
     }, 400);
-    return () => clearTimeout(timer);
-  }, [noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes]);
+    return () => { active = false; clearTimeout(timer); };
+  }, [isOpen, noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes]);
 
   const handleResolveDuplicateDecision = async (
     classification: DuplicateClassification,
     matchedNoteId: string,
     customReason?: string
   ) => {
+    if (basicCreate) {
+      setError('معالجة التكرار غير متاحة بعد في مسار الإنشاء الأساسي.');
+      return;
+    }
     if (customReason) {
       setDuplicateReason(customReason);
     }
@@ -253,6 +278,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   // Load existing note if editing
   useEffect(() => {
     if (!isOpen || !noteId) {
+      createAttempt.current = null;
       if (!retainForNext) {
         const defs = getDefaultDates();
         setNoteNumber('');
@@ -357,6 +383,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   };
 
   const handleSave = async (saveAsDraft: boolean) => {
+    if (saving || createInFlight.current) return;
     setError(null);
     const trimmedNumber = noteNumber.trim();
     if (!trimmedNumber) {
@@ -386,7 +413,8 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       return;
     }
 
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const dateParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Damascus', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const todayIso = ['year', 'month', 'day'].map(key => dateParts.find(part => part.type === key)?.value).join('-');
     if (arrivalAt > todayIso) {
       setError('تاريخ الورود لا يمكن أن يكون في المستقبل.');
       return;
@@ -398,13 +426,17 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     }
 
     // If duplicate warning exists or duplicateReason already set, enforce duplicateReason
-    if (duplicateWarning && !duplicateReason.trim()) {
+    if (!basicCreate && duplicateWarning && !duplicateReason.trim()) {
       setError('يوجد تكرار لرقم المذكرة مع نفس الشركة. يرجى تدوين سبب الاستمرار رغم التكرار.');
       return;
     }
 
     // Indicator notes/reasons are always optional as requested
-
+    if (basicCreate && loadedFieldType !== noteTypeId) {
+      setError('لا يمكن الحفظ قبل تحميل بنود الفحص للنوع المحدد بنجاح.');
+      return;
+    }
+    if (basicCreate) createInFlight.current = true;
     setSaving(true);
     try {
       const fieldList = fields.map((f) => ({
@@ -455,6 +487,27 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           relatedNoteIds: targetRelatedIds,
         });
         savedNoteId = res.id;
+      } else if (basicCreate) {
+        const previous = createAttempt.current;
+        const attempt = prepareBasicCreate({
+          note: notePayload, saveAsDraft,
+          selectedFileCount: selectedFiles.length,
+          duplicateDetected: Boolean(duplicateWarning),
+        }, previous);
+        createAttempt.current = attempt;
+        try {
+          const result = await api.createBasicNote(attempt.command);
+          savedNoteId = result.id;
+          createAttempt.current = null;
+        } catch (err) {
+          // An explicit rejection of the first attempt permits correction.
+          // Ambiguous outcomes keep the same command IDs, including after a
+          // later rejected retry; never silently create a different operation.
+          if (!previous && err instanceof ApiRequestError && err.kind === 'http' && [400, 401, 403, 409].includes(err.status ?? 0)) {
+            createAttempt.current = null;
+          }
+          throw err;
+        }
       } else {
         const res = await api.saveNote({
           note: notePayload,
@@ -501,8 +554,9 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         onClose();
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'فشل حفظ المذكرة.');
+      setError((err instanceof Error ? err.message : 'فشل حفظ المذكرة.') + (basicCreate && createAttempt.current ? ' — نتيجة العملية غير مؤكدة؛ أعد المحاولة دون تغيير البيانات.' : ''));
     } finally {
+      createInFlight.current = false;
       setSaving(false);
     }
   };
@@ -524,16 +578,17 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     <>
       <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={requestClose}
       title={noteId ? `تعديل مذكرة التدقيق (${noteNumber || ''})` : 'إدخال مذكرة تدقيق جديدة'}
       maxWidth="4xl"
     >
       {loading ? (
         <div className="py-12 text-center text-slate-400">جارٍ تحميل بيانات المذكرة...</div>
       ) : (
-        <div className="space-y-6" dir="rtl">
+        <fieldset disabled={saving} className="space-y-6 min-w-0 border-0 p-0" dir="rtl">
+          {basicCreate && <p role="status" className="rounded-lg border app-border p-3 text-xs app-text-muted">الإنشاء الأساسي: حفظ البيانات والمؤشرات والملاحظات. المرفقات والربط والغنائم والفواتير ومعالجة التكرار لم تكتمل بعد؛ لا تحفظها هذه العملية.</p>}
           {error && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-400 font-semibold">
+            <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-400 font-semibold">
               {error}
             </div>
           )}
@@ -557,7 +612,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                 </svg>
                 <span>{duplicateWarning}</span>
               </div>
-              {duplicatesList.length > 0 && (
+              {!basicCreate && duplicatesList.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowDuplicateResolution(true)}
@@ -587,7 +642,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               <label className="block text-xs font-semibold text-slate-300 mb-1">نوع المذكرة *</label>
               <select
                 value={noteTypeId}
-                onChange={(e) => setNoteTypeId(e.target.value)}
+                onChange={(e) => {
+                  if (basicCreate) { setFieldValues({}); setFields([]); setLoadedFieldType(null); }
+                  setNoteTypeId(e.target.value);
+                }}
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
               >
                 <option value="">-- اختر نوع المذكرة --</option>
@@ -601,7 +659,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               <label className="block text-xs font-semibold text-slate-300 mb-1">الشركة *</label>
               <select
                 value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
+                onChange={(e) => {
+                  if (basicCreate) { setFactoryId(''); setProductionLineId(''); setFactories([]); setLines([]); }
+                  setCompanyId(e.target.value);
+                }}
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
               >
                 <option value="">-- اختر الشركة --</option>
@@ -616,7 +677,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               <select
                 value={factoryId}
                 disabled={!companyId}
-                onChange={(e) => setFactoryId(e.target.value)}
+                onChange={(e) => {
+                  if (basicCreate) { setProductionLineId(''); setLines([]); }
+                  setFactoryId(e.target.value);
+                }}
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 focus:border-teal-500 focus:outline-none disabled:opacity-40"
               >
                 <option value="">-- كافة المعامل / غير محدد --</option>
@@ -1036,7 +1100,11 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               )}
             </div>
 
-            {fields.length === 0 ? (
+            {fieldLoadFailed ? (
+              <div role="alert" className="p-3 text-xs app-text-muted">تعذر تحميل بنود الفحص. <button type="button" className="underline" onClick={() => setLookupRetry(value => value + 1)}>إعادة تحميل البنود</button></div>
+            ) : noteTypeId && loadedFieldType !== noteTypeId ? (
+              <p role="status" className="p-3 text-xs app-text-muted">جارٍ تحميل بنود الفحص...</p>
+            ) : fields.length === 0 ? (
               <div className="py-6 text-center text-xs text-slate-500">
                 {noteTypeId ? 'لا توجد حقول مؤشرات معرفة لهذا النوع.' : 'يرجى اختيار نوع المذكرة أولاً لعرض المؤشرات.'}
               </div>
@@ -1181,7 +1249,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-800">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="w-full sm:w-auto rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
             >
               إلغاء
@@ -1190,7 +1258,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
             <div className="flex items-center gap-3 w-full sm:w-auto">
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || (basicCreate && (!noteTypeId || loadedFieldType !== noteTypeId))}
                 onClick={() => handleSave(true)}
                 className="flex-1 sm:flex-none rounded-lg border border-slate-600 bg-slate-700/50 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
               >
@@ -1198,7 +1266,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || (basicCreate && (!noteTypeId || loadedFieldType !== noteTypeId))}
                 onClick={() => handleSave(false)}
                 className="flex-1 sm:flex-none rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-500 disabled:opacity-50"
               >
@@ -1206,7 +1274,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </fieldset>
       )}
     </Modal>
 
