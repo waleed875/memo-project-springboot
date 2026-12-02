@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
 import { seedMasterCatalog, verifyMasterCatalog, verifyGuestCatalog } from './master-catalog.mjs';
 import { verifyAnalyticsAdmin, verifyAnalyticsDenied } from './analytics.mjs';
+import { seedReviewNotes, verifyReviewHome, verifyGuestReviewHome } from './review-home.mjs';
 
 const username = 'entry.browser.ci';
 const initial = 'CI-Only-Browser-Initial-12345';
@@ -140,7 +141,7 @@ async function edit(page, change) {
   await expect(save(page)).toHaveCount(0);
 }
 
-test('real Docker preview: account lifecycle, system status, memo ownership, master catalog and analytics through the Arabic React UI', async ({ browser, page }) => {
+test('real Docker preview: account lifecycle, system status, memo ownership, master catalog, analytics, review queue and home through the Arabic React UI', async ({ browser, page }) => {
   test.setTimeout(240000);
   expect((await page.request.get('/api/admin/users')).status()).toBe(401);
   await verifySystemStatus(page, 'GUEST');
@@ -179,6 +180,10 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyGuestCatalog(browser, catalog);
     await verifyAnalyticsAdmin(page, catalog);
     await verifyAnalyticsDenied(entry, 'DATA_ENTRY');
+    const reviewNotes = await seedReviewNotes(page, entry, catalog);
+    await verifyReviewHome(page, 'ADMIN', reviewNotes);
+    await verifyReviewHome(entry, 'DATA_ENTRY', reviewNotes);
+    await verifyGuestReviewHome(browser, reviewNotes);
 
     // Deliberately do not refresh the admin list after the user rotates the password.
     // The stale row still reports a pending change; editing must not request it again.
@@ -214,6 +219,7 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyOwnership(entry, 'REVIEWER', fixtures);
     await verifyMasterCatalog(entry, 'REVIEWER', catalog);
     await verifyAnalyticsDenied(entry, 'REVIEWER');
+    await verifyReviewHome(entry, 'REVIEWER', reviewNotes);
 
     await edit(page, async f => {
       const option = f.locator('select option').filter({ hasText: '(VIEWER)' });
@@ -229,6 +235,7 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyOwnership(entry, 'VIEWER', fixtures);
     await verifyMasterCatalog(entry, 'VIEWER', catalog);
     await verifyAnalyticsDenied(entry, 'VIEWER');
+    await verifyReviewHome(entry, 'VIEWER', reviewNotes);
 
     await row(page, username).getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }).click();
     await page.getByPlaceholder('8 محارف على الأقل').fill(reset);

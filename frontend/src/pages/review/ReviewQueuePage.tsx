@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { MemoEditorModal } from '../memos/MemoEditorModal';
@@ -12,7 +12,11 @@ export const ReviewQueuePage: React.FC = () => {
   const canReview = hasRole('ADMIN', 'REVIEWER');
 
   const [items, setItems] = useState<ReviewQueueItemModel[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [queueError, setQueueError] = useState(false);
+  const queueVersion = useRef(0);
+  const detailVersion = useRef(0);
+  const [detailError, setDetailError] = useState(false);
   const [filterText, setFilterText] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
@@ -35,32 +39,50 @@ export const ReviewQueuePage: React.FC = () => {
   const [linksModalNote, setLinksModalNote] = useState<{ id: string; number: string } | null>(null);
 
   const fetchQueue = useCallback(async () => {
+    const version = ++queueVersion.current;
     setLoading(true);
+    setQueueError(false);
     try {
       const data = await api.getReviewQueueItems();
-      setItems(data);
+      if (version === queueVersion.current) setItems(data);
     } catch (err) {
+      if (version !== queueVersion.current) return;
       console.error('Failed to load review queue', err);
+      setItems([]);
+      setQueueError(true);
     } finally {
-      setLoading(false);
+      if (version === queueVersion.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchQueue();
+    void fetchQueue();
+    return () => { ++queueVersion.current; ++detailVersion.current; };
   }, [fetchQueue]);
 
+  const clearDetail = () => {
+    ++detailVersion.current;
+    setSelectedItem(null);
+    setSelectedNote(null);
+    setDetailError(false);
+    setLoadingDetail(false);
+  };
+
   const loadNoteDetail = async (item: ReviewQueueItemModel) => {
+    const version = ++detailVersion.current;
     setSelectedItem(item);
+    setSelectedNote(null);
+    setDetailError(false);
     setLoadingDetail(true);
     try {
       const note = await api.getNoteById(item.noteId);
-      setSelectedNote(note);
+      if (version === detailVersion.current) setSelectedNote(note);
     } catch (err) {
+      if (version !== detailVersion.current) return;
       console.error('Failed to load note details', err);
-      alert('فشل تحميل تفاصيل المذكرة.');
+      setDetailError(true);
     } finally {
-      setLoadingDetail(false);
+      if (version === detailVersion.current) setLoadingDetail(false);
     }
   };
 
@@ -85,8 +107,7 @@ export const ReviewQueuePage: React.FC = () => {
     try {
       await api.approveNote(item.noteId, item.updatedAt);
       alert(`تم اعتماد المذكرة رقم ${item.noteNumber} بنجاح.`);
-      setSelectedNote(null);
-      setSelectedItem(null);
+      clearDetail();
       await fetchQueue();
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'فشل اعتماد المذكرة.');
@@ -96,6 +117,7 @@ export const ReviewQueuePage: React.FC = () => {
   };
 
   const handleOpenReturn = (item: ReviewQueueItemModel) => {
+    if (selectedItem?.noteId !== item.noteId) clearDetail();
     setSelectedItem(item);
     setReturnReason('');
     setIsReturnModalOpen(true);
@@ -109,8 +131,7 @@ export const ReviewQueuePage: React.FC = () => {
       await api.returnNote(selectedItem.noteId, returnReason.trim(), selectedItem.updatedAt);
       setIsReturnModalOpen(false);
       setReturnReason('');
-      setSelectedNote(null);
-      setSelectedItem(null);
+      clearDetail();
       await fetchQueue();
       alert('تمت إعادة المذكرة لمدخل البيانات مع سبب الإرجاع.');
     } catch (err: unknown) {
@@ -142,7 +163,7 @@ export const ReviewQueuePage: React.FC = () => {
   };
 
   const filteredItems = items.filter((item) => {
-    if (statusFilter !== 'ALL' && item.status !== statusFilter) return false;
+    if (statusFilter !== 'ALL' && normalizeNoteStatus(item.status) !== statusFilter) return false;
     if (!filterText.trim()) return true;
     const term = filterText.toLowerCase();
     return (
@@ -204,7 +225,7 @@ export const ReviewQueuePage: React.FC = () => {
             <span>🛡️</span>
             <span>طابور المراجعة والتدقيق</span>
             <span className="text-sm font-normal px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
-              {filteredItems.length} مذكرة
+              {loading || queueError ? '—' : filteredItems.length} مذكرة
             </span>
           </h1>
           <p className="text-sm app-text-muted mt-1">
@@ -243,6 +264,8 @@ export const ReviewQueuePage: React.FC = () => {
             className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="ALL">جميع الحالات المعروضة</option>
+            <option value="COMPLETE">مكتملة</option>
+            <option value="HAS_ERRORS">تحوي أخطاء</option>
             <option value="NEEDS_REVIEW">بانتظار التدقيق</option>
             <option value="UNDER_REVIEW">قيد التدقيق حالياً</option>
             <option value="RETURNED_FOR_CORRECTION">معادة للتصحيح</option>
@@ -275,6 +298,8 @@ export const ReviewQueuePage: React.FC = () => {
                         جارٍ تحميل طابور التدقيق...
                       </td>
                     </tr>
+                  ) : queueError ? (
+                    <tr><td colSpan={7} role="alert" className="p-8 text-center app-text-muted">تعذر تحميل طابور التدقيق. أعد تحديث القائمة.</td></tr>
                   ) : filteredItems.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-8 text-center app-text-muted">
@@ -388,10 +413,7 @@ export const ReviewQueuePage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedNote(null);
-                    setSelectedItem(null);
-                  }}
+                  onClick={clearDetail}
                   className="text-slate-400 hover:text-slate-600 text-lg font-bold"
                 >
                   ✕
@@ -400,6 +422,11 @@ export const ReviewQueuePage: React.FC = () => {
 
               {loadingDetail ? (
                 <div className="p-8 text-center app-text-muted">جارٍ جلب تفاصيل المذكرة...</div>
+              ) : detailError ? (
+                <div role="alert" className="p-8 text-center app-text-muted">
+                  تعذر تحميل تفاصيل المذكرة.
+                  <button type="button" className="ms-2 underline" onClick={() => void loadNoteDetail(selectedItem)}>إعادة المحاولة</button>
+                </div>
               ) : selectedNote ? (
                 <div className="space-y-4">
                   {/* Meta Information Cards */}

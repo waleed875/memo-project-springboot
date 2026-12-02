@@ -49,7 +49,7 @@ function parseCurrentView(): { view: ActiveNavView | 'companyReport' | 'central'
 
 export function DashboardRouter({ config, onEditConnection }: DashboardRouterProps) {
   const [current, setCurrent] = useState(() => parseCurrentView())
-  const { isAdmin, isLoading } = useAuth()
+  const { isAdmin, isReviewer, isLoading } = useAuth()
 
   useEffect(() => {
     const handlePopState = () => {
@@ -90,7 +90,9 @@ export function DashboardRouter({ config, onEditConnection }: DashboardRouterPro
   if (current.view === 'review') {
     return (
       <AppLayout currentView="review" onNavigate={navigateTo}>
-        <ReviewQueuePage />
+        {import.meta.env.VITE_MEMO_BACKEND !== 'spring' || isAdmin || isReviewer ? <ReviewQueuePage /> : isLoading ? null : (
+          <p role="alert" className="p-6 app-text" dir="rtl">طابور التدقيق متاح لمدير النظام والمدقق فقط.</p>
+        )}
       </AppLayout>
     )
   }
@@ -99,7 +101,9 @@ export function DashboardRouter({ config, onEditConnection }: DashboardRouterPro
   if (current.view === 'incomplete') {
     return (
       <AppLayout currentView="incomplete" onNavigate={navigateTo}>
-        <IncompleteIndicatorsPage />
+        {import.meta.env.VITE_MEMO_BACKEND === 'spring' ? (
+          <p role="status" className="p-6 app-text" dir="rtl">قائمة المؤشرات غير المكتملة غير متاحة بعد في نسخة Spring Boot.</p>
+        ) : <IncompleteIndicatorsPage />}
       </AppLayout>
     )
   }
