@@ -1,0 +1,95 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AuthProvider } from '../src/context/AuthContext'
+import { OwnerDraftEditor } from '../src/pages/memos/OwnerDraftEditor'
+import { api, ApiRequestError } from '../src/services/api'
+import { initialDraftFields, ownerDraftBody, canEditOwnDraft } from '../src/services/ownerDraftEdit'
+import { IndicatorValue, type NoteModel } from '../src/types/memo'
+
+const fields = [
+  { id: 'map-1', fieldId: 'f1', noteTypeId: 'entry', fieldCode: 'F1', fieldNameAr: 'الوزن', sortOrder: 1, isActive: true, isRequired: true },
+  { id: 'map-2', fieldId: 'f2', noteTypeId: 'entry', fieldCode: 'F2', fieldNameAr: 'العدد', sortOrder: 2, isActive: true, isRequired: true },
+]
+const note = (status: NoteModel['status'] = 'DRAFT'): NoteModel => ({
+  id: 'memo', noteNumber: '123', companyId: 'company', companyName: 'شركة',
+  noteTypeId: 'entry', noteTypeName: 'إدخال', arrivalAt: '2026-11-24',
+  status, createdBy: 'owner', createdAt: '2026-11-24T10:00:00',
+  updatedAt: '2026-11-24T10:20:30.123456', notes: 'نص المذكرة',
+  returnReason: status === 'RETURNED_FOR_CORRECTION' ? 'يرجى تصحيح الوزن' : null,
+  isLoot: true, relatedNoteIds: ['existing-link'], attachmentFileName: 'existing.pdf',
+  fieldValues: [{ id: 'value', noteId: 'memo', fieldId: 'f1', fieldName: 'الوزن', fieldValue: IndicatorValue.Incorrect, inactiveReason: 'ملاحظة البند السابقة' }],
+  reviewHistory: [],
+})
+const renderEditor = (role = 'DATA_ENTRY', id = 'owner') => {
+  const onSaved = vi.fn(), onClose = vi.fn()
+  render(<AuthProvider initialSession={{ authenticated: true, role, id }}>
+    <OwnerDraftEditor noteId="memo" onSaved={onSaved} onClose={onClose}/>
+  </AuthProvider>)
+  return { onSaved, onClose }
+}
+
+beforeEach(() => {
+  vi.spyOn(api, 'getNote').mockResolvedValue(note())
+  vi.spyOn(api, 'getNoteTypeFields').mockResolvedValue(fields)
+  vi.spyOn(api, 'editOwnerDraft').mockResolvedValue({ id: 'memo', status: 'DRAFT', updatedAt: '2026-11-24T11:00:00', message: 'saved' })
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('owner correction editor', () => {
+  it('preserves exact revision and comments, does not assume missing indicators are correct', async () => {
+    const callbacks = renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    expect(screen.getByLabelText(/العدد \*/)).toHaveValue('0')
+    fireEvent.change(screen.getByLabelText(/الوزن \*/), { target: { value: '1' } })
+    expect(screen.getByLabelText('ملاحظة البند — الوزن')).toHaveValue('ملاحظة البند السابقة')
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.editOwnerDraft).toHaveBeenCalledWith('memo', {
+      expectedUpdatedAt: '2026-11-24T10:20:30.123456', notes: 'نص المذكرة',
+      saveAsDraft: true, markAllIndicatorsCorrect: false,
+      fieldValues: [
+        { fieldId: 'f1', value: 'Correct', inactiveReason: 'ملاحظة البند السابقة' },
+        { fieldId: 'f2', value: 'Unreviewed', inactiveReason: null },
+      ],
+    })
+    expect(callbacks.onClose).toHaveBeenCalledTimes(1)
+  })
+  it('shows the saved return reason and permits resubmission only', async () => {
+    vi.mocked(api.getNote).mockResolvedValue(note('RETURNED_FOR_CORRECTION'))
+    renderEditor()
+    await screen.findByText('يرجى تصحيح الوزن')
+    expect(screen.queryByRole('button', { name: 'حفظ كمسودة' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/الوزن \*/), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText(/العدد \*/), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'إرسال للمراجعة' }))
+    await waitFor(() => expect(api.editOwnerDraft).toHaveBeenCalledWith('memo', expect.objectContaining({ saveAsDraft: false })))
+  })
+  it('blocks edits to another owner and denies approved status', async () => {
+    renderEditor('DATA_ENTRY', 'other-owner')
+    expect(await screen.findByRole('alert')).toHaveTextContent('لا تملك صلاحية')
+    expect(api.getNoteTypeFields).not.toHaveBeenCalled()
+    expect(api.editOwnerDraft).not.toHaveBeenCalled()
+    expect(canEditOwnDraft('DATA_ENTRY', 'owner', note('APPROVED'))).toBe(false)
+    expect(canEditOwnDraft('ADMIN', 'owner', note())).toBe(false)
+  })
+  it('blocks save after a conflicting revision until explicit reload', async () => {
+    vi.mocked(api.editOwnerDraft).mockRejectedValueOnce(new ApiRequestError('تغيرت المذكرة', 409, null, null))
+    renderEditor()
+    await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('تحقق من النسخة المحفوظة')
+    expect(screen.getByRole('button', { name: 'حفظ كمسودة' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'إعادة تحميل المذكرة' })).toBeEnabled()
+  })
+  it('does not expose a save action if current fields cannot be loaded', async () => {
+    vi.mocked(api.getNoteTypeFields).mockRejectedValueOnce(new Error('تعذر تحميل البنود'))
+    renderEditor()
+    expect(await screen.findByRole('alert')).toHaveTextContent('تعذر تحميل البنود')
+    expect(screen.queryByRole('button', { name: 'حفظ كمسودة' })).not.toBeInTheDocument()
+  })
+  it('rejects obsolete values and timezone-bearing revisions before write', () => {
+    expect(() => initialDraftFields(note(), [fields[1]])).toThrow('تغيرت تعريفات')
+    expect(() => ownerDraftBody({ ...note(), updatedAt: '2026-11-24T10:20:30Z' }, {}, null, true)).toThrow('نسخة المذكرة')
+    expect(() => ownerDraftBody(note('RETURNED_FOR_CORRECTION'), {}, null, true)).toThrow('أعد إرسال')
+  })
+})
