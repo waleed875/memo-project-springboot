@@ -90,6 +90,10 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
         }
         Map<UUID, String> eligible = new HashMap<>();
         if (correction != null && !correction.fields().isEmpty()) {
+            if (!Boolean.TRUE.equals(jdbc.queryForObject(
+                "select to_regclass('core.note_review_field_corrections') is not null", Boolean.class))) {
+                throw new NoteReviewConflict("تخزين ملاحظات بنود التصحيح غير متاح قبل ترقية قاعدة البيانات.");
+            }
             UUID typeId = jdbc.queryForObject(
                 "select note_type_id from core.notes where id = ?", UUID.class, noteId);
             String key = "note-type-fields:" + typeId.toString().replace("-", "");
