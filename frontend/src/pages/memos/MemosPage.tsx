@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { MemoEditorModal } from './MemoEditorModal';
+import { OwnerDraftEditor } from './OwnerDraftEditor';
+import { canEditOwnDraft } from '../../services/ownerDraftEdit';
 import { MemoViewModal } from './MemoViewModal';
 import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
@@ -15,7 +17,8 @@ import {
 } from '../../types/memo';
 
 export const MemosPage: React.FC = () => {
-  const { hasRole } = useAuth();
+  const { hasRole, user } = useAuth();
+  const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
   const canEdit = hasRole('ADMIN', 'DATA_ENTRY');
   const canDelete = hasRole('ADMIN');
   const canFilterByCreator = hasRole('ADMIN');
@@ -581,7 +584,7 @@ export const MemosPage: React.FC = () => {
                         )}
 
                         {/* Edit button */}
-                        {canEdit && (
+                        {(spring ? canEditOwnDraft(user?.role, user?.id, n) : canEdit) && (
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(n.noteId)}
@@ -645,12 +648,13 @@ export const MemosPage: React.FC = () => {
       </div>
 
       {/* Memo Editor Modal */}
-      <MemoEditorModal
+      {spring && selectedNoteId ? (isEditorOpen && <OwnerDraftEditor key={selectedNoteId} noteId={selectedNoteId}
+        onClose={() => setIsEditorOpen(false)} onSaved={fetchNotes} />) : <MemoEditorModal
         isOpen={isEditorOpen}
         onClose={() => setIsEditorOpen(false)}
         noteId={selectedNoteId}
         onSaved={fetchNotes}
-      />
+      />}
 
       {/* Memo View Modal */}
       <MemoViewModal
