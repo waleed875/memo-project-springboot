@@ -100,7 +100,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
         {note.status === 'RETURNED_FOR_CORRECTION' && <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-rose-200">
           <h3 className="text-sm font-bold">المذكرة معادة للتصحيح بواسطة المراجع:</h3>
           <p className="mt-2 whitespace-pre-wrap text-sm">{note.returnReason || 'لا يوجد سبب مفصل مسجل.'}</p>
-          <p className="mt-2 text-xs">بعد إتمام التصحيح أعد إرسال المذكرة للتدقيق. حفظ المذكرة المعادة كمسودة غير متاح حالياً حتى لا يضيع سياق الإرجاع.</p>
+          <p className="mt-2 text-xs">يمكنك حفظ التصحيحات مؤقتاً مع بقاء حالة الإرجاع وملاحظة المدقق، ثم إعادة إرسال المذكرة بعد إتمام التصحيح.</p>
         </div>}
         <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يقتصر التعديل حالياً على نص المذكرة وبنود الفحص. تبقى البيانات الأساسية والمرفقات والروابط والمصادر دون تغيير.</p>
         <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 text-xs md:grid-cols-3">
@@ -131,7 +131,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
         </div>)}
         <div className="flex flex-wrap justify-end gap-3 border-t border-slate-800 pt-4">
           <button type="button" onClick={close} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">إلغاء</button>
-          {note.status === 'DRAFT' && <button type="button" onClick={() => void save(true)} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold">حفظ كمسودة</button>}
+          <button type="button" onClick={() => void save(true)} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold">{note.status === 'RETURNED_FOR_CORRECTION' ? 'حفظ التصحيحات مؤقتاً' : 'حفظ كمسودة'}</button>
           <button type="button" onClick={() => void save(false)} className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white">{saving ? 'جارٍ الحفظ...' : 'إرسال للمراجعة'}</button>
         </div>
       </fieldset>}
