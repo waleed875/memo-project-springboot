@@ -50,7 +50,7 @@ public final class NoteEditCommandController {
         "markAllIndicatorsCorrect", "fieldValues", "metadata");
     private static final Set<String> METADATA_FIELDS = Set.of(
         "noteNumber", "companyId", "noteTypeId", "factoryId",
-        "productionLineId", "writingDate", "arrivalAt", "changeFacility");
+        "productionLineId", "writingDate", "arrivalAt", "changeFacility", "changeType");
     private static final Set<String> ADMIN_TEXT_FIELDS =
         Set.of("expectedUpdatedAt", "notes");
     private static final Set<String> INDICATOR_FIELDS =
@@ -124,21 +124,23 @@ public final class NoteEditCommandController {
     private static NoteDraftMetadata metadata(Object raw) {
         var data = strictObject(raw, METADATA_FIELDS);
         for (String key : METADATA_FIELDS) {
-            if (!key.equals("changeFacility")) require(data, key);
+            if (!key.equals("changeFacility") && !key.equals("changeType")) require(data, key);
         }
         boolean changeFacility = data.containsKey("changeFacility")
             && requiredBoolean(data.get("changeFacility"));
+        boolean changeType = data.containsKey("changeType") && requiredBoolean(data.get("changeType"));
+        if (changeType && changeFacility) throw invalid("غيّر نوع المذكرة والمنشأة في عمليتين منفصلتين.");
         String number = optionalText(data.get("noteNumber"));
         if (number == null || number.isBlank()) throw invalid("رقم المذكرة مطلوب.");
-        // Default to the original snapshot-only contract. Facility changes
-        // must be explicit and never authorize a type change.
+        // Type correction is explicit, compatible-history-only and separate
+        // from facility changes. The repository verifies all locked data.
         return new NoteDraftMetadata(number,
             metadataId(data.get("companyId"), false),
             metadataId(data.get("noteTypeId"), false),
             metadataId(data.get("factoryId"), true),
             metadataId(data.get("productionLineId"), true),
             metadataDate(data.get("writingDate"), true),
-            metadataDate(data.get("arrivalAt"), false), !changeFacility, true);
+            metadataDate(data.get("arrivalAt"), false), !changeFacility && !changeType, !changeType, changeType);
     }
 
     private static UUID metadataId(Object raw, boolean nullable) {
