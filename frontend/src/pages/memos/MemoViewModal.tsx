@@ -7,6 +7,7 @@ import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
 import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel, type NoteTypeFieldModel } from '../../types/memo';
 import { canEditOwnDraft } from '../../services/ownerDraftEdit';
+import { currentReviewCorrections } from '../../services/reviewCorrections';
 
 interface MemoViewModalProps {
   isOpen: boolean;
@@ -284,6 +285,8 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
     }
   };
 
+  const reviewCorrections = currentReviewCorrections(note);
+  const remarksByField = new Map(reviewCorrections.map(item => [item.fieldId, item]));
   const delay = note ? calculateNoteDelay(note.writingDate, note.arrivalAt) : null;
   const isReviewerOwner = note?.reviewerId && user?.id && note.reviewerId.toLowerCase() === user.id.toLowerCase();
   const canActOnReview = canReview && note?.status === 'UNDER_REVIEW' && (isReviewerOwner || hasRole('ADMIN'));
@@ -322,6 +325,13 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                   <p className="text-xs text-rose-300 leading-relaxed font-semibold pr-6">
                     {note.returnReason || 'لا يوجد سبب مفصل مسجل.'}
                   </p>
+                  {reviewCorrections.length > 0 && <section aria-label="بنود التصحيح الحالية" className="mt-3 space-y-2 border-t border-rose-500/30 pt-3">
+                    <h3 className="text-xs font-bold">بنود التصحيح الحالية ({reviewCorrections.length})</h3>
+                    {reviewCorrections.map(item => <div key={item.fieldId} className="rounded-lg border border-rose-500/30 p-2 text-xs">
+                      <p className="font-bold">{item.fieldName}</p>
+                      <p className="mt-1 whitespace-pre-wrap">{item.remark}</p>
+                    </div>)}
+                  </section>}
                 </div>
               )}
 
@@ -489,9 +499,11 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                         </tr>
                       ) : (
                         note.fieldValues.map((fv, idx) => (
-                          <tr key={fv.id || fv.fieldId} className={`${getIndicatorRowClass(fv.fieldValue)} transition-colors`}>
+                          <tr key={fv.id || fv.fieldId} className={`${remarksByField.has(fv.fieldId) ? 'bg-rose-950/40' : getIndicatorRowClass(fv.fieldValue)} transition-colors`}>
                             <td className="px-3 py-2.5 text-center text-slate-400">{idx + 1}</td>
-                            <td className="px-3 py-2.5 font-medium text-slate-200">{fv.fieldName}</td>
+                            <td className="px-3 py-2.5 font-medium text-slate-200">{fv.fieldName}
+                              {remarksByField.has(fv.fieldId) && <span className="mt-1 block text-xs font-bold text-rose-300">مطلوب التصحيح</span>}
+                            </td>
                             <td className="px-3 py-2.5 text-center">{getIndicatorBadge(fv.fieldValue)}</td>
                             <td className="px-3 py-2.5 text-slate-300">
                               {fv.inactiveReason || <span className="text-slate-600">-</span>}
@@ -528,7 +540,13 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                         {note.reviewHistory.map((h, i) => (
                           <tr key={i} className="hover:bg-slate-800/30 transition-colors">
                             <td className="px-3 py-2 font-semibold text-teal-300">{h.action}</td>
-                            <td className="px-3 py-2 text-slate-300">{h.reason || '-'}</td>
+                            <td className="px-3 py-2 text-slate-300">
+                              <p className="whitespace-pre-wrap">{h.reason || '-'}</p>
+                              {h.fieldCorrections?.length ? <div className="mt-2 space-y-1 border-t border-slate-700 pt-2">
+                                <p className="text-xs font-semibold text-slate-400">ملاحظات بنود هذا الإرجاع</p>
+                                {h.fieldCorrections.map(item => <p key={item.fieldId} className="whitespace-pre-wrap text-xs"><span className="font-semibold text-rose-300">{item.fieldName}: </span>{item.remark}</p>)}
+                              </div> : null}
+                            </td>
                             <td className="px-3 py-2 font-medium">{h.userName || '-'}</td>
                             <td className="px-3 py-2 text-slate-400">{h.userRoleName || '-'}</td>
                             <td className="px-3 py-2 text-slate-400">{formatDate(h.createdAt)}</td>
