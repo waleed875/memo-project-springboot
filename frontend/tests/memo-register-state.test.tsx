@@ -88,6 +88,39 @@ describe('memo register read-state', () => {
     expect(screen.getByText('تفاصيل المذكرة رقم 124')).toBeVisible()
   })
 
+  it('separates current return guidance from the historical return events in memo details', async () => {
+    const returned: NoteModel = {
+      id: 'memo', noteNumber: '123', noteTypeId: 'entry', noteTypeName: 'إدخال',
+      companyId: 'company', companyName: 'شركة', arrivalAt: '2026-11-24',
+      createdBy: 'test-user', createdAt: '2026-11-24T10:00:00',
+      updatedAt: '2026-11-24T11:00:00', status: 'RETURNED_FOR_CORRECTION',
+      returnReason: 'سبب حالي', fieldValues: [], reviewHistory: [
+        { action: 'RETURN_FOR_CORRECTION', reason: 'سبب حالي', createdAt: '2026-11-24T11:00:00',
+          fieldCorrections: [{ fieldId: 'missing', fieldName: 'بند غير مسجل', remark: 'ملاحظة جديدة' }] },
+        { action: 'RETURN_FOR_CORRECTION', reason: 'سبب سابق', createdAt: '2026-11-23T11:00:00',
+          fieldCorrections: [{ fieldId: 'old', fieldName: 'بند سابق', remark: 'ملاحظة قديمة' }] },
+      ],
+    }
+    vi.spyOn(api, 'getNoteAttachments').mockResolvedValue([])
+    vi.spyOn(api, 'getNote').mockResolvedValue(returned)
+    const view = () => (
+      <AuthProvider initialSession={{ authenticated: true, id: 'test-user', role: 'DATA_ENTRY' }}>
+        <MemoViewModal isOpen noteId="memo" onClose={() => {}} />
+      </AuthProvider>
+    )
+    render(view())
+    const current = await screen.findByRole('region', { name: 'بنود التصحيح الحالية' })
+    expect(current).toHaveTextContent('ملاحظة جديدة')
+    expect(current).not.toHaveTextContent('ملاحظة قديمة')
+    expect(screen.getByText('ملاحظة قديمة', { exact: false })).toBeVisible()
+    cleanup()
+    vi.mocked(api.getNote).mockResolvedValue({ ...returned, status: 'COMPLETE', returnReason: null })
+    render(view())
+    await screen.findByText('تفاصيل المذكرة رقم 123')
+    expect(screen.queryByRole('region', { name: 'بنود التصحيح الحالية' })).not.toBeInTheDocument()
+    expect(screen.getByText('ملاحظة قديمة', { exact: false })).toBeVisible()
+  })
+
   it('retains the creator filter for an administrator', async () => {
     renderRole('ADMIN')
     await screen.findByText('لا توجد مذكرات مطابقة لشروط البحث الحالية.')
