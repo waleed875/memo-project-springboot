@@ -1,0 +1,195 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+
+const baseURL = 'http://127.0.0.1:8081';
+const number = '88064401';
+
+async function json(page, path) {
+  const response = await page.request.get(path);
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+
+async function post(page, path, data) {
+  const { token } = await json(page, '/api/admin/csrf');
+  const response = await page.request.post(path, {
+    headers: { 'X-CSRF-TOKEN': token }, data,
+  });
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+
+async function login(page, username, password, role, rotated) {
+  await page.goto('/?view=admin');
+  async function submit() {
+    await page.getByLabel('اسم المستخدم', { exact: true }).fill(username);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(password);
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+    return response;
+  }
+  let result = await submit();
+  if (result.status() === 429) {
+    const seconds = Number(result.headers()['retry-after']);
+    expect(seconds).toBeGreaterThanOrEqual(1);
+    expect(seconds).toBeLessThanOrEqual(60);
+    await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+    result = await submit();
+  }
+  expect(result.status()).toBe(200);
+  if (rotated) {
+    await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
+    await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
+    await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
+    await page.getByRole('button', { name: 'حفظ والدخول' }).click();
+  }
+  await expect.poll(async () => {
+    const s = await json(page, '/api/admin/session');
+    return s.authenticated ? s.role : null;
+  }).toBe(role);
+}
+
+async function provision(admin, browser, roles, role) {
+  const username = 'pdfpreview.' + role.toLowerCase() + '.' + randomUUID().slice(0, 8);
+  const password = 'CI-Only-Initial-' + randomUUID();
+  const rotated = 'CI-Only-Rotated-' + randomUUID();
+  const roleId = roles.find(r => r.code === role)?.id;
+  expect(roleId).toBeTruthy();
+  const created = await post(admin, '/api/admin/users', {
+    user: { username, fullName: 'CI PDF preview ' + role, roleId, isActive: true, mustChangePassword: true },
+    newPassword: password,
+  });
+  const context = await browser.newContext({ baseURL });
+  try {
+    const page = await context.newPage();
+    await login(page, username, password, role, rotated);
+    return { context, page, id: created.id };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
+}
+
+
+// Generate two valid single-page PDF documents with distinct text and xrefs.
+function pdf(label) {
+  const stream = 'BT /F1 20 Tf 72 720 Td (' + label + ') Tj ET\n';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' + Buffer.byteLength(stream) + ' >>\nstream\n' + stream + 'endstream',
+  ];
+  let text = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, i) => {
+    offsets.push(Buffer.byteLength(text));
+    text += (i + 1) + ' 0 obj\n' + object + '\nendobj\n';
+  });
+  const xref = Buffer.byteLength(text);
+  text += 'xref\n0 6\n0000000000 65535 f \n';
+  for (const offset of offsets.slice(1)) text += String(offset).padStart(10, '0') + ' 00000 n \n';
+  text += 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return Buffer.from(text, 'ascii');
+}
+
+test('real Docker PDF preview: authorized bytes, switching, no automatic download and access denial', async ({ browser, page }) => {
+  test.setTimeout(360000);
+  expect(process.env.GITHUB_ACTIONS).toBe('true');
+  const adminPassword = process.env.MEMO_CI_CORRECTION_ADMIN_PASSWORD;
+  expect(Boolean(adminPassword)).toBe(true);
+  await login(page, 'admin', adminPassword, 'ADMIN');
+  const roles = await json(page, '/api/admin/roles');
+  const contexts = [];
+  try {
+    const owner = await provision(page, browser, roles, 'DATA_ENTRY');
+    contexts.push(owner.context);
+    const foreign = await provision(page, browser, roles, 'DATA_ENTRY');
+    contexts.push(foreign.context);
+    const reviewer = await provision(page, browser, roles, 'REVIEWER');
+    contexts.push(reviewer.context);
+    const guest = await browser.newContext({ baseURL });
+    contexts.push(guest);
+    const company = await post(page, '/api/master/companies', { name: 'CI PDF ' + randomUUID(), isActive: true });
+    const type = (await json(page, '/api/master/note-types')).find(t => t.code === 'ENTRY' && t.isActive);
+    expect(type).toBeTruthy();
+    const fields = (await json(page, '/api/master/note-types/' + type.id + '/fields')).filter(f => f.isActive);
+    const id = randomUUID();
+    await post(owner.page, '/api/internal/notes', {
+      operationId: randomUUID(), noteId: id,
+      candidate: {
+        noteNumber: number, companyId: company.id, noteTypeId: type.id,
+        writingDate: '2026-11-20', arrivalAt: '2026-11-24',
+        saveAsDraft: false, markAllIndicatorsCorrect: true,
+        fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: 'Correct' })),
+      },
+      notes: 'CI PDF fixture', relatedNoteIds: [], duplicateResolution: null,
+    });
+    const base = '/api/internal/notes/' + id + '/attachments';
+    const files = [
+      { name: 'first.pdf', bytes: pdf('First synthetic document') },
+      { name: 'second.pdf', bytes: pdf('Second synthetic document') },
+    ];
+    for (const file of files) {
+      const detail = await json(page, '/api/notes/' + id);
+      const { token } = await json(page, '/api/admin/csrf');
+      const response = await page.request.post('/api/internal/notes/' + id + '/admin/attachments', {
+        headers: { 'X-CSRF-TOKEN': token },
+        multipart: { expectedUpdatedAt: detail.updatedAt, file: { name: file.name, mimeType: 'application/pdf', buffer: file.bytes } },
+      });
+      expect(response.status()).toBe(200);
+      file.id = (await response.json()).id;
+    }
+    const listed = await json(owner.page, base);
+    expect(listed.map(f => f.fileName).sort()).toEqual(files.map(f => f.name).sort());
+    expect(listed).toHaveLength(2);
+    for (const actor of [owner.page, reviewer.page]) {
+      for (const file of files) {
+        const response = await actor.request.get(base + '/' + file.id + '?preview=true');
+        expect(response.status()).toBe(200);
+        expect(response.headers()['content-type']).toContain('application/pdf');
+        expect(await response.body()).toEqual(file.bytes);
+      }
+    }
+    for (const path of [base, ...files.map(f => base + '/' + f.id + '?preview=true'), base + '/primary?preview=true']) {
+      expect((await guest.request.get(path)).status()).toBe(401);
+      expect((await foreign.page.request.get(path)).status()).toBe(404);
+    }
+    const downloads = [];
+    owner.page.on('download', download => downloads.push(download.suggestedFilename()));
+    await owner.page.goto('/?view=memos');
+    await owner.page.getByPlaceholder('بحث بالرقم...').fill(number);
+    await owner.page.getByRole('button', { name: number, exact: true }).click();
+    await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+    // The native Chromium PDF renderer is embedded via a blob URL. Verify the
+    // actual blob bytes, not just a filename or successful HTTP response.
+    async function assertPreview(file) {
+      const frame = owner.page.locator('iframe[title="' + file.name + '"]');
+      await expect(frame).toHaveAttribute('src', /^blob:/);
+      const url = await frame.getAttribute('src');
+      const bytes = await owner.page.evaluate(async u => Array.from(new Uint8Array(await (await fetch(u)).arrayBuffer())), url);
+      expect(Buffer.from(bytes)).toEqual(file.bytes);
+      return url;
+    }
+    const first = files.find(f => f.name === listed[0].fileName);
+    const second = files.find(f => f.name !== first.name);
+    const oldUrl = await assertPreview(first);
+    await owner.page.getByRole('button', { name: new RegExp(second.name.replace('.', '\\.')) }).click();
+    await assertPreview(second);
+    await expect(owner.page.locator('iframe[title="' + first.name + '"]')).toHaveCount(0);
+    expect(await owner.page.evaluate(async url => {
+      try { await fetch(url); return false; } catch { return true; }
+    }, oldUrl)).toBe(true);
+    await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+    await expect(owner.page.locator('iframe[title="' + second.name + '"]')).toHaveCount(0);
+    expect(downloads).toEqual([]);
+    // Reviewer uses the same real modal from the review queue.
+    await reviewer.page.goto('/?view=review');
+    await reviewer.page.getByRole('row').filter({ has: reviewer.page.getByRole('cell', { name: number, exact: true }) }).click();
+    await reviewer.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+    await expect(reviewer.page.locator('iframe[title="' + first.name + '"]')).toHaveAttribute('src', /^blob:/);
+  } finally {
+    for (const context of contexts.reverse()) await context.close();
+  }
+});
