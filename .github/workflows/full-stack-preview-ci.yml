@@ -8,6 +8,7 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'database/migrations/**'
+      - 'database/spring-migrations/**'
       - 'deploy/**'
       - 'tools/dashboard-live-server-e2e/**'
       - '.github/workflows/full-stack-preview-ci.yml'
@@ -16,6 +17,7 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'database/migrations/**'
+      - 'database/spring-migrations/**'
       - 'deploy/**'
       - 'tools/dashboard-live-server-e2e/**'
       - '.github/workflows/full-stack-preview-ci.yml'
@@ -46,6 +48,32 @@ jobs:
         shell: bash
         run: |
           MEMO_FRONTEND_PORT=8082 docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); p=c["services"]["memo-frontend"]["ports"]; assert any(str(x.get("published"))=="8082" and int(x.get("target"))==80 for x in p), p'
+      - name: Check isolated writable acceptance configuration and fresh schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          acceptance=(docker compose -p memo-springboot-acceptance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.acceptance.yaml)
+          "${acceptance[@]}" config --format json | python3 -c '
+          import json,sys
+          c=json.load(sys.stdin)
+          s=c["services"]
+          assert c["name"]=="memo-springboot-acceptance"
+          mounts=[v for v in s["postgres"]["volumes"] if v["target"]=="/var/lib/postgresql/data"]
+          assert len(mounts)==1 and mounts[0]["source"]=="acceptance_data", mounts
+          assert c["volumes"]["acceptance_data"]["name"]=="memo-springboot-acceptance-data"
+          assert any(v["target"]=="/docker-entrypoint-initdb.d/10-spring-review-corrections.sql" and v["read_only"] for v in s["postgres"]["volumes"])
+          assert not s["postgres"].get("ports")
+          for service,port in [("memo-api","8083"),("memo-frontend","8084")]:
+              ports=s[service]["ports"]
+              assert len(ports)==1 and ports[0]["host_ip"]=="127.0.0.1" and str(ports[0]["published"])==port, ports
+          gate=json.loads(s["memo-api"]["environment"]["SPRING_APPLICATION_JSON"])["memo"]["masterdata"]
+          assert gate["writes-enabled"] is True and gate["connection-profile-type"]=="SERVER"
+          '
+          # Start only the fresh acceptance DB in this ephemeral runner; do
+          # not remove volumes and do not touch any existing user database.
+          trap '"${acceptance[@]}" down' EXIT
+          "${acceptance[@]}" up -d --build --wait --wait-timeout 180 postgres
+          "${acceptance[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select current_database() || ':' || current_user || ':' || database_version || ':' || (to_regclass('core.note_review_field_corrections') is not null)::text from system.database_settings where singleton is true" | grep -qx 'memodb_preview:memo_preview:070:true'
       - name: Build and start PostgreSQL, Spring Boot and React/Nginx
         run: |
           docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml up --build -d
