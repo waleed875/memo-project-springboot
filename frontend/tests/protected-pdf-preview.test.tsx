@@ -100,6 +100,31 @@ describe('protected PDF.js preview', () => {
       else Reflect.deleteProperty(navigator, 'pdfViewerEnabled')
     }
   })
+  it('invalidates the previous canvas readiness until the requested page completes drawing', async () => {
+    vi.spyOn(api, 'getPdfPreview').mockResolvedValue(pdf)
+    let finish!: () => void
+    mocks.renderPdfPage.mockImplementationOnce((_page, canvas: HTMLCanvasElement) => {
+      canvas.width = 100
+      canvas.height = 120
+      return { promise: Promise.resolve(), cancel: mocks.cancel }
+    }).mockImplementationOnce((_page, canvas: HTMLCanvasElement) => {
+      canvas.width = 200
+      canvas.height = 240
+      return { promise: new Promise<void>(resolve => { finish = resolve }), cancel: mocks.cancel }
+    })
+    const view = render(<ProtectedPdfPreview noteId="memo" attachmentId="one" fileName="one.pdf" />)
+    await ready('one.pdf')
+    fireEvent.click(screen.getByRole('button', { name: 'الصفحة التالية' }))
+    const canvas = view.container.querySelector('canvas')!
+    expect(canvas).toHaveAttribute('data-pdf-ready', 'false')
+    expect(screen.getByRole('button', { name: 'تكبير' })).toBeDisabled()
+    await waitFor(() => expect(mocks.renderPdfPage).toHaveBeenCalledTimes(2))
+    expect(canvas).toHaveAttribute('data-pdf-ready', 'false')
+    await act(async () => { finish() })
+    await ready('one.pdf')
+    expect(canvas.width).toBe(200)
+    expect(canvas.height).toBe(240)
+  })
   it('uses protected Spring paths and preserves legacy client URLs', () => {
     expect(api.getAttachmentUrl('memo', 'primary', true)).toBe('/api/internal/notes/memo/attachments/primary')
     expect(api.getAttachmentUrl('memo', 'one')).toBe('/api/internal/notes/memo/attachments/one')
