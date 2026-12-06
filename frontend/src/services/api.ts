@@ -646,6 +646,15 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     if (await blob.slice(0, 5).text() !== '%PDF-') throw new Error('محتوى الملف لا يطابق PDF.')
     return new Blob([blob], { type: 'application/pdf' })
   },
+  uploadAdminAttachment(id: string, expectedUpdatedAt: string, file: File): Promise<{ id: string; updatedAt: string; contentType: string; fileSize: number; message: string }> {
+    const form = new FormData()
+    form.append('expectedUpdatedAt', expectedUpdatedAt)
+    form.append('file', file)
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments`, { method: 'POST', body: form })
+  },
+  deleteAdminAttachment(id: string, attachmentId: string, expectedUpdatedAt: string): Promise<{ id: string; updatedAt: string; message: string }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments/${encodeURIComponent(attachmentId)}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`, { method: 'DELETE' })
+  },
   async uploadAttachment(id: string, file: File): Promise<{ fileName: string; contentType: string; size: number; message: string }> {
     const form = new FormData()
     form.append('file', file)
