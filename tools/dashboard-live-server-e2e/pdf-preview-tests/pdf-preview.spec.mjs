@@ -161,7 +161,15 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
     // Inspect actual rendered pixels, not the browser's native PDF viewer.
     async function assertPreview(file, target = owner.page) {
       const canvas = target.getByRole('img', { name: file.name, exact: true });
-      await expect(canvas).toHaveAttribute('data-pdf-ready', 'true');
+      try {
+        await expect(canvas).toHaveAttribute('data-pdf-ready', 'true');
+      } catch (error) {
+        // Include the visible preview failure, if any, in CI instead of
+        // reporting only a missing canvas after a timeout.
+        const alerts = await target.getByRole('alert').allTextContents();
+        throw new Error('PDF preview not ready for ' + file.name +
+          '; visible alerts: ' + JSON.stringify(alerts), { cause: error });
+      }
       const painted = await canvas.evaluate(c => {
         const context = c.getContext('2d');
         const pixels = context.getImageData(0, 0, c.width, c.height).data;
