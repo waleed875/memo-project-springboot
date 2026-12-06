@@ -63,6 +63,9 @@ public class JdbcAdminNoteAttachmentUploadRepository
                 "تعذر حفظ المرفق لأن المذكرة تغيرت. أعد تحميلها ثم حاول مجدداً.");
         }
 
+        // Preserve a historical-only primary before changing its columns.
+        HistoricalAttachmentPreserver.preserve(jdbc, noteId);
+
         String contentType = NoteAttachmentPolicy.validate(attachment);
         byte[] bytes = attachment.bytes();
         UUID attachmentId = UUID.randomUUID();
