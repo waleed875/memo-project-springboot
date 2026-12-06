@@ -201,6 +201,33 @@ jobs:
           path: tools/dashboard-live-server-e2e/correction-results/
           if-no-files-found: warn
 
+      - name: Seed historical PDF fixture in disposable preview database
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          test "$("${db[@]}" -c "select database_version from system.database_settings where singleton is true")" = '070'
+          hex=$(node --input-type=module -e "import {pdf} from './tools/dashboard-live-server-e2e/pdf-fixture.mjs'; process.stdout.write(pdf('Historical synthetic document').toString('hex'))")
+          [[ "$hex" =~ ^[0-9a-f]+$ ]]
+          # Copy only the catalog references of the previously accepted CI correction fixture.
+          # Deliberately seed the historical columns without a note_attachments row.
+          "${db[@]}" --single-transaction -v pdf_hex="$hex" <<'SQL'
+          insert into core.notes(id, note_number, note_number_normalized, note_number_value,
+            note_year, note_type_id, company_id, writing_date, arrival_at, created_by,
+            status, is_loot, notes, attachment_file_name, attachment_content_type, attachment_data)
+          select '88064402-0000-4000-8000-000000000001'::uuid, '88064402', '88064402', 88064402,
+            2026, n.note_type_id, n.company_id, date '2026-11-20', date '2026-11-24', u.id,
+            'DRAFT', false, 'CI historical PDF fixture', 'historical.pdf', 'application/pdf',
+            decode(:'pdf_hex', 'hex')
+          from core.notes n
+          join auth.users u on u.username = 'admin' and u.is_active and not u.is_deleted
+          where n.note_number = '88064301' and n.notes = 'CI correction fixture' and n.status = 'APPROVED' and not n.is_deleted;
+          SQL
+          test "$("${db[@]}" -c "select count(*) from core.notes n where n.id='88064402-0000-4000-8000-000000000001' and n.attachment_file_name='historical.pdf' and octet_length(n.attachment_data)>0 and not exists (select 1 from core.note_attachments a where a.note_id=n.id)")" = 1
+
       - name: Test PDF preview in real React Docker preview
         env:
           MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
