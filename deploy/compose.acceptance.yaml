@@ -8,7 +8,11 @@ services:
       - acceptance_data:/var/lib/postgresql/data
       - ../database/spring-migrations/001_review_field_corrections.sql:/docker-entrypoint-initdb.d/10-spring-review-corrections.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U memo_preview -d memodb_preview >/dev/null && psql -XAt -U memo_preview -d memodb_preview -c 'select database_version from system.database_settings where singleton is true and to_regclass(\x27core.note_review_field_corrections\x27) is not null' 2>/dev/null | grep -qx 070"]
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U memo_preview -d memodb_preview >/dev/null &&
+          psql -XAt -U memo_preview -d memodb_preview -c "select database_version from system.database_settings where singleton is true and to_regclass('core.note_review_field_corrections') is not null" 2>/dev/null | grep -qx 070
   memo-api:
     environment:
       # Explicit writable gate for this isolated sandbox only.
