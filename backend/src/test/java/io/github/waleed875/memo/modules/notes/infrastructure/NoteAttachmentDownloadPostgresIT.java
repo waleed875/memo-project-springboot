@@ -170,6 +170,48 @@ class NoteAttachmentDownloadPostgresIT {
         assertTrue(reader.find(NOTE, OVERSIZE_ATTACHMENT, ADMIN).isEmpty());
     }
 
+    @Test void metadataListsHistoricalPrimaryWithoutDuplicatingStoredRows() {
+        byte[] historical = pdf("historical");
+        jdbc.update("""
+            update core.notes set attachment_file_name = 'old.pdf',
+              attachment_content_type = 'application/pdf', attachment_data = ?
+            where id = ?
+            """, historical, NOTE);
+        var files = reader.list(NOTE, OWNER).orElseThrow();
+        assertEquals(2, files.size());
+        var primary = files.stream().filter(f -> f.id().equals("primary")).findFirst().orElseThrow();
+        assertEquals("old.pdf", primary.fileName());
+        assertEquals(historical.length, primary.fileSize());
+        assertEquals(NOTE, primary.noteId());
+        assertArrayEquals(historical, reader.findPrimary(NOTE, OWNER).orElseThrow().bytes());
+        jdbc.update("""
+            update core.notes set attachment_file_name = 'owned.pdf', attachment_data = ?
+            where id = ?
+            """, pdf("owned"), NOTE);
+        assertEquals(1, reader.list(NOTE, OWNER).orElseThrow().size());
+        assertEquals(ATTACHMENT.toString(), reader.list(NOTE, OWNER).orElseThrow().getFirst().id());
+    }
+
+    @Test void metadataAndPrimaryRespectOwnershipRevocationAndEmptyNotes() {
+        jdbc.update("update core.notes set attachment_file_name = 'old.pdf', attachment_data = ? where id = ?",
+            pdf("historical"), NOTE);
+        assertTrue(reader.list(NOTE, FOREIGN).isEmpty());
+        assertTrue(reader.findPrimary(NOTE, FOREIGN).isEmpty());
+        assertTrue(reader.list(DELETED_NOTE, ADMIN).isEmpty());
+        assertTrue(reader.findPrimary(DELETED_NOTE, ADMIN).isEmpty());
+        for (UUID user : new UUID[]{ADMIN, REVIEWER, VIEWER}) {
+            assertEquals(2, reader.list(NOTE, user).orElseThrow().size());
+            assertTrue(reader.findPrimary(NOTE, user).isPresent());
+        }
+        jdbc.update("update auth.users set is_active = false where id = ?", OWNER);
+        assertTrue(reader.list(NOTE, OWNER).isEmpty());
+        assertTrue(reader.findPrimary(NOTE, OWNER).isEmpty());
+        jdbc.update("delete from core.note_attachments where note_id = ?", NOTE);
+        jdbc.update("update core.notes set attachment_file_name = null, attachment_data = null where id = ?", NOTE);
+        assertTrue(reader.list(NOTE, ADMIN).orElseThrow().isEmpty());
+        assertTrue(reader.findPrimary(NOTE, ADMIN).isEmpty());
+    }
+
     @Test void returnedBytesAreImmutableCopies() {
         DownloadedNoteAttachment file = reader.find(NOTE, ATTACHMENT, OWNER).orElseThrow();
         byte[] changed = file.bytes();
