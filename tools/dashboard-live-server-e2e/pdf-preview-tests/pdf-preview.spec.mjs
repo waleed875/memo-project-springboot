@@ -151,38 +151,39 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       expect((await guest.request.get(path)).status()).toBe(401);
       expect((await foreign.page.request.get(path)).status()).toBe(404);
     }
-    expect(await owner.page.evaluate(() => navigator.pdfViewerEnabled), 'full Chromium must provide an inline PDF viewer').toBe(true);
     const downloads = [];
     owner.page.on('download', download => downloads.push(download.suggestedFilename()));
     await owner.page.goto('/?view=memos');
     await owner.page.getByPlaceholder('بحث بالرقم...').fill(number);
     await owner.page.getByRole('button', { name: number, exact: true }).click();
     await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
-    // The native Chromium PDF renderer is embedded via a blob URL. Verify the
-    // actual blob bytes, not just a filename or successful HTTP response.
-    async function assertPreview(file) {
-      const frame = owner.page.locator('iframe[title="' + file.name + '"]');
-      await expect(frame).toHaveAttribute('src', /^blob:/);
-      const url = await frame.getAttribute('src');
-      const bytes = await owner.page.evaluate(async u => Array.from(new Uint8Array(await (await fetch(u)).arrayBuffer())), url);
-      expect(Buffer.from(bytes)).toEqual(file.bytes);
-      return url;
+
+    // Inspect actual rendered pixels, not the browser's native PDF viewer.
+    async function assertPreview(file, target = owner.page) {
+      const canvas = target.getByRole('img', { name: file.name, exact: true });
+      await expect(canvas).toHaveAttribute('data-pdf-ready', 'true');
+      const painted = await canvas.evaluate(c => {
+        const context = c.getContext('2d');
+        const pixels = context.getImageData(0, 0, c.width, c.height).data;
+        let dark = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 0 && pixels[i] < 100 && pixels[i+1] < 100 && pixels[i+2] < 100) dark++;
+        }
+        return { dark, image: c.toDataURL() };
+      });
+      expect(painted.dark, 'PDF text must be drawn onto the canvas').toBeGreaterThan(30);
+      return painted.image;
     }
     const first = files.find(f => f.name === listed[0].fileName);
     const second = files.find(f => f.name !== first.name);
-    const oldUrl = await assertPreview(first);
-    await test.info().attach('first-pdf-preview', { body: await owner.page.locator('iframe[title="' + first.name + '"]').screenshot(), contentType: 'image/png' });
+    const firstImage = await assertPreview(first);
+    await test.info().attach('first-pdf-preview', { body: await owner.page.getByRole('img', { name: first.name, exact: true }).screenshot(), contentType: 'image/png' });
     await owner.page.getByRole('button', { name: new RegExp(second.name.replace('.', '\\.')) }).click();
-    const secondUrl = await assertPreview(second);
-    await expect(owner.page.locator('iframe[title="' + first.name + '"]')).toHaveCount(0);
-    expect(await owner.page.evaluate(async url => {
-      try { await fetch(url); return false; } catch { return true; }
-    }, oldUrl)).toBe(true);
+    const secondImage = await assertPreview(second);
+    expect(secondImage).not.toEqual(firstImage);
+    await expect(owner.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
     await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
-    await expect(owner.page.locator('iframe[title="' + second.name + '"]')).toHaveCount(0);
-    await expect.poll(() => owner.page.evaluate(async url => {
-      try { await fetch(url); return false; } catch { return true; }
-    }, secondUrl)).toBe(true);
+    await expect(owner.page.getByRole('img', { name: second.name, exact: true })).toHaveCount(0);
     expect(downloads).toEqual([]);
 
     // Deliberately abort only the next preview request to test the visible
@@ -195,7 +196,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
       const retry = owner.page.getByRole('button', { name: 'إعادة محاولة المعاينة' });
       await expect(retry).toBeVisible();
-      await expect(owner.page.locator('iframe[title="' + first.name + '"]')).toHaveCount(0);
+      await expect(owner.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
       await owner.page.unroute(matchPreview, failOnce);
       await retry.click();
       await assertPreview(first);
@@ -221,19 +222,17 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await page.getByPlaceholder('بحث بالرقم...').fill('88064402');
       await page.getByRole('button', { name: '88064402', exact: true }).click();
       await page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
-      const frame = page.locator('iframe[title="historical.pdf"]');
-      await expect(frame).toHaveAttribute('src', /^blob:/);
-      await test.info().attach('historical-pdf-preview', { body: await frame.screenshot(), contentType: 'image/png' });
-      const url = await frame.getAttribute('src');
-      expect(Buffer.from(await page.evaluate(async u => Array.from(new Uint8Array(await (await fetch(u)).arrayBuffer())), url))).toEqual(historical);
+      await assertPreview({ name: 'historical.pdf' }, page);
+      const canvas = page.getByRole('img', { name: 'historical.pdf', exact: true });
+      await test.info().attach('historical-pdf-preview', { body: await canvas.screenshot(), contentType: 'image/png' });
       await page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
-      await expect(frame).toHaveCount(0);
+      await expect(canvas).toHaveCount(0);
     });
     // Reviewer uses the same real modal from the review queue.
     await reviewer.page.goto('/?view=review');
     await reviewer.page.getByRole('row').filter({ has: reviewer.page.getByRole('cell', { name: number, exact: true }) }).click();
     await reviewer.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
-    await expect(reviewer.page.locator('iframe[title="' + first.name + '"]')).toHaveAttribute('src', /^blob:/);
+    await assertPreview(first, reviewer.page);
   } finally {
     for (const context of contexts.reverse()) await context.close();
   }
