@@ -312,6 +312,11 @@ class LegacyFullSchemaReviewAuditParityTest {
             () -> edits.edit(actor(reviewer2, "DATA_ENTRY"),
                 new NoteDraftEditCommand(id, version(id), "unauthorized", true, false, indicators)));
         assertEquals("RETURNED_FOR_CORRECTION", status(id));
+        UUID otherEntry = user(role("DATA_ENTRY"), "foreign-entry");
+        assertThrows(io.github.waleed875.memo.modules.notes.application.NoteAccessDenied.class,
+            () -> edits.edit(actor(otherEntry, "DATA_ENTRY"),
+                new NoteDraftEditCommand(id, version(id), "foreign edit", true, false, indicators)));
+        assertEquals("RETURNED_FOR_CORRECTION", status(id));
 
         assertEquals("RETURNED_FOR_CORRECTION", edits.edit(owner,
             new NoteDraftEditCommand(id, version(id), "progress", true, false, indicators)).status().name());
