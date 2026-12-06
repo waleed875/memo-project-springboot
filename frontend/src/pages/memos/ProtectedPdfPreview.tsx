@@ -65,8 +65,16 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
         if (!context) throw new Error('تعذر تهيئة لوحة معاينة PDF.')
         context.drawImage(buffer, 0, 0)
         setReady(true)
-      } catch {
-        if (!cancelled) setError('تعذر عرض صفحة PDF. يرجى إعادة المحاولة.')
+      } catch (reason) {
+        if (!cancelled) {
+          // Record only a technical category, never document bytes or contents.
+          const category = reason instanceof TypeError ? 'TypeError' :
+            reason instanceof RangeError ? 'RangeError' :
+              reason instanceof Error ? reason.name : 'UnknownError'
+          console.warn('PDF.js render failed:', category,
+            'Map.getOrInsertComputed supported:', typeof (Map.prototype as unknown as Record<string, unknown>).getOrInsertComputed === 'function')
+          setError('تعذر عرض صفحة PDF. يرجى إعادة المحاولة.')
+        }
       } finally {
         buffer.width = 0
         buffer.height = 0
