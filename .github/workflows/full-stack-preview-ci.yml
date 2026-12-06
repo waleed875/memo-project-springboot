@@ -228,6 +228,18 @@ jobs:
           SQL
           test "$("${db[@]}" -c "select count(*) from core.notes n where n.id='88064402-0000-4000-8000-000000000001' and n.attachment_file_name='historical.pdf' and octet_length(n.attachment_data)>0 and not exists (select 1 from core.note_attachments a where a.note_id=n.id)")" = 1
 
+      - name: Verify PDF.js worker HTTP contract in Nginx
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          worker=$(docker compose "${files[@]}" exec -T memo-frontend sh -c 'find /usr/share/nginx/html/assets -name "pdf.worker.min-*.mjs" -type f' | sed 's|^/usr/share/nginx/html||')
+          [[ "$worker" =~ ^/assets/pdf[.]worker[.]min-[A-Za-z0-9_-]+[.]mjs$ ]]
+          type=$(curl --fail --silent --show-error -o /dev/null -w '%{content_type}' "http://127.0.0.1:8081$worker")
+          echo "PDF.js module worker content type: $type"
+          [[ "$type" == application/javascript* || "$type" == text/javascript* ]]
+          missing=$(curl --silent --show-error -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/assets/nonexistent-pdf-worker.mjs)
+          test "$missing" = 404
       - name: Test PDF preview in real React Docker preview
         env:
           MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
