@@ -23,7 +23,7 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
     if (lock.current) return
     lock.current = true
     setBusy(true)
-    try { await onRefresh() }
+    try { await onRefresh(); setStale(false) }
     catch { setError('تعذر تحديث المرفقات. أعد فتح المذكرة قبل أي تعديل.') }
     finally { lock.current = false; setBusy(false) }
   }
@@ -44,20 +44,19 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
     } finally {
       setStale(true)
       lock.current = false
-      setBusy(false)
       await refresh()
     }
   }
 
   const blocked = busy || disabled || stale || !updatedAt
   const validFile = file && file.size > 0 && file.size <= 10 * 1024 * 1024 &&
-    /\.(pdf|png|jpe?g|bmp|gif|webp|tiff?)$/i.test(file.name)
+    /\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(file.name)
   return <section aria-label="إدارة مرفقات المذكرة" className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
     <h3 className="text-xs font-bold text-slate-200">إدارة المرفقات</h3>
     <p className="text-xs text-slate-400">رفع ملف واحد في كل عملية، بحد أقصى 10 ميغابايت. يخضع الملف لفحص الخادم.</p>
     <div className="flex flex-wrap items-center gap-2">
       <label className="text-xs text-slate-300">اختيار مرفق جديد
-        <input ref={input} type="file" accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff"
+        <input ref={input} type="file" accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff"
           disabled={blocked} onChange={event => { setFile(event.target.files?.[0] || null); setError('') }}
           className="block max-w-full text-xs text-slate-300" />
       </label>
@@ -79,6 +78,6 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
     </div>)}
     {busy && <p role="status" className="text-xs text-slate-400">جارٍ تنفيذ العملية وتحديث المذكرة...</p>}
     {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
-    {stale && !busy && <p className="text-xs text-slate-400">أعد فتح المذكرة للتحقق من النتيجة قبل أي تعديل إضافي.</p>}
+    {stale && !busy && <div className="text-xs text-slate-400">تعذر التحقق من الحالة الحالية. <button type="button" onClick={() => void refresh()} className="underline">تحديث المرفقات</button></div>}
   </section>
 }
