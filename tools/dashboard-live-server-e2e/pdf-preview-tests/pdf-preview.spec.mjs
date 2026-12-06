@@ -151,6 +151,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       expect((await guest.request.get(path)).status()).toBe(401);
       expect((await foreign.page.request.get(path)).status()).toBe(404);
     }
+    expect(await owner.page.evaluate(() => navigator.pdfViewerEnabled), 'full Chromium must provide an inline PDF viewer').toBe(true);
     const downloads = [];
     owner.page.on('download', download => downloads.push(download.suggestedFilename()));
     await owner.page.goto('/?view=memos');
@@ -170,6 +171,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
     const first = files.find(f => f.name === listed[0].fileName);
     const second = files.find(f => f.name !== first.name);
     const oldUrl = await assertPreview(first);
+    await test.info().attach('first-pdf-preview', { body: await owner.page.locator('iframe[title="' + first.name + '"]').screenshot(), contentType: 'image/png' });
     await owner.page.getByRole('button', { name: new RegExp(second.name.replace('.', '\\.')) }).click();
     const secondUrl = await assertPreview(second);
     await expect(owner.page.locator('iframe[title="' + first.name + '"]')).toHaveCount(0);
@@ -221,6 +223,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
       const frame = page.locator('iframe[title="historical.pdf"]');
       await expect(frame).toHaveAttribute('src', /^blob:/);
+      await test.info().attach('historical-pdf-preview', { body: await frame.screenshot(), contentType: 'image/png' });
       const url = await frame.getAttribute('src');
       expect(Buffer.from(await page.evaluate(async u => Array.from(new Uint8Array(await (await fetch(u)).arrayBuffer())), url))).toEqual(historical);
       await page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
