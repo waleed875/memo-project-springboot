@@ -118,6 +118,46 @@ class InternalNoteAttachmentControllerTest {
         verify(reader).find(note, attachment, user);
     }
 
+    @Test void listingDistinguishesEmptyFromInaccessibleAndDoesNotExposeBytes() throws Exception {
+        String list = "/api/internal/notes/" + note + "/attachments";
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(list)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(reader);
+        UUID user = UUID.randomUUID();
+        actor("DATA_ENTRY", user);
+        when(reader.list(note, user)).thenReturn(Optional.empty());
+        mvc.perform(get(list)).andExpect(status().isNotFound());
+        when(reader.list(note, user)).thenReturn(Optional.of(java.util.List.of()));
+        mvc.perform(get(list)).andExpect(status().isOk()).andExpect(content().json("[]"));
+        when(reader.list(note, user)).thenReturn(Optional.of(java.util.List.of(
+            new NoteAttachmentMetadata("primary", note, "old.pdf", "application/pdf",
+                15L, LocalDateTime.parse(REV), user))));
+        mvc.perform(get(list)).andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$[0].id").value("primary"))
+            .andExpect(jsonPath("$[0].fileName").value("old.pdf"))
+            .andExpect(jsonPath("$[0].fileSize").value(15))
+            .andExpect(jsonPath("$[0].bytes").doesNotExist())
+            .andExpect(jsonPath("$[0].fileData").doesNotExist());
+    }
+
+    @Test void historicalPrimaryUsesSameProtectedPdfResponse() throws Exception {
+        String primary = "/api/internal/notes/" + note + "/attachments/primary";
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(primary).param("preview", "true")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(reader);
+        UUID user = UUID.randomUUID();
+        actor("DATA_ENTRY", user);
+        mvc.perform(get(primary).param("preview", "true")).andExpect(status().isNotFound());
+        byte[] bytes = "%PDF-1.4\n%%EOF".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(reader.findPrimary(note, user)).thenReturn(Optional.of(new DownloadedNoteAttachment("old.pdf", bytes)));
+        mvc.perform(get(primary).param("preview", "true")).andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", "application/pdf"))
+            .andExpect(content().bytes(bytes));
+        verify(reader, times(2)).findPrimary(note, user);
+        verify(reader, never()).find(any(), any(), any());
+    }
+
     @Test void anonymousAndMissingCsrfCannotChangeAttachments() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
             "file", "test.pdf", "application/pdf", "%PDF-1.4\n%%EOF".getBytes());
