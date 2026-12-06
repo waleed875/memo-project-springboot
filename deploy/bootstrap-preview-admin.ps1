@@ -1,12 +1,21 @@
 # One-time PostgreSQL *preview* admin initialization. Run in PowerShell 5.1+.
 # Never stores the password in command arguments, env variables or project files.
 # Requires existing Docker preview database initialized to schema 070.
+param([switch]$Acceptance)
+
 $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$envFile = Join-Path $root 'deploy\.env.preview'
+if ($Acceptance) {
+    $envFile = Join-Path $root 'deploy\.env.acceptance'
+    $composeArgs = 'compose -p memo-springboot-acceptance --env-file deploy/.env.acceptance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.acceptance.yaml'
+    Write-Host 'Using the separate local acceptance sandbox.'
+} else {
+    $envFile = Join-Path $root 'deploy\.env.preview'
+    $composeArgs = 'compose -p memo-springboot-preview --env-file deploy/.env.preview -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml'
+}
 if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
-    throw 'Missing deploy/.env.preview: initialize the disposable preview first.'
+    throw 'Missing selected preview environment file: initialize the isolated preview first.'
 }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw 'Docker CLI is not available.'
@@ -38,7 +47,7 @@ try {
 
     $procInfo = New-Object System.Diagnostics.ProcessStartInfo
     $procInfo.FileName = 'docker'
-    $procInfo.Arguments = 'compose --env-file deploy/.env.preview -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml run --rm -T --no-deps -e SPRING_PROFILES_ACTIVE=preview-admin-bootstrap -e SPRING_MAIN_WEB_APPLICATION_TYPE=none -e MEMO_PREVIEW_BOOTSTRAP_STDIN=true memo-api'
+    $procInfo.Arguments = $composeArgs + ' run --rm -T --no-deps -e SPRING_PROFILES_ACTIVE=preview-admin-bootstrap -e SPRING_MAIN_WEB_APPLICATION_TYPE=none -e MEMO_PREVIEW_BOOTSTRAP_STDIN=true memo-api'
     $procInfo.WorkingDirectory = $root
     $procInfo.UseShellExecute = $false
     $procInfo.RedirectStandardInput = $true
