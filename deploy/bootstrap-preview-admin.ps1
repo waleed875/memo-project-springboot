@@ -12,7 +12,7 @@ if ($Acceptance) {
     Write-Host 'Using the separate local acceptance sandbox.'
 } else {
     $envFile = Join-Path $root 'deploy\.env.preview'
-    $composeArgs = 'compose -p memo-springboot-preview --env-file deploy/.env.preview -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml'
+    $composeArgs = 'compose --env-file deploy/.env.preview -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml'
 }
 if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
     throw 'Missing selected preview environment file: initialize the isolated preview first.'
