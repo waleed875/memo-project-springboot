@@ -147,6 +147,31 @@ class AdminNoteAttachmentUploadPostgresIT {
             "select new_value->>'attachmentId' from audit.logs where record_id = ?", String.class, id));
     }
 
+    @Test void appendPreservesHistoricalOnlyPrimaryAndItsOriginalBytes() {
+        UUID id = note();
+        jdbc.update("delete from core.note_attachments where note_id = ?", id);
+        repository.upload(id, version(id), newAttachment(), ADMIN);
+        assertEquals(2, count("core.note_attachments", "note_id", id));
+        assertArrayEquals(pdf("old"), jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id = ? and file_name = 'old.pdf'",
+            byte[].class, id));
+        assertEquals(ENTRY, jdbc.queryForObject(
+            "select created_by from core.note_attachments where note_id = ? and file_name = 'old.pdf'",
+            UUID.class, id));
+        assertEquals("new.pdf", jdbc.queryForObject(
+            "select attachment_file_name from core.notes where id = ?", String.class, id));
+    }
+
+    @Test void sameNameDifferentBytesAreNotDiscardedOnUpload() {
+        UUID id = note();
+        jdbc.update("update core.notes set attachment_data = ? where id = ?", pdf("distinct"), id);
+        repository.upload(id, version(id), newAttachment(), ADMIN);
+        assertEquals(3, count("core.note_attachments", "note_id", id));
+        assertEquals(2, jdbc.queryForObject(
+            "select count(*) from core.note_attachments where note_id = ? and file_name = 'old.pdf'",
+            Integer.class, id));
+    }
+
     @Test void staleVersionAndNonAdminDoNotCreateNewAttachments() {
         UUID id = note();
         assertThrows(MasterDataForbiddenException.class,
