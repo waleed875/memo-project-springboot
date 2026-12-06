@@ -5,6 +5,13 @@ type Props = { noteId: string; attachmentId: string; fileName: string }
 
 /** The keyed child never renders an earlier file while a new one is loading. */
 export function ProtectedPdfPreview(props: Props) {
+  // A browser with no inline PDF renderer can turn even a blob iframe into
+  // an involuntary download. Fail visibly instead of starting that download.
+  if (navigator.pdfViewerEnabled === false) {
+    return <p role="alert" className="p-4 text-center text-sm text-amber-300">
+      متصفحك لا يدعم عرض PDF داخل النافذة. يمكنك اختيار «تحميل نسخة» أو استخدام متصفح يدعم المعاينة.
+    </p>
+  }
   return <PdfContent key={JSON.stringify([props.noteId, props.attachmentId])} {...props} />
 }
 
