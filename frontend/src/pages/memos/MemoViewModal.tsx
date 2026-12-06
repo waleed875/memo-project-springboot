@@ -583,7 +583,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                       }}
                       className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-teal-600/20 border border-teal-500/30 text-teal-300 hover:bg-teal-600/30 flex items-center gap-1.5"
                     >
-                      <span>👁️</span>
+                      <span aria-hidden="true">👁️</span>
                       <span>معاينة مباشرة في الموقع</span>
                     </button>
                   </div>
