@@ -1,8 +1,46 @@
-# تجربة التعديلات محلياً (Windows / Docker Desktop)
+# تجربة التعديلات محلياً (Linux / Windows)
 
 هذه بيئة اختبار قابلة للكتابة، وليست إعداد نشر. لا تتصل بقاعدة الإنتاج أو بحجم المعاينة السابق. تحتاج Docker Compose 2.24.4 أو أحدث. استخدم بيانات تجريبية فقط.
 
-## التشغيل لأول مرة
+## التشغيل على Linux (Bash)
+
+تأكد من تثبيت Docker Engine وملحق Docker Compose وإمكانية استخدام Docker بحسابك. لا تحتاج تثبيت Java أو Node.js أو PostgreSQL على الجهاز إذا كنت ستبني وتشغّل المشروع داخل Docker.
+
+```bash
+docker version
+docker compose version
+# أنشئ ملف البيئة مرة واحدة فقط، دون استبدال ملف موجود.
+test -e deploy/.env.acceptance || (umask 077; cp deploy/.env.acceptance.example deploy/.env.acceptance)
+chmod 600 deploy/.env.acceptance
+nano deploy/.env.acceptance
+```
+
+عيّن كلمة مرور PostgreSQL فريدة في الملف، ولا تعدّلها بعد تهيئة الحجم.
+
+```bash
+compose=( -p memo-springboot-acceptance --env-file deploy/.env.acceptance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.acceptance.yaml )
+docker compose "${compose[@]}" config --quiet
+docker compose "${compose[@]}" up --build -d
+docker compose "${compose[@]}" ps
+```
+
+بعد أن تصبح PostgreSQL healthy، فعّل المدير مرة واحدة فقط إذا كانت القاعدة جديدة وخالية:
+
+```bash
+bash deploy/bootstrap-preview-admin.sh --acceptance
+```
+
+افتح http://127.0.0.1:8084. سجّل الدخول باسم admin وكلمة المرور التي أدخلتها في السكربت. لا تحتاج PowerShell. في الجلسات اللاحقة أعد تعريف مصفوفة compose أعلاه، وعند تحديث الكود نفّذ:
+
+```bash
+docker compose "${compose[@]}" build memo-api memo-frontend
+docker compose "${compose[@]}" up -d --no-deps memo-api memo-frontend
+docker compose "${compose[@]}" ps
+```
+
+لا تحذف حجم البيانات أو تستخدم down -v. راجع سجل PostgreSQL عند أي خطأ في التهيئة. هذا الإعداد لا ينقل بيانات جهازك القديم تلقائياً، ولا يربط قاعدة إنتاجية.
+
+## التشغيل لأول مرة على Windows
 
 نفّذ من جذر المستودع بعد التأكد من الفرع المطلوب ونجاح CI:
 
@@ -31,7 +69,7 @@ powershell -NoProfile -File .\deploy\bootstrap-preview-admin.ps1 -Acceptance
 
 أدخل كلمة مرور مدير جديدة وفق تعليمات السكربت. لن يعيد تعيين حساب موجود. افتح http://127.0.0.1:8084 وسجل الدخول باسم admin وكلمة المرور التي اخترتها. API على 8083. يمكن تعديل المنفذين في ملف البيئة المنفصل. لا تستخدم بيانات اعتماد الإنتاج.
 
-## تحديث النسخة التجريبية
+## تحديث النسخة التجريبية على Windows
 
 بعد مراجعة التغييرات المحلية وسحب الفرع الذي تم اعتماده:
 
