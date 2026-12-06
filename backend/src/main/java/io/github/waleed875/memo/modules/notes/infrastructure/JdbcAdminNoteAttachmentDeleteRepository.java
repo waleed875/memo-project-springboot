@@ -66,6 +66,9 @@ public class JdbcAdminNoteAttachmentDeleteRepository
                 "تعذر حذف المرفق لأن المذكرة تغيرت. أعد تحميلها ثم حاول مجدداً.");
         }
 
+        // Preserve a historical-only primary before removing a different file.
+        HistoricalAttachmentPreserver.preserve(jdbc, noteId);
+
         // DELETE ... RETURNING is a PostgreSQL query. Both IDs are mandatory:
         // a guessed attachment UUID belonging to a different memo cannot be deleted.
         List<String> deleted = jdbc.query("""
