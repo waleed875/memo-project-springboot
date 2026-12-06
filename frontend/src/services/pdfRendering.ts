@@ -1,5 +1,8 @@
-import { getDocument, GlobalWorkerOptions, AnnotationMode } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+// Use PDF.js's official compatibility build and matching worker: the generic
+// build uses newer JS APIs (e.g. Map.getOrInsertComputed) that Chromium 140
+// and older enterprise browser installations may not implement.
+import { getDocument, GlobalWorkerOptions, AnnotationMode } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
