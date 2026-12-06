@@ -74,6 +74,50 @@ class InternalNoteAttachmentControllerTest {
         assertEquals("report_pdf", InternalNoteAttachmentController.safeName("report/pdf"));
     }
 
+    @Test void authorizedPdfPreviewReturnsValidatedBytesWithoutChangingDownloadContract() throws Exception {
+        UUID user = UUID.randomUUID();
+        actor("DATA_ENTRY", user);
+        byte[] bytes = "%PDF-1.4\n%%EOF".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(reader.find(note, attachment, user)).thenReturn(Optional.of(
+            new DownloadedNoteAttachment("report.pdf", bytes)));
+        mvc.perform(get(download()).param("preview", "true"))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+            .andExpect(header().string("Content-Type", "application/pdf"))
+            .andExpect(header().string("Content-Disposition",
+                org.hamcrest.Matchers.containsString("attachment")))
+            .andExpect(content().bytes(bytes));
+        mvc.perform(get(download())).andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", "application/octet-stream"))
+            .andExpect(content().bytes(bytes));
+        verify(reader, times(2)).find(note, attachment, user);
+    }
+
+    @Test void pdfPreviewRejectsMislabelledContentAndUnsupportedTypes() throws Exception {
+        UUID user = UUID.randomUUID();
+        actor("REVIEWER", user);
+        when(reader.find(note, attachment, user)).thenReturn(Optional.of(
+            new DownloadedNoteAttachment("report.pdf", "<html>not a PDF</html>".getBytes())))
+            .thenReturn(Optional.of(new DownloadedNoteAttachment("picture.gif", "GIF89a".getBytes())));
+        mvc.perform(get(download()).param("preview", "true"))
+            .andExpect(status().isUnsupportedMediaType()).andExpect(content().string(""));
+        mvc.perform(get(download()).param("preview", "true"))
+            .andExpect(status().isUnsupportedMediaType()).andExpect(content().string(""));
+    }
+
+    @Test void previewUsesSameSessionAndScopedReaderAsDownload() throws Exception {
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(download()).param("preview", "true"))
+            .andExpect(status().isUnauthorized());
+        verifyNoInteractions(reader);
+        UUID user = UUID.randomUUID();
+        actor("DATA_ENTRY", user);
+        when(reader.find(note, attachment, user)).thenReturn(Optional.empty());
+        mvc.perform(get(download()).param("preview", "true")).andExpect(status().isNotFound());
+        verify(reader).find(note, attachment, user);
+    }
+
     @Test void anonymousAndMissingCsrfCannotChangeAttachments() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
             "file", "test.pdf", "application/pdf", "%PDF-1.4\n%%EOF".getBytes());
