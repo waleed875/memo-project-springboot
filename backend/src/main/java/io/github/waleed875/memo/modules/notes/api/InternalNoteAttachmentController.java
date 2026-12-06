@@ -21,6 +21,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
+import java.util.List;
+import java.util.Optional;
+import io.github.waleed875.memo.modules.notes.application.DownloadedNoteAttachment;
+import io.github.waleed875.memo.modules.notes.application.NoteAttachmentMetadata;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -93,6 +97,26 @@ public final class InternalNoteAttachmentController {
             "message", "تم حذف المرفق بنجاح.");
     }
 
+    @GetMapping("/attachments")
+    public ResponseEntity<List<NoteAttachmentMetadata>> list(
+        @PathVariable UUID id, HttpServletRequest request
+    ) {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        return downloads.list(actor, id)
+            .map(items -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(items))
+            .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/attachments/primary")
+    public ResponseEntity<byte[]> primary(
+        @PathVariable UUID id,
+        @RequestParam(name = "preview", defaultValue = "false") boolean preview,
+        HttpServletRequest request
+    ) {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        return response(downloads.findPrimary(actor, id), preview);
+    }
+
     @GetMapping("/attachments/{attachmentId}")
     public ResponseEntity<byte[]> download(
         @PathVariable UUID id, @PathVariable UUID attachmentId,
@@ -100,7 +124,10 @@ public final class InternalNoteAttachmentController {
         HttpServletRequest request
     ) {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
-        var file = downloads.find(actor, id, attachmentId);
+        return response(downloads.find(actor, id, attachmentId), preview);
+    }
+
+    private ResponseEntity<byte[]> response(Optional<DownloadedNoteAttachment> file, boolean preview) {
         if (file.isEmpty()) return ResponseEntity.notFound().build();
         var value = file.get();
         byte[] bytes = value.bytes();
