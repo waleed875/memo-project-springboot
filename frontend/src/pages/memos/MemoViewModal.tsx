@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
+import { ProtectedPdfPreview } from './ProtectedPdfPreview';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { calculateNoteDelay } from '../../utils/noteDelay';
@@ -42,6 +43,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
 
   // Multi-attachment viewer state
   const [attachments, setAttachments] = useState<NoteAttachmentModel[]>([]);
+  const [attachmentListFailed, setAttachmentListFailed] = useState(false);
   const [selectedAttachmentIndex, setSelectedAttachmentIndex] = useState(0);
   const [showAttachmentViewer, setShowAttachmentViewer] = useState(false);
 
@@ -123,7 +125,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
     try {
       const [data, atts] = await Promise.all([
         api.getNote(noteId),
-        api.getNoteAttachments(noteId).catch(() => []),
+        api.getNoteAttachments(noteId).then(items => { setAttachmentListFailed(false); return items; }).catch(() => { setAttachmentListFailed(true); return []; }),
       ]);
       setNote(data);
       setAttachments(atts);
@@ -559,7 +561,12 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
               )}
 
               {/* Attachment Section */}
-              {(attachments.length > 0 || note.attachmentFileName) && (
+              {spring && attachmentListFailed && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
+                تعذر تحميل قائمة مرفقات المذكرة.
+                <button type="button" onClick={() => void fetchNote()} className="mr-2 underline">إعادة تحميل المرفقات</button>
+              </div>}
+              {spring && !attachmentListFailed && !attachments.length && note.attachmentFileName && <p className="text-xs text-slate-400">لا توجد مرفقات متاحة للقراءة ضمن حدود الحجم المسموح.</p>}
+              {(attachments.length > 0 || (!spring && note.attachmentFileName)) && (
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 shadow-sm space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 font-bold text-xs text-slate-200">
@@ -845,14 +852,15 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
 
       {/* Inline Viewer Modal (Embedded PDF & Image Viewer) */}
       {showAttachmentViewer && note && (() => {
-        const currentAtt = attachments[selectedAttachmentIndex] || (note.attachmentFileName ? {
+        const currentAtt = attachments[selectedAttachmentIndex] || (!spring && note.attachmentFileName ? {
           id: '',
           fileName: note.attachmentFileName,
           contentType: note.attachmentContentType || 'application/pdf',
           fileSize: 0,
           createdAt: note.createdAt
         } : null);
-        const targetUrl = currentAtt && currentAtt.id ? api.getAttachmentUrl(note.id, currentAtt.id) : api.getAttachmentUrl(note.id);
+        if (!currentAtt) return null;
+        const targetUrl = currentAtt.id ? api.getAttachmentUrl(note.id, currentAtt.id) : api.getAttachmentUrl(note.id);
         const isPdf = currentAtt ? (currentAtt.contentType.includes('pdf') || currentAtt.fileName.toLowerCase().endsWith('.pdf')) : false;
         const isImage = currentAtt ? (currentAtt.contentType.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(currentAtt.fileName)) : true;
 
@@ -894,7 +902,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
               )}
 
               {/* Image Transform Toolbar if viewing an image */}
-              {isImage && (
+              {!spring && isImage && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-900/90 rounded-xl border border-slate-800 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] text-slate-400 font-semibold">تدوير الصورة:</span>
@@ -960,7 +968,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
 
               {/* Embedded Inline Viewer */}
               <div className="w-full flex items-center justify-center rounded-xl bg-slate-950/80 border border-slate-800 p-2 min-h-[450px] overflow-auto max-h-[78vh]">
-                {isPdf ? (
+                {spring ? (isPdf ? <ProtectedPdfPreview noteId={note.id} attachmentId={currentAtt.id} fileName={currentAtt.fileName} /> : <p className="p-4 text-sm text-slate-400">المعاينة في نسخة Spring متاحة لملفات PDF حالياً. يمكنك تنزيل هذا المرفق.</p>) : isPdf ? (
                   <iframe
                     src={targetUrl}
                     title={currentAtt?.fileName || 'عرض مستند PDF'}
@@ -994,7 +1002,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
 
                 <div className="flex items-center gap-2">
                   <a
-                    href={`${targetUrl}${targetUrl.includes('?') ? '&' : '?'}download=true`}
+                    href={spring ? targetUrl : `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}download=true`}
                     download={currentAtt?.fileName || 'مرفق'}
                     className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition-colors"
                   >
