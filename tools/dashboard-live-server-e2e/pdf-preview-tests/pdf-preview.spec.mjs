@@ -21,27 +21,43 @@ async function post(page, path, data) {
 
 async function login(page, username, password, role, rotated) {
   await page.goto('/?view=admin');
-  async function submit() {
+  async function submit(secret) {
     await page.getByLabel('اسم المستخدم', { exact: true }).fill(username);
-    await page.getByLabel('كلمة المرور', { exact: true }).fill(password);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(secret);
     const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
     return response;
   }
-  let result = await submit();
-  if (result.status() === 429) {
-    const seconds = Number(result.headers()['retry-after']);
+  async function respectLimit(response) {
+    const retryAfter = response.headers()['retry-after'];
+    expect(retryAfter).toMatch(/^\d+$/);
+    const seconds = Number(retryAfter);
     expect(seconds).toBeGreaterThanOrEqual(1);
     expect(seconds).toBeLessThanOrEqual(60);
+    expect((await json(page, '/api/admin/session')).authenticated).toBe(false);
     await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
-    result = await submit();
+  }
+  let result = await submit(password);
+  if (result.status() === 429) {
+    await respectLimit(result);
+    result = await submit(password);
   }
   expect(result.status()).toBe(200);
   if (rotated) {
     await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
     await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
     await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
+    const changed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
+    const relogin = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'حفظ والدخول' }).click();
+    expect((await changed).status()).toBe(200);
+    let afterRotation = await relogin;
+    if (afterRotation.status() === 429) {
+      await respectLimit(afterRotation);
+      await page.goto('/?view=admin');
+      afterRotation = await submit(rotated);
+    }
+    expect(afterRotation.status()).toBe(200);
   }
   await expect.poll(async () => {
     const s = await json(page, '/api/admin/session');
