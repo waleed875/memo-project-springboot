@@ -88,7 +88,9 @@ public class SecurityConfiguration {
                 "/api/internal/notes/{id}/admin/indicators",
                 "/api/internal/notes/{id}/admin/approved-metadata").permitAll()
             // Internal note media: downloads are authorized by active DB role and ownership.
+            // These exact routes enforce session and current DB ownership in the attachment service.
             .requestMatchers(HttpMethod.GET,
+                "/api/internal/notes/{id}/attachments",
                 "/api/internal/notes/{id}/attachments/{attachmentId}").permitAll()
             .requestMatchers(HttpMethod.POST,
                 "/api/internal/notes/{id}/admin/attachments").permitAll()
