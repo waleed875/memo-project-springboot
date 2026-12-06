@@ -96,6 +96,7 @@ public final class InternalNoteAttachmentController {
     @GetMapping("/attachments/{attachmentId}")
     public ResponseEntity<byte[]> download(
         @PathVariable UUID id, @PathVariable UUID attachmentId,
+        @RequestParam(name = "preview", defaultValue = "false") boolean preview,
         HttpServletRequest request
     ) {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
@@ -103,8 +104,24 @@ public final class InternalNoteAttachmentController {
         if (file.isEmpty()) return ResponseEntity.notFound().build();
         var value = file.get();
         byte[] bytes = value.bytes();
+        MediaType type = MediaType.APPLICATION_OCTET_STREAM;
+        if (preview) {
+            // Validate the actual stored bytes, not a client-supplied MIME type.
+            // Only PDF is in the initial preview contract. Keep attachment
+            // disposition even here: React fetches these bytes into a blob URL.
+            String detected;
+            try {
+                detected = NoteAttachmentPolicy.validate(new NoteAttachment(value.fileName(), bytes));
+            } catch (NoteSaveValidationException invalidFile) {
+                return ResponseEntity.status(415).cacheControl(CacheControl.noStore()).build();
+            }
+            if (!MediaType.APPLICATION_PDF_VALUE.equals(detected)) {
+                return ResponseEntity.status(415).cacheControl(CacheControl.noStore()).build();
+            }
+            type = MediaType.APPLICATION_PDF;
+        }
         return ResponseEntity.ok()
-            .contentType(MediaType.APPLICATION_OCTET_STREAM)
+            .contentType(type)
             .contentLength(bytes.length)
             .cacheControl(CacheControl.noStore())
             .header("X-Content-Type-Options", "nosniff")
