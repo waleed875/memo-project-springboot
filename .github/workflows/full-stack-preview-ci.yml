@@ -42,6 +42,15 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - name: Build backend JAR with cached Maven dependencies
         run: mvn -B -ntp -f backend/pom.xml -DskipTests package
+      - name: Check Linux bootstrap syntax and argument validation
+        shell: bash
+        run: |
+          bash -n deploy/bootstrap-preview-admin.sh
+          set +e
+          bash deploy/bootstrap-preview-admin.sh --unknown
+          result=$?
+          set -e
+          test "$result" = 2
       - name: Check complete Compose configuration
         run: docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml config --quiet
       - name: Check alternate host port configuration (Windows fallback)
