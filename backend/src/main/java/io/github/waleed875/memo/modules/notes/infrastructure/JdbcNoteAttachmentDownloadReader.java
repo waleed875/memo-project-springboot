@@ -54,14 +54,14 @@ public class JdbcNoteAttachmentDownloadReader implements NoteAttachmentDownloadR
             ), files as (
                 select a.id::text as attachment_id, a.note_id, a.file_name,
                        a.content_type, octet_length(a.file_data)::bigint as file_size,
-                       a.created_at, a.created_by
+                       a.created_at::timestamp as created_at, a.created_by
                 from core.note_attachments a join allowed n on n.id = a.note_id
                 where a.file_data is not null
                   and octet_length(a.file_data) between 1 and 10485760
                 union all
                 select 'primary', n.id, n.attachment_file_name,
                        n.attachment_content_type, octet_length(n.attachment_data)::bigint,
-                       n.created_at, n.created_by
+                       n.created_at::timestamp, n.created_by
                 from allowed n
                 where n.attachment_file_name is not null
                   and btrim(n.attachment_file_name) <> ''
