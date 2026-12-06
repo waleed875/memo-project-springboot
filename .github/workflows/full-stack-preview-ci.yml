@@ -201,6 +201,18 @@ jobs:
           path: tools/dashboard-live-server-e2e/correction-results/
           if-no-files-found: warn
 
+      - name: Test PDF preview in real React Docker preview
+        env:
+          MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
+        run: ./tools/dashboard-live-server-e2e/node_modules/.bin/playwright test --config tools/dashboard-live-server-e2e/pdf-preview.config.mjs
+      - name: Upload PDF browser acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-pdf-browser-results
+          path: tools/dashboard-live-server-e2e/pdf-results/
+          if-no-files-found: warn
+
       - name: Verify frontend proxy recovery after API recreation
         shell: bash
         run: |
