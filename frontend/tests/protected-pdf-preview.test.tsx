@@ -35,6 +35,21 @@ afterEach(() => {
 })
 
 describe('protected PDF preview', () => {
+  it('does not trigger a preview download when the browser explicitly lacks an inline PDF renderer', () => {
+    const prior = Object.getOwnPropertyDescriptor(navigator, 'pdfViewerEnabled')
+    const fetchPdf = vi.spyOn(api, 'getPdfPreview')
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, value: false })
+    try {
+      render(<ProtectedPdfPreview noteId="memo" attachmentId="one" fileName="one.pdf" />)
+      expect(screen.getByRole('alert')).toHaveTextContent('متصفحك لا يدعم عرض PDF داخل النافذة')
+      expect(screen.queryByTitle('one.pdf')).not.toBeInTheDocument()
+      expect(fetchPdf).not.toHaveBeenCalled()
+      expect(createUrl).not.toHaveBeenCalled()
+    } finally {
+      if (prior) Object.defineProperty(navigator, 'pdfViewerEnabled', prior)
+      else Reflect.deleteProperty(navigator, 'pdfViewerEnabled')
+    }
+  })
   it('discards an earlier response after switching attachments and revokes the current URL on close', async () => {
     let finish!: (value: Blob) => void
     const request = vi.spyOn(api, 'getPdfPreview')
