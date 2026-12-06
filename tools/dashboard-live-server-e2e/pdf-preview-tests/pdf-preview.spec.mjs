@@ -192,13 +192,36 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
     const second = files.find(f => f.name !== first.name);
     const oldUrl = await assertPreview(first);
     await owner.page.getByRole('button', { name: new RegExp(second.name.replace('.', '\\.')) }).click();
-    await assertPreview(second);
+    const secondUrl = await assertPreview(second);
     await expect(owner.page.locator('iframe[title="' + first.name + '"]')).toHaveCount(0);
     expect(await owner.page.evaluate(async url => {
       try { await fetch(url); return false; } catch { return true; }
     }, oldUrl)).toBe(true);
     await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
     await expect(owner.page.locator('iframe[title="' + second.name + '"]')).toHaveCount(0);
+    await expect.poll(() => owner.page.evaluate(async url => {
+      try { await fetch(url); return false; } catch { return true; }
+    }, secondUrl)).toBe(true);
+    expect(downloads).toEqual([]);
+
+    // Deliberately abort only the next preview request to test the visible
+    // network-error state. All successful byte checks use the real server.
+    const firstPath = base + '/' + first.id + '?preview=true';
+    const matchPreview = url => url.pathname + url.search === firstPath;
+    const failOnce = route => route.abort('failed');
+    await owner.page.route(matchPreview, failOnce);
+    try {
+      await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      const retry = owner.page.getByRole('button', { name: 'إعادة محاولة المعاينة' });
+      await expect(retry).toBeVisible();
+      await expect(owner.page.locator('iframe[title="' + first.name + '"]')).toHaveCount(0);
+      await owner.page.unroute(matchPreview, failOnce);
+      await retry.click();
+      await assertPreview(first);
+      await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+    } finally {
+      await owner.page.unroute(matchPreview, failOnce);
+    }
     expect(downloads).toEqual([]);
     // Reviewer uses the same real modal from the review queue.
     await reviewer.page.goto('/?view=review');
