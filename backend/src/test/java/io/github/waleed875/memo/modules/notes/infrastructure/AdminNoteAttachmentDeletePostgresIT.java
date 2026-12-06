@@ -98,7 +98,7 @@ class AdminNoteAttachmentDeletePostgresIT {
                 'preserve-me', ?, ?, ?, ?,
                 timestamp '2026-11-24 10:00:00',
                 'old.pdf', 'application/pdf', ?)
-            """, id, COMPANY, TYPE, status, ENTRY, ENTRY, ENTRY, bytes("old"));
+            """, id, COMPANY, TYPE, status, ENTRY, ENTRY, ENTRY, bytes("old.pdf"));
         return id;
     }
 
@@ -168,6 +168,26 @@ class AdminNoteAttachmentDeletePostgresIT {
             "select status from core.notes where id = ?", String.class, note));
     }
 
+    @Test void deletingDifferentRowPreservesHistoricalOnlyPrimary() {
+        UUID note = note("APPROVED");
+        UUID other = attach(note, "other.pdf", "2026-11-20T09:00:00Z");
+        repository.delete(note, other, version(note), ADMIN);
+        assertEquals(1, count("core.note_attachments", "note_id", note));
+        assertArrayEquals(bytes("old.pdf"), jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id = ?", byte[].class, note));
+        assertEquals("old.pdf", jdbc.queryForObject(
+            "select attachment_file_name from core.notes where id = ?", String.class, note));
+    }
+
+    @Test void preservingHistoricalPrimaryRollsBackIfDeletionFails() {
+        UUID note = note("APPROVED");
+        assertThrows(NoteAttachmentNotFound.class, () -> repository.delete(
+            note, UUID.randomUUID(), version(note), ADMIN));
+        assertEquals(0, count("core.note_attachments", "note_id", note));
+        assertArrayEquals(bytes("old.pdf"), jdbc.queryForObject(
+            "select attachment_data from core.notes where id = ?", byte[].class, note));
+    }
+
     @Test void rejectsDifferentNoteAttachmentStaleVersionAndNonAdminWithoutSideEffects() {
         UUID note = note("COMPLETE"), foreign = note("DRAFT");
         UUID file = attach(foreign, "foreign.pdf", "2026-11-20T09:00:00Z");
@@ -201,6 +221,8 @@ class AdminNoteAttachmentDeletePostgresIT {
 
     @Test void equalCreationTimestampsHaveDeterministicPrimarySelection() {
         UUID note = note("COMPLETE");
+        jdbc.update("update core.notes set attachment_file_name = ?, attachment_data = ? where id = ?",
+            "removable.pdf", bytes("removable.pdf"), note);
         UUID first = attach(note, "removable.pdf", "2026-11-20T09:00:00Z");
         UUID a = attach(note, "a.pdf", "2026-11-21T09:00:00Z");
         UUID b = attach(note, "b.pdf", "2026-11-21T09:00:00Z");
