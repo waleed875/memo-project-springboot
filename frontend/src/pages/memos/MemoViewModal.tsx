@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { ProtectedPdfPreview } from './ProtectedPdfPreview';
+import { AdminAttachmentActions } from './AdminAttachmentActions';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { calculateNoteDelay } from '../../utils/noteDelay';
@@ -139,6 +140,20 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
       setLoading(false);
     }
   }, [noteId]);
+
+  // Keep the administrator controls mounted across refreshes so a failed or
+  // ambiguous write remains visible. Do not accept an incomplete refresh.
+  const refreshAdminAttachments = async () => {
+    if (!noteId) throw new Error('المذكرة غير متاحة.');
+    const [data, atts] = await Promise.all([api.getNote(noteId), api.getNoteAttachments(noteId)]);
+    if (data.id !== noteId || !data.updatedAt) throw new Error('تعذر التحقق من نسخة المذكرة.');
+    setNote(data);
+    setAttachments(atts);
+    setAttachmentListFailed(false);
+    setSelectedAttachmentIndex(0);
+    setShowAttachmentViewer(false);
+    onStatusChanged?.();
+  };
 
   useEffect(() => {
     if (isOpen && noteId) {
@@ -561,6 +576,9 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
               )}
 
               {/* Attachment Section */}
+              {spring && hasRole('ADMIN') && <AdminAttachmentActions noteId={note.id}
+                updatedAt={note.updatedAt || ''} attachments={attachments}
+                disabled={actionLoading || attachmentListFailed} onRefresh={refreshAdminAttachments} />}
               {spring && attachmentListFailed && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
                 تعذر تحميل قائمة مرفقات المذكرة.
                 <button type="button" onClick={() => void fetchNote()} className="mr-2 underline">إعادة تحميل المرفقات</button>
