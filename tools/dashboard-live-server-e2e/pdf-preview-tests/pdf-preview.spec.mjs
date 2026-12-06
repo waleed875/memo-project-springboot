@@ -123,7 +123,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
     });
     const base = '/api/internal/notes/' + id + '/attachments';
     const files = [
-      { name: 'first.pdf', bytes: pdf('First synthetic document') },
+      { name: 'first.pdf', bytes: pdf('First synthetic document', 'Second page of first document') },
       { name: 'second.pdf', bytes: pdf('Second synthetic document') },
     ];
     for (const file of files) {
@@ -185,6 +185,33 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
     await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
     await expect(owner.page.getByRole('img', { name: second.name, exact: true })).toHaveCount(0);
     expect(downloads).toEqual([]);
+
+    await test.step('real multipage navigation and zoom', async () => {
+      const multi = files.find(file => file.name === 'first.pdf');
+      await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      if (first.name !== multi.name) await owner.page.getByRole('button', { name: /first\.pdf/ }).click();
+      const original = await assertPreview(multi);
+      const canvas = owner.page.getByRole('img', { name: multi.name, exact: true });
+      await expect(owner.page.getByText('صفحة 1 من 2', { exact: true })).toBeVisible();
+      await expect(owner.page.getByRole('button', { name: 'الصفحة السابقة' })).toBeDisabled();
+      await owner.page.getByRole('button', { name: 'الصفحة التالية' }).click();
+      await expect(owner.page.getByText('صفحة 2 من 2', { exact: true })).toBeVisible();
+      expect(await assertPreview(multi)).not.toEqual(original);
+      await expect(owner.page.getByRole('button', { name: 'الصفحة التالية' })).toBeDisabled();
+      const before = await canvas.evaluate(c => c.width);
+      await owner.page.getByRole('button', { name: 'تكبير', exact: true }).click();
+      await expect.poll(() => canvas.evaluate(c => c.width)).toBeGreaterThan(before);
+      await assertPreview(multi);
+      await owner.page.getByRole('button', { name: 'تصغير', exact: true }).click();
+      await expect.poll(() => canvas.evaluate(c => c.width)).toBe(before);
+      await assertPreview(multi);
+      await owner.page.getByRole('button', { name: 'الصفحة السابقة' }).click();
+      await expect(owner.page.getByText('صفحة 1 من 2', { exact: true })).toBeVisible();
+      expect(await assertPreview(multi)).toEqual(original);
+      await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+      await expect(canvas).toHaveCount(0);
+      expect(downloads).toEqual([]);
+    });
 
     // Deliberately abort only the next preview request to test the visible
     // network-error state. All successful byte checks use the real server.
