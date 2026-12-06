@@ -14,7 +14,11 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [zoom, setZoom] = useState(1.3)
-  const [ready, setReady] = useState(false)
+  // Readiness belongs to the exact rendered document/page/zoom, not the
+  // previous canvas. Invalidate synchronously when navigation changes state.
+  const [painted, setPainted] = useState<{ document: PdfDocument; page: number; zoom: number } | null>(null)
+  const ready = painted !== null && painted.document === document &&
+    painted.page === page && painted.zoom === zoom
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -23,7 +27,7 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
     setDocument(null)
     setError(null)
     setPage(1)
-    setReady(false)
+    setPainted(null)
     void (async () => {
       try {
         const blob = await api.getPdfPreview(noteId, attachmentId, controller.signal)
@@ -48,7 +52,7 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
     let cancelled = false
     let rendering: PdfRenderTask | undefined
     const element = canvas.current
-    setReady(false)
+    setPainted(null)
     // A detached canvas isolates an old asynchronous render from the visible one.
     const buffer = window.document.createElement('canvas')
     void (async () => {
@@ -64,7 +68,7 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
         const context = element.getContext('2d')
         if (!context) throw new Error('تعذر تهيئة لوحة معاينة PDF.')
         context.drawImage(buffer, 0, 0)
-        setReady(true)
+        setPainted({ document, page, zoom })
       } catch (reason) {
         if (!cancelled) {
           // Record only a technical category, never document bytes or contents.
@@ -90,7 +94,7 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
 
   if (error) return <div role="alert" className="space-y-3 p-4 text-center text-sm text-rose-300">
     <p>{error}</p>
-    <button type="button" onClick={() => { setDocument(null); setReady(false); setError(null); setAttempt(value => value + 1) }}
+    <button type="button" onClick={() => { setDocument(null); setPainted(null); setError(null); setAttempt(value => value + 1) }}
       className="rounded-lg border border-slate-600 px-3 py-2 text-slate-200">إعادة محاولة المعاينة</button>
   </div>
   if (!document) return <p role="status" className="p-4 text-sm text-slate-400">جارٍ تحميل ملف PDF...</p>
