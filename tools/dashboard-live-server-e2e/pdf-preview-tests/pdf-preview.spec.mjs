@@ -202,6 +202,30 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await owner.page.unroute(matchPreview, failOnce);
     }
     expect(downloads).toEqual([]);
+    await test.step('historical-only attachment through the same protected preview', async () => {
+      const legacyId = '88064402-0000-4000-8000-000000000001';
+      const historical = pdf('Historical synthetic document');
+      const legacyBase = '/api/internal/notes/' + legacyId + '/attachments';
+      const metadata = await json(page, legacyBase);
+      expect(metadata).toHaveLength(1);
+      expect(metadata[0]).toMatchObject({ id: 'primary', fileName: 'historical.pdf', fileSize: historical.length });
+      const response = await page.request.get(legacyBase + '/primary?preview=true');
+      expect(response.status()).toBe(200);
+      expect(response.headers()['content-type']).toContain('application/pdf');
+      expect(await response.body()).toEqual(historical);
+      expect((await guest.request.get(legacyBase + '/primary?preview=true')).status()).toBe(401);
+      expect((await foreign.page.request.get(legacyBase + '/primary?preview=true')).status()).toBe(404);
+      await page.goto('/?view=memos');
+      await page.getByPlaceholder('بحث بالرقم...').fill('88064402');
+      await page.getByRole('button', { name: '88064402', exact: true }).click();
+      await page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      const frame = page.locator('iframe[title="historical.pdf"]');
+      await expect(frame).toHaveAttribute('src', /^blob:/);
+      const url = await frame.getAttribute('src');
+      expect(Buffer.from(await page.evaluate(async u => Array.from(new Uint8Array(await (await fetch(u)).arrayBuffer())), url))).toEqual(historical);
+      await page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+      await expect(frame).toHaveCount(0);
+    });
     // Reviewer uses the same real modal from the review queue.
     await reviewer.page.goto('/?view=review');
     await reviewer.page.getByRole('row').filter({ has: reviewer.page.getByRole('cell', { name: number, exact: true }) }).click();
