@@ -489,10 +489,17 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     }
     return result
   },
-  async editOwnerDraft(id: string, command: OwnerDraftBody): Promise<{ id: string; status: string; updatedAt: string; message: string }> {
-    const result = await requestJson<{ id: string; status: string; updatedAt: string; message: string }>(`/api/internal/notes/${id}/draft`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
-    })
+  async editOwnerDraft(id: string, command: OwnerDraftBody, attachment?: File): Promise<{ id: string; status: string; updatedAt: string; message: string }> {
+    let init: RequestInit
+    if (attachment) {
+      const form = new FormData()
+      form.append('command', new Blob([JSON.stringify(command)], { type: 'application/json' }))
+      form.append('file', attachment)
+      init = { method: 'PUT', body: form }
+    } else {
+      init = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) }
+    }
+    const result = await requestJson<{ id: string; status: string; updatedAt: string; message: string }>(`/api/internal/notes/${id}/draft`, init)
     if (result?.id !== id || typeof result.updatedAt !== 'string' || !(command.saveAsDraft ? ['DRAFT', 'RETURNED_FOR_CORRECTION'] : ['COMPLETE', 'HAS_ERRORS']).includes(result.status)) {
       throw new ApiRequestError('تعذر تأكيد نتيجة التعديل. تحقق من المذكرة بعد إعادة التحميل.', 200, 'invalid_edit_result', null, 'invalid-response')
     }
