@@ -42,6 +42,27 @@ class InternalDashboardQualityControllerTest {
         verifyNoInteractions(reader);
     }
 
+    @Test void lineErrorsRequiresCompanyAndAdminAndReturnsDedicatedContract() throws Exception {
+        String path="/api/internal/dashboard/line-errors";
+        UUID company=UUID.randomUUID(),admin=UUID.randomUUID();
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        for(String role:List.of("DATA_ENTRY","REVIEWER","VIEWER")) {
+            actor(role,UUID.randomUUID());
+            mvc.perform(get(path).param("companyId",company.toString())).andExpect(status().isForbidden());
+        }
+        actor("ADMIN",admin);
+        mvc.perform(get(path)).andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("companyId",company.toString()).param("minSample","0")).andExpect(status().isBadRequest());
+        verifyNoInteractions(reader);
+        when(reader.lineErrors(eq(admin),any(DashboardSummaryCriteria.class),eq(1))).thenAnswer(call->
+            new DashboardLineErrors(call.getArgument(1),1,List.of()));
+        mvc.perform(get(path).param("companyId",company.toString()))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.effectiveFilters.companyId").value(company.toString()))
+            .andExpect(jsonPath("$.minSample").value(1)).andExpect(jsonPath("$.lines").isArray());
+    }
+
     @Test void invalidSampleDateAndStatusDoNotReachReader() throws Exception {
         actor("ADMIN",UUID.randomUUID());
         mvc.perform(get("/api/internal/dashboard/quality").param("minSample","0"))
