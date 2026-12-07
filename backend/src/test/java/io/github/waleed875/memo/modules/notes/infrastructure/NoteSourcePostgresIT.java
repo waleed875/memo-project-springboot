@@ -3,6 +3,7 @@ package io.github.waleed875.memo.modules.notes.infrastructure;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.waleed875.memo.modules.notes.application.NoteAccessDenied;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException;
 import io.github.waleed875.memo.modules.notes.application.NoteCreateConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteSourceStore;
 import io.github.waleed875.memo.modules.notes.domain.NoteAttachment;
@@ -71,7 +72,7 @@ class NoteSourcePostgresIT {
         factory.setProxyInterfaces(new Class<?>[]{NoteSourceStore.class});
         factory.afterPropertiesSet();
         store = (NoteSourceStore) factory.getObject();
-        jdbc.update("insert into auth.roles(id,code,name_ar) values (?,'ADMIN','مدير')", ROLE);
+        jdbc.update("insert into auth.roles(id,code,name_ar) values (?,'DATA_ENTRY','مدخل بيانات')", ROLE);
         jdbc.update("""
             insert into auth.users(id,username,password_hash,full_name,role_id)
             values (?,'owner','test-only','مالك',?),
@@ -98,6 +99,8 @@ class NoteSourcePostgresIT {
     }
 
     @BeforeEach void clear() {
+        jdbc.update("update auth.users set is_active=true");
+        jdbc.update("update core.notes set status='DRAFT'");
         jdbc.update("delete from audit.logs");
         jdbc.update("delete from core.note_source_exit_refs");
         jdbc.update("delete from core.note_source_invoices");
@@ -238,6 +241,50 @@ class NoteSourcePostgresIT {
         assertEquals(1L,count("audit.logs"));
         assertEquals(id,store.read(ENTRY,OWNER,true).orElseThrow().invoices().getFirst().id());
         assertArrayEquals(original,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,id));
+    }
+
+    @Test void sourceWritesRequireActiveOwnerRoleAndEditableState() {
+        store.save(ENTRY,OWNER,true,invoice());
+        jdbc.update("update core.notes set status='APPROVED' where id=?",ENTRY);
+        assertThrows(NoteCreateConflict.class,()->store.save(ENTRY,OWNER,true,loot()));
+        assertThrows(NoteCreateConflict.class,()->store.remove(ENTRY,OWNER,true));
+        jdbc.update("update core.notes set status='RETURNED_FOR_CORRECTION' where id=?",ENTRY);
+        assertThrows(MasterDataForbiddenException.class,()->store.save(ENTRY,OWNER,false,loot()));
+        jdbc.update("update auth.users set is_active=false where id=?",OWNER);
+        assertThrows(MasterDataForbiddenException.class,()->store.remove(ENTRY,OWNER,true));
+        assertEquals(1L,count("core.note_source_invoices"));
+        assertEquals(1L,count("audit.logs"));
+        jdbc.update("update auth.users set is_active=true where id=?",OWNER);
+        store.save(ENTRY,OWNER,true,loot());
+        assertEquals(NoteSourceType.Loot,store.read(ENTRY,OWNER,true).orElseThrow().sourceType());
+    }
+
+    private static String version(io.github.waleed875.memo.modules.notes.domain.NoteSourceView source) {
+        return source.id()+":"+source.updatedAt();
+    }
+    private static NoteSourceDraft withVersion(NoteSourceDraft draft,String token) {
+        return new NoteSourceDraft(draft.sourceType(),draft.otherDescription(),draft.lootDescription(),
+            draft.exitReferences(),draft.invoices(),token);
+    }
+
+    @Test void staleSourceSaveAndRemovalCannotOverwriteNewerSourceOrInvoiceBytes() {
+        store.save(ENTRY,OWNER,true,withVersion(invoice(),"absent"));
+        var first=store.read(ENTRY,OWNER,true).orElseThrow();
+        var row=first.invoices().getFirst();
+        byte[] original=jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,row.id());
+        var edit=new NoteSourceDraft(NoteSourceType.Invoice,null,null,List.of(),List.of(
+            new NoteSourceDraft.Invoice("INV-8",null,"new destination",null,row.id())));
+        store.save(ENTRY,OWNER,true,withVersion(edit,version(first)));
+        var latest=store.read(ENTRY,OWNER,true).orElseThrow();
+        assertNotEquals(version(first),version(latest));
+        assertThrows(NoteCreateConflict.class,()->store.save(ENTRY,OWNER,true,withVersion(loot(),version(first))));
+        assertThrows(NoteCreateConflict.class,()->store.save(ENTRY,OWNER,true,withVersion(loot(),"absent")));
+        assertThrows(NoteCreateConflict.class,()->store.remove(ENTRY,OWNER,true,version(first)));
+        assertArrayEquals(original,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,row.id()));
+        assertEquals(2L,count("audit.logs"));
+        store.remove(ENTRY,OWNER,true,version(latest));
+        assertEquals(0L,count("core.note_sources"));
+        assertThrows(NoteCreateConflict.class,()->store.save(ENTRY,OWNER,true,withVersion(loot(),version(latest))));
     }
 
     @Test void removalDeletesPayloadAndAuditsOldSnapshot() {

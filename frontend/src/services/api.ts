@@ -636,8 +636,9 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   unlinkNotes(id: string, relatedNoteId: string): Promise<void> {
     return requestJson<void>(`/api/notes/${id}/unlink/${relatedNoteId}`, { method: 'DELETE' })
   },
-  getNoteSource(id: string): Promise<NoteSourceModel | null> {
-    return requestJson<NoteSourceModel | null>(`/api/notes/${id}/source`)
+  async getNoteSource(id: string): Promise<NoteSourceModel | null> {
+    const query = import.meta.env.VITE_MEMO_BACKEND === 'spring' ? '?versioned=true' : ''
+    return (await requestJson<NoteSourceModel | null>(`/api/notes/${id}/source${query}`)) ?? null
   },
   saveNoteSource(id: string, request: SaveNoteSourceRequest): Promise<{ message: string }> {
     return requestJson<{ message: string }>(`/api/notes/${id}/source`, {
@@ -646,8 +647,9 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify(request),
     })
   },
-  removeNoteSource(id: string): Promise<{ message: string }> {
-    return requestJson<{ message: string }>(`/api/notes/${id}/source`, { method: 'DELETE' })
+  removeNoteSource(id: string, expectedSourceVersion?: string): Promise<{ message: string }> {
+    const query = expectedSourceVersion === undefined ? '' : `?expectedSourceVersion=${encodeURIComponent(expectedSourceVersion)}`
+    return requestJson<{ message: string }>(`/api/notes/${id}/source${query}`, { method: 'DELETE' })
   },
   getNoteSourceInvoiceAttachmentUrl(id: string, invoiceId: string, download = false): string {
     return `/api/notes/${id}/source/invoices/${invoiceId}/attachment${download ? '?download=true' : ''}`

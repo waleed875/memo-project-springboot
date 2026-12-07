@@ -97,6 +97,20 @@ class NoteSourceControllerTest {
         verifyNoMoreInteractions(store);
     }
 
+    @Test void sourceSaveAndDeleteForwardExplicitVersion() throws Exception {
+        UUID actor=UUID.randomUUID(), note=UUID.randomUUID();
+        user(actor,"ADMIN");
+        mvc.perform(post(path(note)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"sourceType\":\"Loot\",\"lootDescription\":\"غنائم\",\"expectedSourceVersion\":\"absent\"}"))
+            .andExpect(status().isOk());
+        var capture = org.mockito.ArgumentCaptor.forClass(NoteSourceDraft.class);
+        verify(store).save(eq(note),eq(actor),eq(false),capture.capture());
+        org.junit.jupiter.api.Assertions.assertEquals("absent",capture.getValue().expectedSourceVersion());
+        mvc.perform(delete(path(note)).with(csrf()).param("expectedSourceVersion","stale"))
+            .andExpect(status().isOk());
+        verify(store).remove(note,actor,false,"stale");
+    }
+
     @Test void malformedSourcePayloadFailsBeforeRepositoryWrite() throws Exception {
         user(UUID.randomUUID(),"ADMIN");
         UUID note = UUID.randomUUID();
@@ -118,6 +132,7 @@ class NoteSourceControllerTest {
         user(other,"DATA_ENTRY");
         when(store.read(eq(note),eq(other),eq(true))).thenReturn(Optional.empty());
         mvc.perform(get(path(note))).andExpect(status().isOk());
+        mvc.perform(get(path(note)).param("versioned","true")).andExpect(status().isNoContent());
     }
 
     @Test void invoiceAttachmentDownloadRemainsExplicitlyUnavailable() throws Exception {

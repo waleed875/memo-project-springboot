@@ -58,11 +58,16 @@ public final class NoteSourceService {
     }
 
     public void remove(UserProfile actor, UUID noteId) {
+        remove(actor, noteId, null);
+    }
+
+    public void remove(UserProfile actor, UUID noteId, String expectedSourceVersion) {
         Actor current = authenticate(actor);
         if (current.role() != MemoRole.ADMIN && current.role() != MemoRole.DATA_ENTRY) {
             throw new MasterDataForbiddenException();
         }
         gate.requireWritable();
-        store.remove(noteId, current.id(), current.role() == MemoRole.DATA_ENTRY);
+        if (expectedSourceVersion == null) store.remove(noteId, current.id(), current.role() == MemoRole.DATA_ENTRY);
+        else store.remove(noteId, current.id(), current.role() == MemoRole.DATA_ENTRY, expectedSourceVersion);
     }
 }
