@@ -25,6 +25,7 @@ import { OfflineBanner } from '../../components/OfflineBanner'
 import { DashboardSnapshotError } from '../../components/DashboardSnapshotError'
 import { SkeletonLoader } from '../../components/SkeletonLoader'
 import { useDashboardData } from '../../hooks/useDashboardData'
+import { LineErrorsPanel } from '../company/LineErrorsPanel'
 import { useChartTheme } from '../../hooks/useChartTheme'
 import { t, translateStatus } from '../../i18n'
 import { useLanguage } from '../../i18n/LanguageProvider'
@@ -228,7 +229,10 @@ export function CentralDashboard({ config, onEditConnection }: CentralDashboardP
             {activeTab === 'general' && <GeneralTab data={data} />}
             {activeTab === 'program' && <ProgramTab data={data} />}
             {activeTab === 'companies' && (
-              <CompaniesTab data={data} lookups={lookups} filters={filters} onChange={setFilters} />
+              <>
+                <CompaniesTab data={data} lookups={lookups} filters={filters} onChange={setFilters} />
+                {import.meta.env.VITE_MEMO_BACKEND === 'spring' && filters.companyId && <LineErrorsPanel filters={filters} refreshKey={data.generatedAt} />}
+              </>
             )}
             {activeTab === 'review' && (import.meta.env.VITE_MEMO_BACKEND === 'spring'
               ? <p role="status" className="central-section">طابور التدقيق التحليلي غير متاح بعد في نسخة Spring Boot. استخدم طابور التدقيق من القائمة الرئيسية.</p>
