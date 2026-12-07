@@ -16,9 +16,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class JdbcAdminUserStore implements AdminUserStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private final io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate;
 
-    public JdbcAdminUserStore(JdbcTemplate jdbc, PlatformTransactionManager manager) {
+    public JdbcAdminUserStore(JdbcTemplate jdbc, PlatformTransactionManager manager,
+            io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
         this.tx = new TransactionTemplate(manager);
     }
 
@@ -60,6 +63,7 @@ public class JdbcAdminUserStore implements AdminUserStore {
         if (!Boolean.TRUE.equals(allowed)) {
             throw new io.github.waleed875.memo.modules.identity.application.AdminOnlyOperation();
         }
+        gate.requireWritable();
     }
 
     private String activeRole(UUID roleId) {
