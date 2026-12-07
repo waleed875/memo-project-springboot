@@ -381,7 +381,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
         isOpen={Boolean(viewNoteId)}
         noteId={viewNoteId}
         onClose={() => setViewNoteId(null)}
-        onEditNote={(id) => {
+        onEditNote={spring ? undefined : (id) => {
           setViewNoteId(null);
           setEditorNoteId(id);
         }}
