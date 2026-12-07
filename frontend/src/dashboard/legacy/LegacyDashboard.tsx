@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type SetupConfig } from '../../services/api'
 import { loadFiltersFromUrlOrSaved, persistFilters, sanitizeFiltersAgainstLookups } from '../../components/FilterBar'
 import { useDashboardData } from '../../hooks/useDashboardData'
+import { LineErrorsPanel } from '../company/LineErrorsPanel'
 import type { CompanyTopItem, DashboardFilters, DashboardLookups, DashboardSnapshot } from '../../types/dashboard'
 import { Header } from '../../components/Header'
 import { FilterBar } from '../../components/FilterBar'
@@ -265,6 +266,7 @@ export function LegacyDashboard({ config, onEditConnection }: LegacyDashboardPro
                   </LegacySectionPanel>
                 )}
             </div>
+            {import.meta.env.VITE_MEMO_BACKEND === 'spring' && (showAllSections || activeSection === 'workflow') && (filters.companyId ? <LineErrorsPanel filters={filters} refreshKey={data.generatedAt} /> : <p className="app-surface rounded-xl p-4 app-text-muted">اختر شركة لعرض أعلى الأخطاء لكل خط إنتاج.</p>)}
           </>
         ) : isLoading ? (
           <SkeletonLoader />
