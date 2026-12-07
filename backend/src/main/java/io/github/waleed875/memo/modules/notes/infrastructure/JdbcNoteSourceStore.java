@@ -74,6 +74,26 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
         return ids.isEmpty() ? null : ids.get(0);
     }
 
+    private void requireSourceVersion(UUID sourceId, String expected) {
+        // Legacy callers do not submit a precondition; the React Spring client does.
+        if (expected == null) return;
+        if (sourceId == null && "absent".equals(expected)) return;
+        if (sourceId != null && expected.length() > 37 && expected.length() <= 100
+            && expected.charAt(36) == ':') {
+            try {
+                UUID expectedId = UUID.fromString(expected.substring(0, 36));
+                LocalDateTime revision = LocalDateTime.parse(expected.substring(37));
+                LocalDateTime actual = jdbc.queryForObject(
+                    "select updated_at from core.note_sources where id=? for update",
+                    LocalDateTime.class, sourceId);
+                if (sourceId.equals(expectedId) && revision.equals(actual)) return;
+            } catch (IllegalArgumentException | java.time.format.DateTimeParseException invalid) {
+                // Treat malformed or stale tokens identically.
+            }
+        }
+        throw new NoteCreateConflict("تغير مصدر المذكرة. أعد تحميل المصدر قبل الحفظ أو الإزالة.");
+    }
+
     /** Safe structured audit snapshot; never embeds invoice attachment bytes. */
     private String snapshot(UUID sourceId) {
         if (sourceId == null) return null;
@@ -190,6 +210,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
         }
 
         UUID oldId = sourceId(noteId);
+        requireSourceVersion(oldId, draft.expectedSourceVersion());
         String before = snapshot(oldId);
         // Existing invoice IDs are scoped to this exact source. Reject stale,
         // foreign or duplicate identities before changing any source rows.
@@ -212,7 +233,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
             on conflict (note_id) do update set
                 source_type = excluded.source_type,
                 other_description = excluded.other_description,
-                updated_at = now()
+                updated_at = greatest(clock_timestamp()::timestamp, core.note_sources.updated_at + interval '1 microsecond')
             returning id
             """, UUID.class, noteId, draft.sourceType().name().toUpperCase(
                 java.util.Locale.ROOT),
@@ -293,6 +314,12 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Override
     @Transactional
     public void remove(UUID noteId, UUID actor, boolean ownOnly) {
+        remove(noteId, actor, ownOnly, null);
+    }
+
+    @Override
+    @Transactional
+    public void remove(UUID noteId, UUID actor, boolean ownOnly, String expectedSourceVersion) {
         requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
         NoteScope scope = note(noteId, actor, ownOnly, true);
@@ -300,6 +327,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
             throw new NoteCreateConflict("يمكن إزالة مصادر مذكرات الإدخال فقط.");
         }
         UUID source = sourceId(noteId);
+        requireSourceVersion(source, expectedSourceVersion);
         if (source == null) throw new NoteCreateConflict("مصدر المذكرة غير موجود.");
         String before = snapshot(source);
         jdbc.update("delete from core.note_sources where id = ?", source);
