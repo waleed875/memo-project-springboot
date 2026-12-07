@@ -132,6 +132,19 @@ test('live company line error ranking matches persisted field values and filters
     await expect(firstCard).toContainText('توجد أخطاء لكن لا يوجد بند يحقق الحد الأدنى للعينة.');
     await page.goto('/?view=central&centralTab=companies&'+query.slice(1));
     await expect(panel.getByRole('article',{name:a.name+' — '+first.name,exact:true})).toBeVisible();
+    const monthly=await json(page,'/api/internal/dashboard/company-monthly'+query);
+    expect(monthly).toHaveLength(1);
+    expect(monthly[0]).toMatchObject({monthStart:'2026-11-01',totalNotes:4,applicableReviewedItems:4*fields.length,errorItems:2,correctItems:4*fields.length-2});
+    const canonical=await json(page,'/api/internal/dashboard/company-metrics'+query);
+    expect(monthly[0].itemQualityPercentage).toBe(canonical.companyMetrics.itemQualityPercentage);
+    const monthlyTable=page.getByRole('table',{name:'الجودة الشهرية حسب الفترة'});
+    const month=monthlyTable.getByRole('row').filter({has:monthlyTable.getByRole('rowheader',{name:'2026/11',exact:true})});
+    await expect(month).toContainText(String(monthly[0].itemQualityPercentage)+'%');
+    await expect(month).toContainText('50%'); // two clean notes out of four eligible
+    const filteredMonthly=await json(page,'/api/internal/dashboard/company-monthly'+query+'&factoryId='+a.id+'&productionLineId='+first.id);
+    expect(filteredMonthly[0]).toMatchObject({totalNotes:2,errorItems:1,applicableReviewedItems:2*fields.length});
+    expect((await owner.page.request.get('/api/internal/dashboard/company-monthly'+query)).status()).toBe(403);
+
     await page.goto('/?view=analytics&companyId='+foreign.id+'&dateBasis=ArrivalDate&from=2026-11-24&to=2026-11-24');
     await page.locator('#legacy-tab-workflow').click();
     await expect(card(f.name,outside.name)).toBeVisible();
