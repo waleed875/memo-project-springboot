@@ -120,6 +120,31 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
             requiredCorrect(), attachment, before, after);
     }
 
+    @Test void correctionWithTransferAndExitKeepsExitSourceSeparate() throws Exception {
+        var path = java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Path.of("..").resolve(path);
+        String migration = java.nio.file.Files.readString(path);
+        UUID transferType = jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID id=note(entryType,"RETURNED_FOR_CORRECTION"), x=note(exitType,"COMPLETE"), t=note(transferType,"COMPLETE");
+        jdbc.update("update core.notes set return_reason='fix transfer link' where id=?",id);
+        var cmd=command(id,List.of(),List.of(x,t),null);
+        assertThrows(io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException.class,()->service.edit(actor,cmd));
+        assertEquals(0,links(id));
+        var tx=new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            try {
+                jdbc.execute(migration);
+                service.edit(actor,cmd);
+                assertEquals(2,links(id));
+                assertEquals(1,sourceRefs(id));
+                assertEquals("COMPLETE",jdbc.queryForObject("select status from core.notes where id=?",String.class,id));
+            } finally { status.setRollbackOnly(); }
+        });
+        assertEquals(0,links(id));
+        assertEquals("RETURNED_FOR_CORRECTION",jdbc.queryForObject("select status from core.notes where id=?",String.class,id));
+    }
+
     @Test void resubmitWithAttachmentAndLinkedExitIsOneAtomicUpdate() {
         UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
         UUID exit = note(exitType, "COMPLETE");
