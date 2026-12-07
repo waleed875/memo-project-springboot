@@ -1418,7 +1418,7 @@ export const MasterDataPage: React.FC = () => {
               type="text"
               required
               disabled={!fieldModal.isNew}
-              maxLength={50}
+              maxLength={80}
               value={fieldModal.fieldCode}
               onChange={(e) => setFieldModal({ ...fieldModal, fieldCode: e.target.value.toUpperCase() })}
               placeholder="مثال: VISUAL_DEFECTS"
@@ -1431,7 +1431,7 @@ export const MasterDataPage: React.FC = () => {
             <input
               type="text"
               required
-              maxLength={200}
+              maxLength={150}
               value={fieldModal.fieldNameAr}
               onChange={(e) => setFieldModal({ ...fieldModal, fieldNameAr: e.target.value })}
               placeholder="مثال: سلامة التغليف الخارجي واللصاقة"
