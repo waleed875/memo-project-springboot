@@ -275,6 +275,32 @@ class LegacyFullSchemaNoteCreateParityTest {
     }
 
     @Test
+    void transferCreateWithMixedLinksIsAtomicAndReplaySafeWhenCapabilityInstalled() throws Exception {
+        var path = java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Path.of("..").resolve(path);
+        String migration = java.nio.file.Files.readString(path);
+        UUID transferType = jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID transfer = exitTarget(), exit = exitTarget();
+        jdbc.update("update core.notes set note_type_id=? where id=?",transferType,transfer);
+        var cmd = command(true,false,List.of(exit,transfer),List.of());
+        assertThrows(NoteCreateConflict.class,()->service.create(actor,cmd));
+        assertNoCreatedSideEffects(cmd);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            try {
+                jdbc.execute(migration);
+                assertEquals(cmd.noteId(),service.create(actor,cmd));
+                assertEquals(2,physicalLinks(cmd.noteId()));
+                assertEquals(1,sourceReferences(cmd.noteId()));
+                assertEquals(cmd.noteId(),service.create(actor,cmd));
+                assertEquals(2,physicalLinks(cmd.noteId()));
+            } finally { status.setRollbackOnly(); }
+        });
+        assertNoCreatedSideEffects(cmd);
+    }
+
+    @Test
     void createLinkSearchAndMultiLinkSaveUseOriginalCompanyAndAvailabilityRules() {
         UUID first = exitTarget(), second = exitTarget();
         var reader = new JdbcCreateNoteLinkCandidateReader(new NamedParameterJdbcTemplate(jdbc.getDataSource()));
