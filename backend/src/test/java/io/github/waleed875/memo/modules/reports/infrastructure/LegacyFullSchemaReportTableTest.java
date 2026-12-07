@@ -23,6 +23,8 @@ import org.springframework.transaction.interceptor.TransactionProxyFactoryBean;
 class LegacyFullSchemaReportTableTest {
     private JdbcTemplate jdbc;
     private ReportTableReader reader;
+    private CompanyDetailedReportService companyReports;
+    private io.github.waleed875.memo.modules.dashboard.application.DashboardCompanyMetricsReader metrics;
     private UUID admin,owner,other,company,foreignCompany,type,factory,line;
     private UUID matched,created,resend,deleted,foreign;
     private LocalDate today;
@@ -37,6 +39,16 @@ class LegacyFullSchemaReportTableTest {
         proxy.setProxyInterfaces(new Class<?>[]{ReportTableReader.class});
         proxy.afterPropertiesSet();
         reader=(ReportTableReader)proxy.getObject();
+        var named=new NamedParameterJdbcTemplate(ds);
+        metrics=new io.github.waleed875.memo.modules.dashboard.infrastructure.JdbcDashboardCompanyMetricsReader(named);
+        var companyProxy=new TransactionProxyFactoryBean();
+        companyProxy.setTarget(new JdbcCompanyDetailedReportReader(named,metrics,new JdbcReportIdentityStore(jdbc)));
+        companyProxy.setTransactionManager(new JdbcTransactionManager(ds));
+        companyProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        companyProxy.setProxyInterfaces(new Class<?>[]{CompanyDetailedReportReader.class});
+        companyProxy.afterPropertiesSet();
+        companyReports=new CompanyDetailedReportService((CompanyDetailedReportReader)companyProxy.getObject(),
+            Clock.system(ZoneId.of("Asia/Damascus")));
         admin=jdbc.queryForObject("select u.id from auth.users u join auth.roles r on r.id=u.role_id where r.code='ADMIN' and u.is_active and not u.is_deleted order by u.created_at limit 1",UUID.class);
         type=jdbc.queryForObject("select id from core.note_types where code='ENTRY'",UUID.class);
         today=jdbc.queryForObject("select current_date",LocalDate.class);
@@ -103,6 +115,37 @@ class LegacyFullSchemaReportTableTest {
         jdbc.update("update auth.users set is_active=false where id=?",owner);
         assertThrows(MasterDataForbiddenException.class,()->read(owner,"MemoLogExport",scope));
     }
+    @Test void companyDocumentReusesCanonicalMetricsIdentityAndSixMonthScope() {
+        var actor=new UserProfile(admin,"admin","Administrator","ADMIN");
+        var filter=new ReportFilter(today,today,"ArrivalDate",company,null,null,null,null,null,null,null,null);
+        var report=companyReports.read(actor,filter,"تقرير الشركة","10",null,null,null,"المدير",null,"0");
+        assertEquals(company,report.companyId());
+        assertEquals(3,report.metrics().totalNotes());
+        var criteria=new io.github.waleed875.memo.modules.dashboard.application.DashboardSummaryCriteria(
+            today,today,"ArrivalDate",company,null,null,null,null,null);
+        assertEquals(metrics.read(admin,criteria,null).companyMetrics(),report.metrics());
+        assertEquals(1,report.factoryCount());
+        assertEquals(3,report.factories().getFirst().totalNotes());
+        assertEquals(6,report.monthly().size());
+        assertEquals(3,report.monthly().getLast().totalNotes());
+        assertEquals(report.metrics().itemQualityPercentage(),report.monthly().getLast().itemQualityPercentage());
+        assertEquals(java.math.BigDecimal.ZERO,report.issue().formEfficiencyIndex());
+        assertEquals(report.identity().defaultCity(),report.issue().city());
+        assertEquals(report.identity().issuingEntityName(),report.issue().issuerName());
+        assertEquals("10",report.issue().letterNumber());
+        var cutoff=new ReportFilter(today,today,"ArrivalDate",company,null,null,null,null,today.minusDays(1),null,null,null);
+        var excluded=companyReports.read(actor,cutoff,null,null,null,null,null,null,null,null);
+        assertEquals(0,excluded.metrics().totalNotes());
+        assertNull(excluded.metrics().linkEfficiencyPercentage());
+        assertEquals(0,excluded.factoryCount());
+        assertTrue(excluded.factories().isEmpty());
+        assertTrue(excluded.fieldErrors().isEmpty());
+        assertEquals(0,excluded.monthly().getLast().totalNotes());
+        assertNull(excluded.monthly().getLast().itemQualityPercentage());
+        assertThrows(MasterDataForbiddenException.class,()->companyReports.read(
+            new UserProfile(owner,"entry","Entry","DATA_ENTRY"),filter,null,null,null,null,null,null,null,null));
+    }
+
     @Test void incidentReportUsesAffectedReferenceAndRedactsForeignCounterparts() {
         var scope=scope(null,"ArrivalDate",today,today,null);
         var result=read(admin,"Duplicates",scope);

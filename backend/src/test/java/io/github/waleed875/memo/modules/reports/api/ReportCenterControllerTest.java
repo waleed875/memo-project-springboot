@@ -25,6 +25,7 @@ class ReportCenterControllerTest {
     @MockitoBean ReportIdentityStore store;
     @MockitoBean io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate gate;
     @MockitoBean ReportTableReader reader;
+    @MockitoBean CompanyDetailedReportReader companyReader;
     private final UUID id=UUID.randomUUID();
     private static final String PATH="/api/reports/identity-settings";
     private void actor(String role) {
@@ -47,6 +48,34 @@ class ReportCenterControllerTest {
                 .andExpect(jsonPath("$.republicNameArabic").value("الجمهورية العربية السورية"));
         }
     }
+    @Test void companyDocumentRequiresAdminAndValidScopeAndManualEfficiency() throws Exception {
+        String path="/api/dashboard/company-report.data";
+        UUID company=UUID.randomUUID();
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        actor("DATA_ENTRY");
+        mvc.perform(get(path).param("companyId",company.toString())).andExpect(status().isForbidden());
+        actor("ADMIN");
+        mvc.perform(get(path)).andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("companyId",company.toString()).param("factoryId",UUID.randomUUID().toString()))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("companyId",company.toString()).param("formEfficiency","101"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(companyReader);
+        when(companyReader.read(eq(id),any(ReportFilter.class),any(CompanyDetailedReport.Issue.class)))
+            .thenAnswer(inv->{
+                ReportFilter filter=inv.getArgument(1);
+                CompanyDetailedReport.Issue issue=inv.getArgument(2);
+                return new CompanyDetailedReport(company,"Test","Memo","Scope",null,0,filter.from(),filter.to(),
+                    filter.dateBasis(),filter.entryCutoffDate(),null,issue,ReportIdentity.defaults(),java.util.List.of(),java.util.List.of(),java.util.List.of());
+            });
+        mvc.perform(get(path).param("companyId",company.toString()).param("from","2026-11-01").param("to","2026-11-30").param("formEfficiency","0"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.companyId").value(company.toString()))
+            .andExpect(jsonPath("$.issue.formEfficiencyIndex").value(0))
+            .andExpect(jsonPath("$.identity.republicNameArabic").value("الجمهورية العربية السورية"));
+    }
+
     @Test void tabularPreviewUsesExactCatalogKeysAndValidatedScope() throws Exception {
         String path="/api/reports/MemoLogExport/data";
         when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
