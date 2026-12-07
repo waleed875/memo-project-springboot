@@ -42,7 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/internal/notes")
 public final class NoteCreateCommandController {
     private static final Set<String> ROOT = Set.of(
-        "operationId", "noteId", "candidate", "notes", "relatedNoteIds", "duplicateResolution");
+        "operationId", "noteId", "candidate", "notes", "relatedNoteIds", "duplicateResolution", "isLoot", "isInvoice");
     private static final Set<String> CANDIDATE = Set.of(
         "noteNumber", "companyId", "noteTypeId", "factoryId", "productionLineId",
         "writingDate", "arrivalAt", "saveAsDraft", "markAllIndicatorsCorrect", "fieldValues");
@@ -92,7 +92,7 @@ public final class NoteCreateCommandController {
         return new NoteCreateCommand(
             uuid(root.get("operationId"), true), uuid(root.get("noteId"), true),
             candidate, string(root.get("notes"), false), null,
-            links(root.get("relatedNoteIds")), decision);
+            links(root.get("relatedNoteIds")), decision, flag(root.get("isLoot")), flag(root.get("isInvoice")));
     }
 
     /** Strict tree decoding avoids Jackson's default ignore-unknown-properties behavior. */
