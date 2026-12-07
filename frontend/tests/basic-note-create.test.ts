@@ -45,12 +45,26 @@ describe('restricted basic note create', () => {
     expect(() => prepareBasicCreate({ ...input(), saveAsDraft: false }, first)).toThrow('غير مؤكدة')
   })
   it.each([
-    { isLoot: true }, { isInvoice: true }, { relatedNoteIds: ['target'] },
+    { relatedNoteIds: ['target'] },
     { duplicateReason: 'سبب' }, { attachmentFileName: 'example.pdf' },
   ])('rejects unsupported input %j before creating a command', flags => {
     const current = input()
     Object.assign(current.note, flags)
     expect(() => prepareBasicCreate(current, null)).toThrow('غير متاح')
+  })
+  it.each(['isLoot','isInvoice'] as const)('preserves %s and protects retry identity', flag => {
+    const current = input()
+    current.note[flag] = true
+    const attempt = prepareBasicCreate(current, null)
+    expect(attempt.command[flag]).toBe(true)
+    expect(prepareBasicCreate(current, attempt)).toBe(attempt)
+    expect(() => prepareBasicCreate(input(), attempt)).toThrow('غير مؤكدة')
+  })
+  it('rejects mutually exclusive flags', () => {
+    const current = input()
+    current.note.isLoot = true
+    current.note.isInvoice = true
+    expect(() => basicCreateBody(current)).toThrow('لا يمكن جمع')
   })
   it('rejects pending media and known duplicates rather than silently dropping them', () => {
     expect(() => prepareBasicCreate({ ...input(), selectedFileCount: 1 }, null)).toThrow('المرفقات')
