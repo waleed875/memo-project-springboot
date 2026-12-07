@@ -86,6 +86,34 @@ describe('restricted basic note create', () => {
     expect(() => prepareBasicCreate({ ...input(), selectedFileCount: 1 }, null)).toThrow('المرفقات')
     expect(() => prepareBasicCreate({ ...input(), duplicateDetected: true }, null)).toThrow('مكرر')
   })
+  it('retains exactly the original immutable file across uncertain retries', () => {
+    const file = new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })
+    const current = { ...input(), selectedFileCount: 1, selectedFile: file }
+    const attempt = prepareBasicCreate(current, null)
+    expect(attempt.attachment).toBe(file)
+    expect(prepareBasicCreate(current, attempt)).toBe(attempt)
+    expect(() => prepareBasicCreate({ ...current, selectedFile: new File(['different'], 'scan.pdf') }, attempt)).toThrow('غير مؤكدة')
+    expect(() => prepareBasicCreate({ ...input(), selectedFileCount: 2, selectedFile: file }, null)).toThrow('مرفقاً واحداً')
+    expect(() => prepareBasicCreate({ ...input(), selectedFileCount: 1, selectedFile: new File([], 'empty.pdf') }, null)).toThrow('فارغ')
+  })
+  it('sends command and binary file together without setting a multipart boundary manually', async () => {
+    const file = new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })
+    const { command } = prepareBasicCreate({ ...input(), selectedFileCount: 1, selectedFile: file }, null)
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === '/api/admin/csrf') return new Response(JSON.stringify({ token: 'test-csrf' }))
+      return new Response(JSON.stringify({ id: command.noteId, message: 'saved' }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await api.createBasicNote(command, file)).id).toBe(command.noteId)
+    const call = fetchMock.mock.calls.find(([url]) => url === '/api/internal/notes')
+    expect(call).toBeDefined()
+    const init = call![1] as RequestInit
+    const form = init.body as FormData
+    expect(form.get('file')).toBe(file)
+    expect((form.get('command') as Blob).type).toBe('application/json')
+    expect(new Headers(init.headers).has('Content-Type')).toBe(false)
+    expect(new Headers(init.headers).get('X-CSRF-TOKEN')).toBe('test-csrf')
+  })
   it('uses the authenticated CSRF-protected internal route and validates returned identity', async () => {
     const { command } = prepareBasicCreate(input(), null)
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {

@@ -10,10 +10,14 @@ import io.github.waleed875.memo.modules.notes.application.NoteCreateService;
 import io.github.waleed875.memo.modules.notes.application.NoteDuplicateClassification;
 import io.github.waleed875.memo.modules.notes.application.NoteDuplicateResolution;
 import io.github.waleed875.memo.modules.notes.domain.IndicatorValue;
+import io.github.waleed875.memo.modules.notes.domain.NoteAttachment;
+import io.github.waleed875.memo.modules.notes.domain.NoteAttachmentPolicy;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveCandidate;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
 import io.github.waleed875.memo.platform.security.SessionUserResolver;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -28,6 +32,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -59,6 +65,35 @@ public final class NoteCreateCommandController {
                                       HttpServletRequest request) {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
         NoteCreateCommand command = parse(payload);
+        UUID id = service.create(actor, command);
+        return Map.of("id", id, "message", "تم حفظ المذكرة بنجاح.");
+    }
+
+    /** Same create transaction and operation identity, with one bounded binary attachment. */
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> createWithAttachment(
+        @RequestPart("command") Map<String, Object> payload,
+        @RequestPart("file") MultipartFile file,
+        HttpServletRequest request
+    ) throws IOException, ServletException {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        if (!"ADMIN".equals(actor.role()) && !"DATA_ENTRY".equals(actor.role()))
+            throw new MasterDataForbiddenException();
+
+        // Reject additional/duplicate parts rather than silently dropping another file.
+        var parts = request.getParts();
+        if (parts.size() != 2
+            || parts.stream().filter(p -> "command".equals(p.getName())).count() != 1
+            || parts.stream().filter(p -> "file".equals(p.getName())).count() != 1)
+            throw invalid("يجب إرسال بيانات المذكرة ومرفق واحد فقط.");
+        NoteCreateCommand base = parse(payload);
+        if (file.isEmpty() || file.getSize() > NoteAttachmentPolicy.MAX_BYTES)
+            throw invalid("الملف فارغ أو يتجاوز 10 ميغابايت.");
+        NoteAttachment attachment = new NoteAttachment(file.getOriginalFilename(), file.getBytes());
+        NoteAttachmentPolicy.validate(attachment);
+        NoteCreateCommand command = new NoteCreateCommand(base.operationId(), base.noteId(),
+            base.candidate(), base.notes(), attachment, base.relatedNoteIds(), base.resolution(),
+            base.isLoot(), base.isInvoice());
         UUID id = service.create(actor, command);
         return Map.of("id", id, "message", "تم حفظ المذكرة بنجاح.");
     }
