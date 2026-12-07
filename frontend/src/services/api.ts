@@ -614,13 +614,46 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     return `/api/notes/${id}/source/invoices/${invoiceId}/attachment${download ? '?download=true' : ''}`
   },
   getAttachmentUrl(id: string, attachmentId?: string, download = false): string {
+    if (import.meta.env.VITE_MEMO_BACKEND === 'spring') {
+      return `/api/internal/notes/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId || 'primary')}`
+    }
     const base = attachmentId
       ? `/api/notes/${id}/attachments/${attachmentId}`
       : `/api/notes/${id}/attachment`
     return download ? `${base}?download=true` : base
   },
   getNoteAttachments(id: string): Promise<NoteAttachmentModel[]> {
-    return requestJson<NoteAttachmentModel[]>(`/api/notes/${id}/attachments`)
+    const base = import.meta.env.VITE_MEMO_BACKEND === 'spring' ? '/api/internal/notes' : '/api/notes'
+    return requestJson<NoteAttachmentModel[]>(`${base}/${encodeURIComponent(id)}/attachments`)
+  },
+  async getPdfPreview(id: string, attachmentId: string, signal: AbortSignal): Promise<Blob> {
+    const url = `/api/internal/notes/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}?preview=true`
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal })
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403 || response.status === 404) {
+        throw new Error('المرفق غير متاح أو لا تملك صلاحية الوصول إليه.')
+      }
+      if (response.status === 415) throw new Error('الملف ليس مستند PDF صالحاً للمعاينة.')
+      throw new Error('تعذر تحميل ملف PDF.')
+    }
+    const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+    const limit = 10 * 1024 * 1024
+    if (mime !== 'application/pdf' || Number(response.headers.get('Content-Length')) > limit) {
+      throw new Error('نوع المرفق أو حجمه غير صالح للمعاينة.')
+    }
+    const blob = await response.blob()
+    if (!blob.size || blob.size > limit) throw new Error('حجم ملف PDF غير صالح للمعاينة.')
+    if (await blob.slice(0, 5).text() !== '%PDF-') throw new Error('محتوى الملف لا يطابق PDF.')
+    return new Blob([blob], { type: 'application/pdf' })
+  },
+  uploadAdminAttachment(id: string, expectedUpdatedAt: string, file: File): Promise<{ id: string; updatedAt: string; contentType: string; fileSize: number; message: string }> {
+    const form = new FormData()
+    form.append('expectedUpdatedAt', expectedUpdatedAt)
+    form.append('file', file)
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments`, { method: 'POST', body: form })
+  },
+  deleteAdminAttachment(id: string, attachmentId: string, expectedUpdatedAt: string): Promise<{ id: string; updatedAt: string; message: string }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments/${encodeURIComponent(attachmentId)}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`, { method: 'DELETE' })
   },
   async uploadAttachment(id: string, file: File): Promise<{ fileName: string; contentType: string; size: number; message: string }> {
     const form = new FormData()

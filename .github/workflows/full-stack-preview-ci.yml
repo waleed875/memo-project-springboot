@@ -8,6 +8,7 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'database/migrations/**'
+      - 'database/spring-migrations/**'
       - 'deploy/**'
       - 'tools/dashboard-live-server-e2e/**'
       - '.github/workflows/full-stack-preview-ci.yml'
@@ -16,6 +17,7 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'database/migrations/**'
+      - 'database/spring-migrations/**'
       - 'deploy/**'
       - 'tools/dashboard-live-server-e2e/**'
       - '.github/workflows/full-stack-preview-ci.yml'
@@ -40,12 +42,47 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - name: Build backend JAR with cached Maven dependencies
         run: mvn -B -ntp -f backend/pom.xml -DskipTests package
+      - name: Check Linux bootstrap syntax and argument validation
+        shell: bash
+        run: |
+          bash -n deploy/bootstrap-preview-admin.sh
+          set +e
+          bash deploy/bootstrap-preview-admin.sh --unknown
+          result=$?
+          set -e
+          test "$result" = 2
       - name: Check complete Compose configuration
         run: docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml config --quiet
       - name: Check alternate host port configuration (Windows fallback)
         shell: bash
         run: |
           MEMO_FRONTEND_PORT=8082 docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml config --format json | python3 -c 'import json,sys; c=json.load(sys.stdin); p=c["services"]["memo-frontend"]["ports"]; assert any(str(x.get("published"))=="8082" and int(x.get("target"))==80 for x in p), p'
+      - name: Check isolated writable acceptance configuration and fresh schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          acceptance=(docker compose -p memo-springboot-acceptance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.acceptance.yaml)
+          "${acceptance[@]}" config --format json | python3 -c '
+          import json,sys
+          c=json.load(sys.stdin)
+          s=c["services"]
+          assert c["name"]=="memo-springboot-acceptance"
+          mounts=[v for v in s["postgres"]["volumes"] if v["target"]=="/var/lib/postgresql/data"]
+          assert len(mounts)==1 and mounts[0]["source"]=="acceptance_data", mounts
+          assert c["volumes"]["acceptance_data"]["name"]=="memo-springboot-acceptance-data"
+          assert any(v["target"]=="/docker-entrypoint-initdb.d/10-spring-review-corrections.sql" and v["read_only"] for v in s["postgres"]["volumes"])
+          assert not s["postgres"].get("ports")
+          for service,port in [("memo-api","8083"),("memo-frontend","8084")]:
+              ports=s[service]["ports"]
+              assert len(ports)==1 and ports[0]["host_ip"]=="127.0.0.1" and str(ports[0]["published"])==port, ports
+          gate=json.loads(s["memo-api"]["environment"]["SPRING_APPLICATION_JSON"])["memo"]["masterdata"]
+          assert gate["writes-enabled"] is True and gate["connection-profile-type"]=="SERVER"
+          '
+          # Start only the fresh acceptance DB in this ephemeral runner; do
+          # not remove volumes and do not touch any existing user database.
+          trap '"${acceptance[@]}" down' EXIT
+          "${acceptance[@]}" up -d --build --wait --wait-timeout 180 postgres
+          "${acceptance[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select current_database() || ':' || current_user || ':' || database_version || ':' || (to_regclass('core.note_review_field_corrections') is not null)::text from system.database_settings where singleton is true" | grep -qx 'memodb_preview:memo_preview:070:true'
       - name: Build and start PostgreSQL, Spring Boot and React/Nginx
         run: |
           docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml up --build -d
@@ -199,6 +236,57 @@ jobs:
         with:
           name: preview-correction-browser-results
           path: tools/dashboard-live-server-e2e/correction-results/
+          if-no-files-found: warn
+
+      - name: Seed historical PDF fixture in disposable preview database
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          test "$("${db[@]}" -c "select database_version from system.database_settings where singleton is true")" = '070'
+          hex=$(node --input-type=module -e "import {pdf} from './tools/dashboard-live-server-e2e/pdf-fixture.mjs'; process.stdout.write(pdf('Historical synthetic document').toString('hex'))")
+          [[ "$hex" =~ ^[0-9a-f]+$ ]]
+          # Copy only the catalog references of the previously accepted CI correction fixture.
+          # Deliberately seed the historical columns without a note_attachments row.
+          "${db[@]}" --single-transaction -v pdf_hex="$hex" <<'SQL'
+          insert into core.notes(id, note_number, note_number_normalized, note_number_value,
+            note_year, note_type_id, company_id, writing_date, arrival_at, created_by,
+            status, is_loot, notes, attachment_file_name, attachment_content_type, attachment_data)
+          select '88064402-0000-4000-8000-000000000001'::uuid, '88064402', '88064402', 88064402,
+            2026, n.note_type_id, n.company_id, date '2026-11-20', date '2026-11-24', u.id,
+            'DRAFT', false, 'CI historical PDF fixture', 'historical.pdf', 'application/pdf',
+            decode(:'pdf_hex', 'hex')
+          from core.notes n
+          join auth.users u on u.username = 'admin' and u.is_active and not u.is_deleted
+          where n.note_number = '88064301' and n.notes = 'CI correction fixture' and n.status = 'APPROVED' and not n.is_deleted;
+          SQL
+          test "$("${db[@]}" -c "select count(*) from core.notes n where n.id='88064402-0000-4000-8000-000000000001' and n.attachment_file_name='historical.pdf' and octet_length(n.attachment_data)>0 and not exists (select 1 from core.note_attachments a where a.note_id=n.id)")" = 1
+
+      - name: Verify PDF.js worker HTTP contract in Nginx
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          worker=$(docker compose "${files[@]}" exec -T memo-frontend sh -c 'find /usr/share/nginx/html/assets -name "pdf.worker.min-*.mjs" -type f' | sed 's|^/usr/share/nginx/html||')
+          [[ "$worker" =~ ^/assets/pdf[.]worker[.]min-[A-Za-z0-9_-]+[.]mjs$ ]]
+          type=$(curl --fail --silent --show-error -o /dev/null -w '%{content_type}' "http://127.0.0.1:8081$worker")
+          echo "PDF.js module worker content type: $type"
+          [[ "$type" == application/javascript* || "$type" == text/javascript* ]]
+          missing=$(curl --silent --show-error -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/assets/nonexistent-pdf-worker.mjs)
+          test "$missing" = 404
+      - name: Test PDF preview in real React Docker preview
+        env:
+          MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
+        run: ./tools/dashboard-live-server-e2e/node_modules/.bin/playwright test --config tools/dashboard-live-server-e2e/pdf-preview.config.mjs
+      - name: Upload PDF browser acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-pdf-browser-results
+          path: tools/dashboard-live-server-e2e/pdf-results/
           if-no-files-found: warn
 
       - name: Verify frontend proxy recovery after API recreation

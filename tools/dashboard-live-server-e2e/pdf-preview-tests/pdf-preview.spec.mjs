@@ -1,0 +1,301 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { pdf } from '../pdf-fixture.mjs';
+
+const baseURL = 'http://127.0.0.1:8081';
+const number = '88064401';
+
+async function json(page, path) {
+  const response = await page.request.get(path);
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+
+async function post(page, path, data) {
+  const { token } = await json(page, '/api/admin/csrf');
+  const response = await page.request.post(path, {
+    headers: { 'X-CSRF-TOKEN': token }, data,
+  });
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+
+async function login(page, username, password, role, rotated) {
+  await page.goto('/?view=admin');
+  async function submit(secret) {
+    await page.getByLabel('اسم المستخدم', { exact: true }).fill(username);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(secret);
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+    return response;
+  }
+  async function respectLimit(response) {
+    const retryAfter = response.headers()['retry-after'];
+    expect(retryAfter).toMatch(/^\d+$/);
+    const seconds = Number(retryAfter);
+    expect(seconds).toBeGreaterThanOrEqual(1);
+    expect(seconds).toBeLessThanOrEqual(60);
+    expect((await json(page, '/api/admin/session')).authenticated).toBe(false);
+    await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+  }
+  let result = await submit(password);
+  if (result.status() === 429) {
+    await respectLimit(result);
+    result = await submit(password);
+  }
+  expect(result.status()).toBe(200);
+  if (rotated) {
+    await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
+    await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
+    await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
+    const changed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
+    const relogin = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'حفظ والدخول' }).click();
+    expect((await changed).status()).toBe(200);
+    let afterRotation = await relogin;
+    if (afterRotation.status() === 429) {
+      await respectLimit(afterRotation);
+      await page.goto('/?view=admin');
+      afterRotation = await submit(rotated);
+    }
+    expect(afterRotation.status()).toBe(200);
+  }
+  await expect.poll(async () => {
+    const s = await json(page, '/api/admin/session');
+    return s.authenticated ? s.role : null;
+  }).toBe(role);
+}
+
+async function provision(admin, browser, roles, role) {
+  const username = 'pdfpreview.' + role.toLowerCase() + '.' + randomUUID().slice(0, 8);
+  const password = 'CI-Only-Initial-' + randomUUID();
+  const rotated = 'CI-Only-Rotated-' + randomUUID();
+  const roleId = roles.find(r => r.code === role)?.id;
+  expect(roleId).toBeTruthy();
+  const created = await post(admin, '/api/admin/users', {
+    user: { username, fullName: 'CI PDF preview ' + role, roleId, isActive: true, mustChangePassword: true },
+    newPassword: password,
+  });
+  const context = await browser.newContext({ baseURL });
+  context.setDefaultTimeout(20000);
+  context.setDefaultNavigationTimeout(30000);
+  try {
+    const page = await context.newPage();
+    await login(page, username, password, role, rotated);
+    return { context, page, id: created.id };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
+}
+
+
+
+test('real Docker PDF preview: authorized bytes, switching, no automatic download and access denial', async ({ browser, page }) => {
+  test.setTimeout(360000);
+  expect(process.env.GITHUB_ACTIONS).toBe('true');
+  const adminPassword = process.env.MEMO_CI_CORRECTION_ADMIN_PASSWORD;
+  expect(Boolean(adminPassword)).toBe(true);
+  await login(page, 'admin', adminPassword, 'ADMIN');
+  const roles = await json(page, '/api/admin/roles');
+  const contexts = [];
+  let testFailure;
+  try {
+    const owner = await provision(page, browser, roles, 'DATA_ENTRY');
+    contexts.push(owner.context);
+    const foreign = await provision(page, browser, roles, 'DATA_ENTRY');
+    contexts.push(foreign.context);
+    const reviewer = await provision(page, browser, roles, 'REVIEWER');
+    contexts.push(reviewer.context);
+    const guest = await browser.newContext({ baseURL });
+    guest.setDefaultTimeout(20000);
+    contexts.push(guest);
+    const company = await post(page, '/api/master/companies', { name: 'CI PDF ' + randomUUID(), isActive: true });
+    const type = (await json(page, '/api/master/note-types')).find(t => t.code === 'ENTRY' && t.isActive);
+    expect(type).toBeTruthy();
+    const fields = (await json(page, '/api/master/note-types/' + type.id + '/fields')).filter(f => f.isActive);
+    const id = randomUUID();
+    await post(owner.page, '/api/internal/notes', {
+      operationId: randomUUID(), noteId: id,
+      candidate: {
+        noteNumber: number, companyId: company.id, noteTypeId: type.id,
+        writingDate: '2026-11-20', arrivalAt: '2026-11-24',
+        saveAsDraft: false, markAllIndicatorsCorrect: true,
+        fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: 'Correct' })),
+      },
+      notes: 'CI PDF fixture', relatedNoteIds: [], duplicateResolution: null,
+    });
+    const base = '/api/internal/notes/' + id + '/attachments';
+    const files = [
+      { name: 'first.pdf', bytes: pdf('First synthetic document', 'Second page of first document') },
+      { name: 'second.pdf', bytes: pdf('Second synthetic document') },
+    ];
+    for (const file of files) {
+      const detail = await json(page, '/api/notes/' + id);
+      const { token } = await json(page, '/api/admin/csrf');
+      const response = await page.request.post('/api/internal/notes/' + id + '/admin/attachments', {
+        headers: { 'X-CSRF-TOKEN': token },
+        multipart: { expectedUpdatedAt: detail.updatedAt, file: { name: file.name, mimeType: 'application/pdf', buffer: file.bytes } },
+      });
+      expect(response.status()).toBe(200);
+      file.id = (await response.json()).id;
+    }
+    const listed = await json(owner.page, base);
+    expect(listed.map(f => f.fileName).sort()).toEqual(files.map(f => f.name).sort());
+    expect(listed).toHaveLength(2);
+    for (const actor of [owner.page, reviewer.page]) {
+      for (const file of files) {
+        const response = await actor.request.get(base + '/' + file.id + '?preview=true');
+        expect(response.status()).toBe(200);
+        expect(response.headers()['content-type']).toContain('application/pdf');
+        expect(await response.body()).toEqual(file.bytes);
+      }
+    }
+    for (const path of [base, ...files.map(f => base + '/' + f.id + '?preview=true'), base + '/primary?preview=true']) {
+      expect((await guest.request.get(path)).status()).toBe(401);
+      expect((await foreign.page.request.get(path)).status()).toBe(404);
+    }
+    const downloads = [];
+    owner.page.on('download', download => downloads.push(download.suggestedFilename()));
+    await owner.page.goto('/?view=memos');
+    await owner.page.getByPlaceholder('بحث بالرقم...').fill(number);
+    await owner.page.getByRole('button', { name: number, exact: true }).click();
+    await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+
+    // Inspect actual rendered pixels, not the browser's native PDF viewer.
+    async function assertPreview(file, target = owner.page) {
+      const canvas = target.getByRole('img', { name: file.name, exact: true });
+      try {
+        await expect(canvas).toHaveAttribute('data-pdf-ready', 'true');
+      } catch (error) {
+        // Include the visible preview failure, if any, in CI instead of
+        // reporting only a missing canvas after a timeout.
+        const alerts = await target.getByRole('alert').allTextContents();
+        throw new Error('PDF preview not ready for ' + file.name +
+          '; visible alerts: ' + JSON.stringify(alerts), { cause: error });
+      }
+      const painted = await canvas.evaluate(c => {
+        const context = c.getContext('2d');
+        const pixels = context.getImageData(0, 0, c.width, c.height).data;
+        let dark = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 0 && pixels[i] < 100 && pixels[i+1] < 100 && pixels[i+2] < 100) dark++;
+        }
+        return { dark, image: c.toDataURL() };
+      });
+      expect(painted.dark, 'PDF text must be drawn onto the canvas').toBeGreaterThan(30);
+      return painted.image;
+    }
+    const first = files.find(f => f.name === listed[0].fileName);
+    const second = files.find(f => f.name !== first.name);
+    const firstImage = await assertPreview(first);
+    await test.info().attach('first-pdf-preview', { body: await owner.page.getByRole('img', { name: first.name, exact: true }).screenshot(), contentType: 'image/png' });
+    await owner.page.getByRole('button', { name: new RegExp(second.name.replace('.', '\\.')) }).click();
+    const secondImage = await assertPreview(second);
+    expect(secondImage).not.toEqual(firstImage);
+    await expect(owner.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
+    await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+    await expect(owner.page.getByRole('img', { name: second.name, exact: true })).toHaveCount(0);
+    expect(downloads).toEqual([]);
+
+    await test.step('real multipage navigation and zoom', async () => {
+      const multi = files.find(file => file.name === 'first.pdf');
+      await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      if (first.name !== multi.name) await owner.page.getByRole('button', { name: /first\.pdf/ }).click();
+      const original = await assertPreview(multi);
+      const canvas = owner.page.getByRole('img', { name: multi.name, exact: true });
+      await expect(owner.page.getByText('صفحة 1 من 2', { exact: true })).toBeVisible();
+      await expect(owner.page.getByRole('button', { name: 'الصفحة السابقة' })).toBeDisabled();
+      await owner.page.getByRole('button', { name: 'الصفحة التالية' }).click();
+      await expect(owner.page.getByText('صفحة 2 من 2', { exact: true })).toBeVisible();
+      expect(await assertPreview(multi)).not.toEqual(original);
+      await expect(owner.page.getByRole('button', { name: 'الصفحة التالية' })).toBeDisabled();
+      const before = await canvas.evaluate(c => c.width);
+      await owner.page.getByRole('button', { name: 'تكبير', exact: true }).click();
+      await expect.poll(() => canvas.evaluate(c => c.width)).toBeGreaterThan(before);
+      await assertPreview(multi);
+      await owner.page.getByRole('button', { name: 'تصغير', exact: true }).click();
+      await expect.poll(() => canvas.evaluate(c => c.width)).toBe(before);
+      await assertPreview(multi);
+      await owner.page.getByRole('button', { name: 'الصفحة السابقة' }).click();
+      await expect(owner.page.getByText('صفحة 1 من 2', { exact: true })).toBeVisible();
+      expect(await assertPreview(multi)).toEqual(original);
+      await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+      await expect(canvas).toHaveCount(0);
+      expect(downloads).toEqual([]);
+    });
+
+    // Deliberately abort only the next preview request to test the visible
+    // network-error state. All successful byte checks use the real server.
+    const firstPath = base + '/' + first.id + '?preview=true';
+    const matchPreview = url => url.pathname + url.search === firstPath;
+    const failOnce = route => route.abort('failed');
+    await owner.page.route(matchPreview, failOnce);
+    try {
+      await owner.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      const retry = owner.page.getByRole('button', { name: 'إعادة محاولة المعاينة' });
+      await expect(retry).toBeVisible();
+      await expect(owner.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
+      await owner.page.unroute(matchPreview, failOnce);
+      await retry.click();
+      await assertPreview(first);
+      await owner.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+    } finally {
+      await owner.page.unroute(matchPreview, failOnce);
+    }
+    expect(downloads).toEqual([]);
+    await test.step('historical-only attachment through the same protected preview', async () => {
+      const legacyId = '88064402-0000-4000-8000-000000000001';
+      const historical = pdf('Historical synthetic document');
+      const legacyBase = '/api/internal/notes/' + legacyId + '/attachments';
+      const metadata = await json(page, legacyBase);
+      expect(metadata).toHaveLength(1);
+      expect(metadata[0]).toMatchObject({ id: 'primary', fileName: 'historical.pdf', fileSize: historical.length });
+      const response = await page.request.get(legacyBase + '/primary?preview=true');
+      expect(response.status()).toBe(200);
+      expect(response.headers()['content-type']).toContain('application/pdf');
+      expect(await response.body()).toEqual(historical);
+      expect((await guest.request.get(legacyBase + '/primary?preview=true')).status()).toBe(401);
+      expect((await foreign.page.request.get(legacyBase + '/primary?preview=true')).status()).toBe(404);
+      await page.goto('/?view=memos');
+      await page.getByPlaceholder('بحث بالرقم...').fill('88064402');
+      await page.getByRole('button', { name: '88064402', exact: true }).click();
+      await page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      await assertPreview({ name: 'historical.pdf' }, page);
+      const canvas = page.getByRole('img', { name: 'historical.pdf', exact: true });
+      await test.info().attach('historical-pdf-preview', { body: await canvas.screenshot(), contentType: 'image/png' });
+      await page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+      await expect(canvas).toHaveCount(0);
+    });
+    await test.step('reviewer opens comprehensive detail from review queue and renders PDF', async () => {
+      const reviewerDownloads = [];
+      reviewer.page.on('download', download => reviewerDownloads.push(download.suggestedFilename()));
+      await reviewer.page.goto('/?view=review');
+      const row = reviewer.page.getByRole('row').filter({
+        has: reviewer.page.getByRole('cell', { name: number, exact: true }),
+      });
+      // Clicking the row only opens the compact detail panel. Use its actual
+      // comprehensive-view button to open MemoViewModal and the PDF viewer.
+      await row.getByTitle('عرض شامل للمذكرة', { exact: true }).click();
+      await expect(reviewer.page.getByRole('heading', { name: 'تفاصيل المذكرة رقم ' + number })).toBeVisible();
+      await expect(reviewer.page.getByRole('region', { name: 'إدارة مرفقات المذكرة' })).toHaveCount(0);
+      await reviewer.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      await assertPreview(first, reviewer.page);
+      await reviewer.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+      await expect(reviewer.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
+      expect(reviewerDownloads).toEqual([]);
+    });
+  } catch (error) {
+    testFailure = error;
+    throw error;
+  } finally {
+    // Attempt all context closures. Preserve a primary assertion/timeout
+    // failure rather than masking it with a secondary cleanup failure.
+    const failures = (await Promise.allSettled(contexts.reverse().map(context => context.close())))
+      .filter(result => result.status === 'rejected');
+    if (failures.length) {
+      if (!testFailure) throw new AggregateError(failures.map(result => result.reason), 'Browser context cleanup failed');
+      console.warn('Browser context cleanup also failed:', failures.length);
+    }
+  }
+});

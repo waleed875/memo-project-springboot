@@ -14,6 +14,22 @@ This feature provides a one-time, **local CLI only** account activation. It expo
 - A previously initialized admin, another user, another database, or any existing notes will cause refusal.
 - The database volume and `POSTGRES_PASSWORD` must remain unchanged.
 
+## Linux (Bash)
+
+For the ordinary preview, with PostgreSQL healthy and the original admin untouched:
+
+```bash
+bash deploy/bootstrap-preview-admin.sh
+```
+
+For the separate writable [local acceptance sandbox](LOCAL_ACCEPTANCE.md), use:
+
+```bash
+bash deploy/bootstrap-preview-admin.sh --acceptance
+```
+
+The script fixes the project name to the selected preview, reads the password twice without terminal echo, and passes it through stdin to the same guarded one-time server command. It does not reset an existing account. Do not run with a shared Docker context or production data.
+
 ## Windows PowerShell
 
 Run from the clone root:

@@ -33,3 +33,6 @@ coverage/
 *.dump
 *.backup
 .DS_Store
+
+# Generated PDF.js assets
+frontend/public/pdfjs/

@@ -1,0 +1,29 @@
+# Explicitly isolated LOCAL writable acceptance sandbox; never production.
+# Requires Docker Compose >= 2.24.4 for !override. Use -p memo-springboot-acceptance
+# with the two base preview files and deploy/.env.acceptance.
+name: memo-springboot-acceptance
+services:
+  postgres:
+    volumes:
+      - acceptance_data:/var/lib/postgresql/data
+      - ../database/spring-migrations/001_review_field_corrections.sql:/docker-entrypoint-initdb.d/10-spring-review-corrections.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U memo_preview -d memodb_preview >/dev/null &&
+          psql -XAt -U memo_preview -d memodb_preview -c "select database_version from system.database_settings where singleton is true and to_regclass('core.note_review_field_corrections') is not null" 2>/dev/null | grep -qx 070
+  memo-api:
+    environment:
+      # Explicit writable gate for this isolated sandbox only.
+      SPRING_APPLICATION_JSON: '{"memo":{"masterdata":{"writes-enabled":true,"connection-profile-type":"SERVER"}}}'
+    ports: !override
+      - "127.0.0.1:${MEMO_ACCEPTANCE_API_PORT:-8083}:8080"
+  memo-frontend:
+    ports: !override
+      - "127.0.0.1:${MEMO_ACCEPTANCE_FRONTEND_PORT:-8084}:80"
+volumes:
+  acceptance_data:
+    # Deliberately distinct from postgres_preview_data, even if a caller
+    # accidentally reuses the old preview project name.
+    name: memo-springboot-acceptance-data

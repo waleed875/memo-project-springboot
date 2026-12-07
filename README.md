@@ -9,6 +9,10 @@ cd backend && mvn verify
 cd ../frontend && npm ci && npm run build && npm test
 ```
 
+## Local writable acceptance (nonproduction only)
+
+For manual testing of migrated writes, use the separate [local acceptance sandbox](deploy/LOCAL_ACCEPTANCE.md). It uses its own volume and loopback ports, and initializes the additive review-correction schema on a fresh database. The ordinary preview remains unchanged. This is a test setup, not a production deployment or a claim of complete acceptance.
+
 ## Fresh Docker preview (nonproduction only)
 
 From the repository root, create `deploy/.env.preview` containing a *disposable* `POSTGRES_PASSWORD=...` value, then:
