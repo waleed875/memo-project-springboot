@@ -30,3 +30,8 @@ begin
     return new;
 end;
 $function$;
+
+-- Capability marker: application stays on legacy rules unless this candidate
+-- has been explicitly installed. Never activate before report parity approval.
+create or replace function core.entry_transfer_links_enabled()
+returns boolean language sql immutable as 'select true';
