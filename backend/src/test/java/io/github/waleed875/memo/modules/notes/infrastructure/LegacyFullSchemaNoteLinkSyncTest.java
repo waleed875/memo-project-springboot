@@ -148,12 +148,23 @@ class LegacyFullSchemaNoteLinkSyncTest {
         UUID foreign=note(anotherCompany,transferType,false), deleted=note(company,transferType,false);
         jdbc.update("update core.notes set is_deleted=true where id=?",deleted);
         repository.sync(command(e,x),admin);
+        var named = new NamedParameterJdbcTemplate(jdbc);
+        var candidateReader = new JdbcCreateNoteLinkCandidateReader(named);
+        var snapshotReader = new JdbcNoteLinkSnapshotReader(named);
+        String transferNumber = jdbc.queryForObject("select note_number from core.notes where id=?",String.class,t);
+        assertFalse(TransferLinkCapability.enabled(jdbc));
+        assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().noneMatch(c -> c.id().equals(t)));
+        assertThrows(NoteSaveValidationException.class,()->repository.sync(command(e,x,t),admin));
         var transaction = new org.springframework.transaction.support.TransactionTemplate(
             new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
         transaction.executeWithoutResult(status -> {
             try {
                 jdbc.execute(migration);
-                jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",e,t,admin);
+                assertTrue(TransferLinkCapability.enabled(jdbc));
+                assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().anyMatch(c -> c.id().equals(t)));
+                assertTrue(snapshotReader.find(e,admin).orElseThrow().candidates().stream().anyMatch(c -> c.id().equals(t)));
+                assertTrue(snapshotReader.find(t,admin).orElseThrow().canChange());
+                assertEquals(1,repository.sync(command(e,x,t),admin).added());
                 jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",t2,e,admin);
                 assertEquals(1,linkCount(e,t));
                 assertEquals(1,compatibleCount(e,t));
@@ -170,7 +181,7 @@ class LegacyFullSchemaNoteLinkSyncTest {
                         status.releaseSavepoint(savepoint);
                     }
                 }
-                jdbc.update("delete from core.note_links where source_note_id=? and related_note_id=?",e,t);
+                assertEquals(1,repository.sync(command(e,x,t2),admin).removed());
                 assertEquals(0,linkCount(e,t));
                 assertEquals(1,sourceRefCount(e,x));
                 assertEquals(1,linkCount(e,t2));
