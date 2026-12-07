@@ -18,9 +18,12 @@ export function basicCreateBody(input: BasicCreateInput) {
   if (input.selectedFileCount || note.attachmentFileName || note.attachmentContentType || note.imagePath || note.filePath) {
     throw new Error('حفظ المرفقات غير متاح بعد في هذا المسار. أزل المرفقات قبل الحفظ أو احتفظ بالبيانات حتى يكتمل دعمها.')
   }
-  if (note.relatedNoteIds?.length || note.duplicateReason) {
-    throw new Error('حفظ الربط أو ملاحظة التكرار أثناء الإنشاء غير متاح بعد في هذا المسار.')
+  if (note.duplicateReason) throw new Error('حفظ ملاحظة التكرار غير متاح بعد في هذا المسار.')
+  const related = [...(note.relatedNoteIds ?? [])]
+  if (related.length > 100 || new Set(related).size !== related.length || related.some(id => !id.trim())) {
+    throw new Error('قائمة المذكرات المرتبطة غير صالحة.')
   }
+  if (note.isLoot && related.length) throw new Error('لا يمكن ربط مذكرة الغنائم بمذكرة أخرى.')
   if (note.isLoot && note.isInvoice) throw new Error('لا يمكن جمع تصنيفي الغنائم والفواتير في مذكرة واحدة.')
   const resolution = input.duplicateResolution ?? null
   if (resolution && (resolution.classification !== 'COMPANY_DUPLICATE_NUMBER' || !resolution.matchedNoteId.trim())) {
@@ -45,7 +48,7 @@ export function basicCreateBody(input: BasicCreateInput) {
       })),
     },
     notes: note.notes ?? null,
-    relatedNoteIds: [] as string[],
+    relatedNoteIds: related,
     duplicateResolution: resolution,
     ...(note.isLoot ? { isLoot: true } : {}),
     ...(note.isInvoice ? { isInvoice: true } : {}),

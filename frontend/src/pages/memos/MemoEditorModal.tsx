@@ -118,6 +118,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const [showLinksModal, setShowLinksModal] = useState(false);
   const [showNoteSourceModal, setShowNoteSourceModal] = useState(false);
   const [linkFilterQuery, setLinkFilterQuery] = useState('');
+  const [linkSearchBusy, setLinkSearchBusy] = useState(false);
+  const [linkSearchError, setLinkSearchError] = useState(false);
+  const [selectedLinkLabels, setSelectedLinkLabels] = useState<Record<string, NoteLinkCandidateModel>>({});
+  const [linkSearchRetry, setLinkSearchRetry] = useState(0);
 
   // Load initial lookups
   useEffect(() => {
@@ -175,9 +179,42 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     return () => { active = false; };
   }, [isOpen, noteTypeId, basicCreate, lookupRetry]);
 
+  // New-note searches are bounded by number, not a bulk list of other users' notes.
+  useEffect(() => {
+    if (!basicCreate) return;
+    setLinkCandidates([]);
+    setRelatedNoteIds([]);
+    setSelectedLinkLabels({});
+    setLinkFilterQuery('');
+    setLinkSearchError(false);
+  }, [basicCreate, isOpen, companyId, noteTypeId, isLoot]);
+
+  useEffect(() => {
+    if (!basicCreate) return;
+    let active = true;
+    setLinkCandidates([]);
+    setLinkSearchError(false);
+    setLinkSearchBusy(false);
+    const type = noteTypes.find(t => t.id === noteTypeId)?.code;
+    if (!isOpen || !companyId || !noteTypeId || isLoot || !['ENTRY','EXIT'].includes(type ?? '') || !linkFilterQuery.trim()) return;
+    setLinkSearchBusy(true);
+    const timer = setTimeout(async () => {
+      try {
+        const data = await api.searchCreateLinkCandidates(companyId, noteTypeId, linkFilterQuery.trim());
+        if (active) setLinkCandidates(data);
+      } catch {
+        if (active) setLinkSearchError(true);
+      } finally {
+        if (active) setLinkSearchBusy(false);
+      }
+    }, 350);
+    return () => { active = false; clearTimeout(timer); };
+  }, [basicCreate, isOpen, companyId, noteTypeId, noteTypes, isLoot, linkFilterQuery, linkSearchRetry]);
+
   // Fetch link candidates for Entry/Exit notes when company or noteTypeId changes
   useEffect(() => {
-    if (basicCreate || !companyId || !noteTypeId) {
+    if (basicCreate) return;
+    if (!companyId || !noteTypeId) {
       setLinkCandidates([]);
       setRelatedNoteIds([]);
       return;
@@ -628,7 +665,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const currentNoteType = noteTypes.find((t) => t.id === noteTypeId);
   const isEntryNote = currentNoteType?.code === 'ENTRY';
   const filteredLinkCandidates = linkCandidates.filter((c) => {
-    if (!linkFilterQuery.trim()) return true;
+    if (basicCreate || !linkFilterQuery.trim()) return true;
     const q = linkFilterQuery.toLowerCase();
     return (
       c.noteNumber.toLowerCase().includes(q) ||
@@ -904,7 +941,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                 </div>
               </div>
             ) : (
-              (linkCandidates.length > 0 || (noteId && (currentNoteType?.code === 'ENTRY' || currentNoteType?.code === 'EXIT'))) && (
+              (linkCandidates.length > 0 || ((noteId || basicCreate) && companyId && (currentNoteType?.code === 'ENTRY' || currentNoteType?.code === 'EXIT'))) && (
                 <div className="md:col-span-3 rounded-xl border border-teal-500/40 bg-teal-950/20 p-3.5 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <label className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
@@ -937,7 +974,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {relatedNoteIds.map((rId) => {
-                          const cand = linkCandidates.find((c) => c.noteId === rId);
+                          const cand = linkCandidates.find((c) => c.noteId === rId) ?? selectedLinkLabels[rId];
                           return (
                             <span
                               key={rId}
@@ -967,22 +1004,38 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
 
                   {/* Dropdown to select/add counterpart memo */}
                   <div className="space-y-1.5">
-                    {linkCandidates.length > 3 && (
+                    {(basicCreate || linkCandidates.length > 3) && (
                       <input
                         type="text"
                         value={linkFilterQuery}
                         onChange={(e) => setLinkFilterQuery(e.target.value)}
-                        placeholder="تصفية المذكرات المقابلة بالرقم أو المصنع..."
+                        aria-label="البحث عن مذكرة مقابلة"
+                        maxLength={100}
+                        placeholder={basicCreate ? "ابحث برقم المذكرة المقابلة..." : "تصفية المذكرات المقابلة بالرقم أو المصنع..."}
                         className="w-full rounded-lg border border-teal-500/30 bg-slate-900/80 px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 focus:border-teal-400 focus:outline-none"
                       />
                     )}
+                    {basicCreate && linkSearchBusy && <p role="status" className="text-xs app-text-muted">جارٍ البحث عن المذكرات المقابلة...</p>}
+                    {basicCreate && linkSearchError && <div role="alert" className="text-xs app-text">تعذر البحث عن المذكرات المقابلة. <button type="button" onClick={() => setLinkSearchRetry(n => n+1)}>إعادة البحث</button></div>}
+                    {basicCreate && !linkSearchBusy && !linkSearchError && linkFilterQuery.trim() && linkCandidates.length === 0 && <p className="text-xs app-text-muted">لا توجد مذكرات مقابلة مطابقة.</p>}
                     <select
+                      aria-label="اختيار المذكرة المقابلة"
+                      disabled={basicCreate && (linkSearchBusy || linkSearchError)}
                       value={!isEntryNote ? (relatedNoteIds[0] || '') : ''}
                       onChange={(e) => {
                         const val = e.target.value;
                         if (!val) {
                           if (!isEntryNote) setRelatedNoteIds([]);
                           return;
+                        }
+                        if (basicCreate) {
+                          const selected = linkCandidates.find(c => c.noteId === val);
+                          if (!selected) return;
+                          if (isEntryNote && relatedNoteIds.length >= 100) {
+                            setError('لا يمكن اختيار أكثر من 100 مذكرة مرتبطة.');
+                            return;
+                          }
+                          setSelectedLinkLabels(prev => ({...prev, [val]: selected}));
                         }
                         if (isEntryNote) {
                           if (!relatedNoteIds.includes(val)) {
@@ -999,6 +1052,9 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                           ? '+ اختر مذكرة إخراج لإضافتها إلى قائمة المذكرات المرتبطة...'
                           : '-- اختر مذكرة إدخال للربط معها (أو اختر هذا الخيار لإلغاء الربط) --'}
                       </option>
+                      {basicCreate && !isEntryNote && relatedNoteIds[0] && !linkCandidates.some(c => c.noteId === relatedNoteIds[0]) && (
+                        <option value={relatedNoteIds[0]}>مذكرة رقم {selectedLinkLabels[relatedNoteIds[0]]?.noteNumber ?? relatedNoteIds[0]}</option>
+                      )}
                       {filteredLinkCandidates
                         .filter((c) => isEntryNote ? !relatedNoteIds.includes(c.noteId) : true)
                         .map((c) => (

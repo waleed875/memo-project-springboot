@@ -217,6 +217,24 @@ class LegacyFullSchemaNoteCreateParityTest {
     }
 
     @Test
+    void createLinkSearchAndMultiLinkSaveUseOriginalCompanyAndAvailabilityRules() {
+        UUID first = exitTarget(), second = exitTarget();
+        var reader = new JdbcCreateNoteLinkCandidateReader(new NamedParameterJdbcTemplate(jdbc.getDataSource()));
+        String number = jdbc.queryForObject("select note_number from core.notes where id=?", String.class, first);
+        assertTrue(reader.search(user, company, entryType, number).stream().anyMatch(c -> c.noteId().equals(first)));
+        assertTrue(reader.search(user, company, entryType, "").isEmpty());
+        assertTrue(reader.search(user, UUID.randomUUID(), entryType, number).isEmpty());
+        assertTrue(reader.search(user, company, exitType, number).isEmpty());
+        var command = command(true, false, List.of(first, second), List.of());
+        assertEquals(command.noteId(), service.create(actor, command));
+        assertEquals(2, physicalLinks(command.noteId()));
+        assertEquals(2, sourceReferences(command.noteId()));
+        assertEquals(command.noteId(), service.create(actor, command));
+        assertEquals(2, physicalLinks(command.noteId()));
+        assertFalse(reader.search(user, company, entryType, number).stream().anyMatch(c -> c.noteId().equals(first)));
+    }
+
+    @Test
     void lootCreateStoresLegacySourceAndReplaysWithoutDuplicatingIt() {
         var base = command(true, false, List.of(), List.of());
         var loot = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),

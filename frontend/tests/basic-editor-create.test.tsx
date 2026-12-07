@@ -99,6 +99,30 @@ describe('basic Spring editor creation', () => {
     return callbacks
   }
 
+  it('selects two counterpart memos from successive searches and saves both atomically', async () => {
+    const candidate = (id: string, number: string) => ({
+      noteId: id, noteNumber: number, companyName: 'شركة تجريبية', noteTypeName: 'إخراج',
+      arrivalAt: '2026-11-24', status: 'COMPLETE' as const, isLinked: false, isInvoice: false,
+    })
+    const search = vi.spyOn(api, 'searchCreateLinkCandidates')
+      .mockResolvedValueOnce([candidate('exit-one','81001')])
+      .mockResolvedValueOnce([candidate('exit-two','81002')])
+    const callbacks = await openEditor()
+    await screen.findByText('بند تجريبي')
+    const input = screen.getByRole('textbox', {name: 'البحث عن مذكرة مقابلة'})
+    fireEvent.change(input, {target: {value: '81001'}})
+    await screen.findByRole('option', {name: /81001/})
+    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'), {target: {value: 'exit-one'}})
+    fireEvent.change(input, {target: {value: '81002'}})
+    await screen.findByRole('option', {name: /81002/})
+    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'), {target: {value: 'exit-two'}})
+    expect(screen.getByText(/مذكرة رقم 81001/, {selector: 'span'})).toBeVisible()
+    expect(search).toHaveBeenCalledWith('company','entry','81002')
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','exit-two']}))
+  })
+
   it('creates a distinct memo only after explicit selection and save', async () => {
     const callbacks = await chooseCompanyDuplicate()
     expect(api.createBasicNote).not.toHaveBeenCalled()
