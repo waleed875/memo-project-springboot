@@ -94,8 +94,12 @@ public class JdbcNoteSearchReader implements NoteSearchReader {
             where.append(" and d.note_number ilike :noteNumber ");
             parameters.addValue("noteNumber", "%" + criteria.noteNumber().trim() + "%");
         }
+        boolean transferDrilldown = Boolean.TRUE.equals(criteria.unlinkedOnly()) && TransferLinkCapability.enabled(jdbc.getJdbcOperations());
         if (criteria.entryCutoffDate() != null) {
-            where.append(" and d.arrival_at <= :entryCutoffDate ");
+            // V4 uses the entry creation timestamp, not arrival, for this cutoff.
+            where.append(transferDrilldown
+                ? " and n.created_at < (cast(:entryCutoffDate as date) + 1)::timestamp "
+                : " and d.arrival_at <= :entryCutoffDate ");
             parameters.addValue("entryCutoffDate", criteria.entryCutoffDate());
         }
 
@@ -111,7 +115,7 @@ public class JdbcNoteSearchReader implements NoteSearchReader {
         if (criteria.isInvoice() != null) {
             filter(where, parameters, "n.is_invoice", "isInvoice", criteria.isInvoice());
         }
-        if (Boolean.TRUE.equals(criteria.unlinkedOnly()) && TransferLinkCapability.enabled(jdbc.getJdbcOperations())) {
+        if (transferDrilldown) {
             // Same predicate and counterpart arrival cutoff as the company KPI.
             where.append("""
                  and note_type_scope.code = 'ENTRY'
