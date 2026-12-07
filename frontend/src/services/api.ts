@@ -473,12 +473,17 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   getNoteById(id: string): Promise<NoteModel> {
     return this.getNote(id)
   },
-  async createBasicNote(command: BasicCreateAttempt['command']): Promise<{ id: string; message: string }> {
-    const result = await requestJson<{ id: string; message: string }>('/api/internal/notes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(command),
-    })
+  async createBasicNote(command: BasicCreateAttempt['command'], attachment?: File): Promise<{ id: string; message: string }> {
+    let init: RequestInit
+    if (attachment) {
+      const form = new FormData()
+      form.append('command', new Blob([JSON.stringify(command)], { type: 'application/json' }))
+      form.append('file', attachment)
+      init = { method: 'POST', body: form }
+    } else {
+      init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) }
+    }
+    const result = await requestJson<{ id: string; message: string }>('/api/internal/notes', init)
     if (result?.id !== command.noteId) {
       throw new ApiRequestError('تعذر تأكيد نتيجة حفظ المذكرة. أعد المحاولة بالبيانات نفسها.', 200, 'invalid_create_result', null, 'invalid-response')
     }
