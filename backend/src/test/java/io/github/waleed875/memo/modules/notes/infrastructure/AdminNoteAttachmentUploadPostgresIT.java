@@ -183,6 +183,33 @@ class AdminNoteAttachmentUploadPostgresIT {
         assertEquals(0, count("audit.logs", "record_id", id));
     }
 
+    @Test void batchPreservesHistoryAndAppendsAllFilesInOrder() {
+        UUID id = note();
+        var result = repository.uploadBatch(id, version(id), java.util.List.of(
+            newAttachment(), new NoteAttachment("second.pdf",pdf("second"))), ADMIN);
+        assertEquals(2,result.size());
+        assertNotEquals(result.getFirst().attachmentId(),result.getLast().attachmentId());
+        assertEquals(3,count("core.note_attachments","note_id",id));
+        assertEquals(2,count("audit.logs","record_id",id));
+        assertEquals("second.pdf",jdbc.queryForObject("select attachment_file_name from core.notes where id=?",String.class,id));
+        assertEquals("APPROVED",jdbc.queryForObject("select status from core.notes where id=?",String.class,id));
+    }
+
+    @Test void failureOnSecondAuditRollsBackWholeBatch() {
+        UUID id=note();
+        LocalDateTime before=version(id);
+        jdbc.execute("""
+            alter table audit.logs add constraint reject_second_attachment
+            check (coalesce(new_value->>'fileName','') <> 'second.pdf')
+            """);
+        assertThrows(Exception.class,()->repository.uploadBatch(id,before,java.util.List.of(
+            newAttachment(),new NoteAttachment("second.pdf",pdf("second"))),ADMIN));
+        assertEquals(1,count("core.note_attachments","note_id",id));
+        assertEquals(0,count("audit.logs","record_id",id));
+        assertEquals(before,version(id));
+        assertArrayEquals(pdf("old"),jdbc.queryForObject("select attachment_data from core.notes where id=?",byte[].class,id));
+    }
+
     @Test void auditFailureRollsBackPrimaryReplacementAndAttachmentInsert() {
         UUID id = note();
         LocalDateTime before = version(id);
