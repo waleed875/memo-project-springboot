@@ -157,6 +157,17 @@ describe('CentralDashboard', () => {
     expect(screen.getByTestId('chart-doughnut').parentElement).toHaveAttribute('dir', 'rtl')
   })
 
+  it('renders null monthly item quality without substituting the clean-note percentage', async () => {
+    apiMock.getCompanyMonthly.mockResolvedValue([
+      { monthStart:'2026-08-01',periodLabel:'2026/08',totalNotes:3,itemQualityPercentage:null,cleanReviewedNotePercent:40,cleanReviewedNotes:1 },
+    ])
+    renderCentral(`/?view=central&centralTab=companies&companyId=${COMPANY_A}`)
+    const table=await screen.findByRole('table',{name:'الجودة الشهرية حسب الفترة'})
+    const row=within(table).getByRole('row',{name:/2026\/08/})
+    expect(within(row).getByRole('cell',{name:'—',exact:true})).toBeInTheDocument()
+    expect(within(row).getByRole('cell',{name:'40%',exact:true})).toBeInTheDocument()
+  })
+
   it('loads the review queue from the new endpoint with a company-report action', async () => {
     renderCentral('/?view=central&centralTab=review')
     expect(await screen.findByText('تحتاج مراجعة')).toBeInTheDocument()
