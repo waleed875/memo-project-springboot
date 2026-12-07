@@ -13,9 +13,14 @@ import io.github.waleed875.memo.modules.notes.application.NoteDraftEditConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteDraftEditRepository;
 import io.github.waleed875.memo.modules.notes.application.NoteDraftEditService;
 import io.github.waleed875.memo.modules.notes.domain.IndicatorValue;
+import io.github.waleed875.memo.modules.notes.domain.NoteAttachment;
+import io.github.waleed875.memo.modules.notes.domain.NoteAttachmentPolicy;
+import io.github.waleed875.memo.modules.identity.application.UserProfile;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
 import io.github.waleed875.memo.platform.security.SessionUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.ServletException;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -32,6 +37,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -73,6 +80,29 @@ public final class NoteEditCommandController {
                                               @RequestBody Map<String, Object> payload,
                                               HttpServletRequest request) {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        return editDraft(id, payload, null, actor);
+    }
+
+    @PutMapping(path = "/draft", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String, Object> editOwnerDraftWithAttachment(@PathVariable UUID id,
+        @RequestPart("command") Map<String, Object> payload, @RequestPart("file") MultipartFile file,
+        HttpServletRequest request) throws IOException, ServletException {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        if (!"DATA_ENTRY".equals(actor.role())) throw new MasterDataForbiddenException();
+        var parts = request.getParts();
+        if (parts.size() != 2
+            || parts.stream().filter(p -> "command".equals(p.getName())).count() != 1
+            || parts.stream().filter(p -> "file".equals(p.getName())).count() != 1)
+            throw invalid("يجب إرسال بيانات التعديل ومرفق واحد فقط.");
+        if (file.isEmpty() || file.getSize() > NoteAttachmentPolicy.MAX_BYTES)
+            throw invalid("الملف فارغ أو يتجاوز 10 ميغابايت.");
+        var attachment = new NoteAttachment(file.getOriginalFilename(), file.getBytes());
+        NoteAttachmentPolicy.validate(attachment);
+        return editDraft(id, payload, attachment, actor);
+    }
+
+    private Map<String, Object> editDraft(UUID id, Map<String, Object> payload,
+        NoteAttachment attachment, UserProfile actor) {
         Map<String, Object> body = strictObject(payload, DRAFT_FIELDS);
         require(body, "notes");
         NoteDraftEditCommand command = new NoteDraftEditCommand(
@@ -81,7 +111,7 @@ public final class NoteEditCommandController {
             requiredBoolean(body.get("saveAsDraft")),
             requiredBoolean(body.get("markAllIndicatorsCorrect")),
             indicators(body.get("fieldValues")),
-            null, null, null, body.containsKey("metadata") ? metadata(body.get("metadata")) : null);
+            attachment, null, null, body.containsKey("metadata") ? metadata(body.get("metadata")) : null);
         NoteDraftEditRepository.EditResult updated = ownerEdits.edit(actor, command);
         return Map.of(
             "id", updated.noteId(),
