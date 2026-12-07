@@ -238,6 +238,42 @@ class AdminNoteAttachmentUploadPostgresIT {
         assertArrayEquals(pdf("replacement"),jdbc.queryForObject("select attachment_data from core.notes where id=?",byte[].class,id));
     }
 
+    @Test void replacementPreservesDistinctHistoricalPrimaryEvenWithSameFileName() {
+        UUID id=note(), selected=attachmentId(id,"old.pdf");
+        jdbc.update("update core.notes set attachment_data=? where id=?",pdf("historical"),id);
+        var result=repository.replace(id,selected,version(id),newAttachment(),ADMIN);
+        assertEquals(2,count("core.note_attachments","note_id",id));
+        assertEquals(0,count("core.note_attachments","id",selected));
+        assertArrayEquals(pdf("historical"),jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?",byte[].class,id));
+        assertArrayEquals(pdf("historical"),jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id=? and file_name='old.pdf'",byte[].class,id));
+        assertEquals(ENTRY,jdbc.queryForObject(
+            "select created_by from core.note_attachments where note_id=? and file_name='old.pdf'",UUID.class,id));
+        assertArrayEquals(pdf("new"),jdbc.queryForObject(
+            "select file_data from core.note_attachments where id=?",byte[].class,result.attachmentId()));
+        assertEquals("false",jdbc.queryForObject(
+            "select new_value->>'primaryChanged' from audit.logs where record_id=?",String.class,id));
+    }
+
+    @Test void replacementOfOneIdenticalPrimaryCopyKeepsTheOtherAndLegacyBytes() {
+        UUID id=note(), selected=attachmentId(id,"old.pdf"), other=UUID.randomUUID();
+        jdbc.update("""
+            insert into core.note_attachments(id,note_id,file_name,content_type,file_data,file_size,created_by)
+            values (?,?,'old.pdf','application/pdf',?,?,?)
+            """,other,id,pdf("old"),(long)pdf("old").length,ENTRY);
+        var result=repository.replace(id,selected,version(id),newAttachment(),ADMIN);
+        assertEquals(2,count("core.note_attachments","note_id",id));
+        assertEquals(0,count("core.note_attachments","id",selected));
+        assertEquals(1,count("core.note_attachments","id",other));
+        assertArrayEquals(pdf("old"),jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?",byte[].class,id));
+        assertArrayEquals(pdf("new"),jdbc.queryForObject(
+            "select file_data from core.note_attachments where id=?",byte[].class,result.attachmentId()));
+        assertEquals("false",jdbc.queryForObject(
+            "select new_value->>'primaryChanged' from audit.logs where record_id=?",String.class,id));
+    }
+
     @Test void rejectsForeignAttachmentStaleRevisionAndNonAdmin() {
         UUID id=note(),other=note();
         UUID own=attachmentId(id,"old.pdf"),foreign=attachmentId(other,"old.pdf");
