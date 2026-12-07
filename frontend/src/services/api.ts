@@ -576,6 +576,15 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify(request),
     })
   },
+  getNoteLinkSnapshot(id: string): Promise<{ updatedAt: string; sourceTypeCode: string; canChange: boolean; linked: NoteLinkCandidateModel[]; candidates: NoteLinkCandidateModel[] }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/link-snapshot`, { cache: 'no-store' })
+  },
+  syncAdminNoteLinks(id: string, expectedUpdatedAt: string, expectedRelatedNoteIds: string[], relatedNoteIds: string[]): Promise<{ id: string; relatedNoteIds: string[]; updatedAt: string; added: number; removed: number; message: string }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/links`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUpdatedAt, expectedRelatedNoteIds, relatedNoteIds }),
+    })
+  },
   getLinkCandidates(id: string, includeUnlinked = false): Promise<NoteLinkCandidateModel[]> {
     return requestJson<NoteLinkCandidateModel[]>(`/api/notes/${id}/link-candidates?includeUnlinked=${includeUnlinked}`)
   },

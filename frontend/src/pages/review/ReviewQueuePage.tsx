@@ -230,6 +230,9 @@ export const ReviewQueuePage: React.FC = () => {
           </h1>
           <p className="text-sm app-text-muted mt-1">
             مراجعة وتدقيق مذكرات التفتيش والتحقق من المؤشرات واعتمادها أو إعادتها للتصحيح.
+            {import.meta.env.VITE_MEMO_BACKEND === 'spring' && (
+              <span className="block mt-1">يستبعد الطابور المذكرات التي أنشأها حسابك، والمسودات، والمذكرات المحجوزة لمدقق آخر. جرّب بحساب مدقق مختلف عن منشئ المذكرة.</span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2">

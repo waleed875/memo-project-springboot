@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
 import { normalizeNoteStatus, type NoteLinkCandidateModel, type NoteStatus } from '../../types/memo';
@@ -13,7 +13,12 @@ interface MemoLinksModalProps {
   onLinksChanged?: () => void;
 }
 
-export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
+export const MemoLinksModal: React.FC<MemoLinksModalProps> = (props) => {
+  if (!props.isOpen || !props.noteId) return null;
+  return <MemoLinksContent key={props.noteId} {...props} />;
+};
+
+const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
   isOpen,
   onClose,
   noteId,
@@ -32,32 +37,52 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
 
-  const isMultiSelect =
+  const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
+  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof api.getNoteLinkSnapshot>> | null>(null);
+  const generation = useRef(0);
+  const writeLock = useRef(false);
+  const editable = allowChanges && (!spring || snapshot?.canChange === true);
+  const isMultiSelect = spring ? snapshot?.sourceTypeCode === 'ENTRY' :
     candidates.some((c) => c.noteTypeName.includes('إخراج') || c.noteTypeName.toUpperCase().includes('EXIT')) ||
     linkedNotes.some((l) => l.noteTypeName.includes('إخراج') || l.noteTypeName.toUpperCase().includes('EXIT'));
 
   const fetchLinksData = useCallback(async () => {
     if (!noteId) return;
+    const request = ++generation.current;
     setLoading(true);
     setError(null);
+    setSnapshot(null);
+    setLinkedNotes([]);
+    setCandidates([]);
+    setSelectedCandidateIds([]);
     try {
+      if (spring) {
+        const next = await api.getNoteLinkSnapshot(noteId);
+        if (request !== generation.current) return;
+        setSnapshot(next);
+        setLinkedNotes(next.linked);
+        setCandidates(next.candidates);
+        return;
+      }
       // 1. Fetch currently linked note(s)
       const linked = await api.getLinkCandidates(noteId, false);
+      if (request !== generation.current) return;
       setLinkedNotes(linked);
 
       // 2. If changes are allowed, fetch candidate notes for linking
       if (allowChanges) {
         const allCandidates = await api.getLinkCandidates(noteId, true);
         // Exclude notes that are already linked
-        setCandidates(allCandidates.filter((c) => !c.isLinked));
+        if (request === generation.current) setCandidates(allCandidates.filter((c) => !c.isLinked));
       }
     } catch (err: unknown) {
+      if (request !== generation.current) return;
       console.error('Failed to load note links', err);
       setError(err instanceof Error ? err.message : 'تعذر تحميل بيانات ربط المذكرات.');
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
-  }, [noteId, allowChanges]);
+  }, [noteId, allowChanges, spring]);
 
   useEffect(() => {
     if (isOpen && noteId) {
@@ -65,6 +90,7 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
       setSuccessMessage(null);
       fetchLinksData();
     }
+    return () => { ++generation.current; };
   }, [isOpen, noteId, fetchLinksData]);
 
   const toggleCandidate = (candId: string) => {
@@ -86,12 +112,19 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
   };
 
   const handleLink = async () => {
-    if (selectedCandidateIds.length === 0) return;
+    if (!editable || loading || writeLock.current || selectedCandidateIds.length === 0) return;
+    writeLock.current = true;
     setLinking(true);
     setError(null);
     setSuccessMessage(null);
     try {
-      await api.linkNotes(noteId, selectedCandidateIds);
+      if (spring && snapshot) {
+        const before = snapshot.linked.map(item => item.noteId);
+        const desired = [...new Set([...before, ...selectedCandidateIds])];
+        await api.syncAdminNoteLinks(noteId, snapshot.updatedAt, before, desired);
+      } else {
+        await api.linkNotes(noteId, selectedCandidateIds);
+      }
       setSuccessMessage(
         selectedCandidateIds.length > 1
           ? `تم ربط ${selectedCandidateIds.length} مذكرات بنجاح.`
@@ -101,25 +134,36 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
       await fetchLinksData();
       onLinksChanged?.();
     } catch (err: unknown) {
+      if (spring) setSnapshot(null);
       setError(err instanceof Error ? err.message : 'فشل ربط المذكرة.');
     } finally {
+      writeLock.current = false;
       setLinking(false);
     }
   };
 
   const handleUnlink = async (relatedNoteId: string, targetNumber: string) => {
+    if (!editable || loading || writeLock.current) return;
     if (!window.confirm(`هل أنت متأكد من إلغاء الربط بالمذكرة رقم ${targetNumber}؟`)) return;
+    writeLock.current = true;
     setLinking(true);
     setError(null);
     setSuccessMessage(null);
     try {
-      await api.unlinkNotes(noteId, relatedNoteId);
+      if (spring && snapshot) {
+        const before = snapshot.linked.map(item => item.noteId);
+        await api.syncAdminNoteLinks(noteId, snapshot.updatedAt, before, before.filter(id => id !== relatedNoteId));
+      } else {
+        await api.unlinkNotes(noteId, relatedNoteId);
+      }
       setSuccessMessage('تم إلغاء ربط المذكرة بنجاح.');
       await fetchLinksData();
       onLinksChanged?.();
     } catch (err: unknown) {
+      if (spring) setSnapshot(null);
       setError(err instanceof Error ? err.message : 'فشل إلغاء الربط.');
     } finally {
+      writeLock.current = false;
       setLinking(false);
     }
   };
@@ -158,17 +202,20 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={allowChanges ? `ربط المذكرة ${noteNumber ? `(${noteNumber})` : ''} بمذكرة أخرى` : `المذكرات المرتبطة بالمذكرة ${noteNumber ? `(${noteNumber})` : ''}`}
+      title={editable ? `ربط المذكرة ${noteNumber ? `(${noteNumber})` : ''} بمذكرة أخرى` : `المذكرات المرتبطة بالمذكرة ${noteNumber ? `(${noteNumber})` : ''}`}
       maxWidth="4xl"
     >
       <div className="space-y-5" dir="rtl">
         {/* Instructions banner matching desktop FrmNoteLinks */}
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300 leading-relaxed">
-          {allowChanges
+          {editable
             ? '💡 اختر مذكرة أو أكثر من قائمة المذكرات المقابلة (إدخال/إخراج) لنفس الشركة ثم اضغط «ربط المذكرات المحددة». يمكن ربط مذكرة الإدخال بأكثر من مذكرة إخراج في آن واحد مهما كانت حالتهما، بما في ذلك المذكرات المعتمدة.'
             : '💡 تعرض هذه النافذة المذكرات المقابلة المرتبطة بهذه المذكرة في النظام.'}
         </div>
 
+        {spring && !loading && snapshot && allowChanges && !snapshot.canChange && (
+          <p className="text-xs text-amber-300">تعديل الروابط في المسار الحالي متاح للمدير فقط بين الإدخال والإخراج المسموح بهما. عرض الروابط حسب صلاحية الحساب.</p>
+        )}
         {error && (
           <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
             {error}
@@ -191,7 +238,7 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
             <button
               type="button"
               onClick={fetchLinksData}
-              disabled={loading}
+              disabled={loading || linking}
               className="text-xs text-slate-400 hover:text-slate-200 underline"
             >
               تحديث
@@ -200,6 +247,8 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
 
           {loading ? (
             <div className="py-6 text-center text-xs text-slate-400">جارٍ فحص الروابط...</div>
+          ) : error ? (
+            <div className="py-6 text-center text-xs text-slate-400">تعذر التحقق من الروابط الحالية. حدّث القائمة قبل أي تعديل.</div>
           ) : linkedNotes.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-500 bg-slate-800/20 rounded-xl border border-dashed border-slate-800">
               لا توجد مذكرة مرتبطة بهذه المذكرة حالياً.
@@ -246,10 +295,10 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
                               عرض المذكرة
                             </button>
                           )}
-                          {allowChanges && (
+                          {editable && (
                             <button
                               type="button"
-                              disabled={linking}
+                              disabled={linking || loading}
                               onClick={() => handleUnlink(item.noteId, item.noteNumber)}
                               className="px-2.5 py-1 text-[11px] rounded-lg bg-rose-600/20 border border-rose-500/30 text-rose-300 hover:bg-rose-600/30 disabled:opacity-50"
                             >
@@ -267,7 +316,7 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
         </div>
 
         {/* Section 2: Candidate Notes for Linking (Matching desktop FrmNoteLinks) */}
-        {allowChanges && (
+        {editable && (
           <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
@@ -387,7 +436,7 @@ export const MemoLinksModal: React.FC<MemoLinksModalProps> = ({
 
               <button
                 type="button"
-                disabled={selectedCandidateIds.length === 0 || linking}
+                disabled={selectedCandidateIds.length === 0 || linking || loading}
                 onClick={handleLink}
                 className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-md hover:bg-teal-500 disabled:opacity-40 transition-all cursor-pointer"
               >
