@@ -77,6 +77,8 @@ async function provision(admin, browser, roles, role) {
     newPassword: password,
   });
   const context = await browser.newContext({ baseURL });
+  context.setDefaultTimeout(20000);
+  context.setDefaultNavigationTimeout(30000);
   try {
     const page = await context.newPage();
     await login(page, username, password, role, rotated);
@@ -97,6 +99,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
   await login(page, 'admin', adminPassword, 'ADMIN');
   const roles = await json(page, '/api/admin/roles');
   const contexts = [];
+  let testFailure;
   try {
     const owner = await provision(page, browser, roles, 'DATA_ENTRY');
     contexts.push(owner.context);
@@ -105,6 +108,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
     const reviewer = await provision(page, browser, roles, 'REVIEWER');
     contexts.push(reviewer.context);
     const guest = await browser.newContext({ baseURL });
+    guest.setDefaultTimeout(20000);
     contexts.push(guest);
     const company = await post(page, '/api/master/companies', { name: 'CI PDF ' + randomUUID(), isActive: true });
     const type = (await json(page, '/api/master/note-types')).find(t => t.code === 'ENTRY' && t.isActive);
@@ -263,12 +267,35 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
       await expect(canvas).toHaveCount(0);
     });
-    // Reviewer uses the same real modal from the review queue.
-    await reviewer.page.goto('/?view=review');
-    await reviewer.page.getByRole('row').filter({ has: reviewer.page.getByRole('cell', { name: number, exact: true }) }).click();
-    await reviewer.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
-    await assertPreview(first, reviewer.page);
+    await test.step('reviewer opens comprehensive detail from review queue and renders PDF', async () => {
+      const reviewerDownloads = [];
+      reviewer.page.on('download', download => reviewerDownloads.push(download.suggestedFilename()));
+      await reviewer.page.goto('/?view=review');
+      const row = reviewer.page.getByRole('row').filter({
+        has: reviewer.page.getByRole('cell', { name: number, exact: true }),
+      });
+      // Clicking the row only opens the compact detail panel. Use its actual
+      // comprehensive-view button to open MemoViewModal and the PDF viewer.
+      await row.getByTitle('عرض شامل للمذكرة', { exact: true }).click();
+      await expect(reviewer.page.getByRole('heading', { name: 'تفاصيل المذكرة رقم ' + number })).toBeVisible();
+      await expect(reviewer.page.getByRole('region', { name: 'إدارة مرفقات المذكرة' })).toHaveCount(0);
+      await reviewer.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      await assertPreview(first, reviewer.page);
+      await reviewer.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+      await expect(reviewer.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
+      expect(reviewerDownloads).toEqual([]);
+    });
+  } catch (error) {
+    testFailure = error;
+    throw error;
   } finally {
-    for (const context of contexts.reverse()) await context.close();
+    // Attempt all context closures. Preserve a primary assertion/timeout
+    // failure rather than masking it with a secondary cleanup failure.
+    const failures = (await Promise.allSettled(contexts.reverse().map(context => context.close())))
+      .filter(result => result.status === 'rejected');
+    if (failures.length) {
+      if (!testFailure) throw new AggregateError(failures.map(result => result.reason), 'Browser context cleanup failed');
+      console.warn('Browser context cleanup also failed:', failures.length);
+    }
   }
 });
