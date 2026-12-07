@@ -135,6 +135,7 @@ public class JdbcAdminNoteLinkSyncRepository implements AdminNoteLinkSyncReposit
         }
 
         for (UUID target : added) {
+            TransferLinkSourceGuard.requireCompatible(jdbc, command.noteId(), target);
             int count = jdbc.update("""
                 insert into core.note_links(source_note_id, related_note_id, created_by)
                 values (?, ?, ?)
