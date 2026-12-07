@@ -27,6 +27,7 @@ class ReportCenterControllerTest {
     @MockitoBean ReportTableReader reader;
     @MockitoBean CompanyDetailedReportReader companyReader;
     @MockitoBean MemoLogDatasetReader memoLogReader;
+    @MockitoBean ReportPdfRenderer pdfRenderer;
     private final UUID id=UUID.randomUUID();
     private static final String PATH="/api/reports/identity-settings";
     private void actor(String role) {
@@ -75,6 +76,29 @@ class ReportCenterControllerTest {
             .andExpect(jsonPath("$.companyId").value(company.toString()))
             .andExpect(jsonPath("$.issue.formEfficiencyIndex").value(0))
             .andExpect(jsonPath("$.identity.republicNameArabic").value("الجمهورية العربية السورية"));
+    }
+
+    @Test void pdfDownloadUsesAuthorizedScopeCsrfAndCorrectMime() throws Exception {
+        String path="/api/reports/Duplicates/export/pdf";
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
+        actor("DATA_ENTRY");
+        mvc.perform(post(path).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/dashboard/company-report.pdf").param("companyId",UUID.randomUUID().toString()))
+            .andExpect(status().isForbidden());
+        verifyNoInteractions(reader,pdfRenderer);
+        when(reader.read(eq(id),any(ReportMeta.class),any(ReportFilter.class))).thenReturn(
+            new ReportTable("Duplicates","Test",java.util.List.of(new ReportTable.Column("number","number","رقم المذكرة","String")),
+                java.util.List.of(java.util.Map.of("number","0012")),1));
+        when(pdfRenderer.render(anyString())).thenReturn("%PDF-test".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("Content-Disposition","attachment; filename=\"Duplicates.pdf\""))
+            .andExpect(content().contentType("application/pdf"));
+        verify(pdfRenderer).render(argThat(markup->markup.contains("0012")));
+        when(pdfRenderer.render(anyString())).thenThrow(new ReportPdfUnavailable());
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}"))
+            .andExpect(status().isServiceUnavailable());
     }
 
     @Test void standaloneHtmlRequiresSessionUsesScopedReaderAndEscapesContent() throws Exception {

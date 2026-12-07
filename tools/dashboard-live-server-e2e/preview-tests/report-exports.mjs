@@ -24,6 +24,12 @@ export async function verifyReportExports(admin, entry, browser, fixtures) {
       expect(companyResponse.status()).toBe(200);
       expect(companyResponse.headers()['content-security-policy']).toContain("default-src 'none'");
       expect(await companyResponse.text()).toContain('كفاءة النموذج (يدوي)</th><td>0</td>');
+      const pdfPath='/api/dashboard/company-report.pdf?'+query+'&formEfficiency=0';
+      expect((await entry.request.get(pdfPath)).status()).toBe(403);
+      const officialPdf=await page.request.get(pdfPath);
+      expect(officialPdf.status()).toBe(200);
+      expect(officialPdf.headers()['content-type']).toContain('application/pdf');
+      expect((await officialPdf.body()).subarray(0,5).toString()).toBe('%PDF-');
       const catalogResponse=await page.request.get('/api/reports');
       const catalog=await catalogResponse.json();
       await page.goto('/?view=reports');
@@ -50,6 +56,13 @@ export async function verifyReportExports(admin, entry, browser, fixtures) {
       const bytes=await readFile(await download.path());
       expect(bytes.subarray(0,2).toString()).toBe('PK');
       for(let i=1;i<=10;i++)expect(bytes.includes(Buffer.from('xl/worksheets/sheet'+i+'.xml'))).toBe(true);
+      const pdfDownload=page.waitForEvent('download');
+      await page.getByRole('button',{name:/تصدير PDF/}).click();
+      const downloadedPdf=await pdfDownload;
+      expect(downloadedPdf.suggestedFilename()).toMatch(/MemoLogExport.*\.pdf$/);
+      const pdfBytes=await readFile(await downloadedPdf.path());
+      expect(pdfBytes.subarray(0,5).toString()).toBe('%PDF-');
+      expect(pdfBytes.length).toBeGreaterThan(1000);
     } finally {
       if(popup)await popup.close();
       await page.close();
