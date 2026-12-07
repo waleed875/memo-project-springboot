@@ -521,6 +521,7 @@ public class JdbcNoteCreator implements NoteCreator {
         }
 
         for (UUID related : command.relatedNoteIds()) {
+            TransferLinkSourceGuard.requireCompatible(jdbc, noteId, related);
             // In the full migration 063/070 schema, insert triggers also
             // maintain compatible source references; never bypass them.
             jdbc.update("""
