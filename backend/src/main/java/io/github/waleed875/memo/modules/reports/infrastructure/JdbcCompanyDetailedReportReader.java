@@ -38,7 +38,7 @@ public class JdbcCompanyDetailedReportReader implements CompanyDetailedReportRea
             )
             """.formatted(date);
         record Summary(int count,LocalDateTime last){}
-        var summary=jdbc.queryForObject(scoped+"select count(distinct factory_id)::int as count,max(arrival_at) as last from scoped",args,
+        var summary=jdbc.queryForObject(scoped+"select count(distinct factory_id)::int as count,max(arrival_at)::timestamp as last from scoped",args,
             (rs,row)->new Summary(rs.getInt("count"),rs.getObject("last",LocalDateTime.class)));
         var fields=jdbc.query(scoped+"""
             select f.field_id,f.field_name,count(*) filter(where f.is_correct)::int as correct,
