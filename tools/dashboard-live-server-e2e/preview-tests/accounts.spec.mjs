@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
 import { seedMasterCatalog, verifyMasterCatalog, verifyGuestCatalog } from './master-catalog.mjs';
 import { verifyMasterCrud } from './master-crud.mjs';
+import { verifyMasterFields } from './master-fields.mjs';
 import { verifyAnalyticsAdmin, verifyAnalyticsDenied } from './analytics.mjs';
 import { seedReviewNotes, verifyReviewHome, verifyGuestReviewHome } from './review-home.mjs';
 
@@ -254,6 +255,8 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await rotate(entry, finalPassword);
     await expectRole(entry, 'VIEWER');
     await denyAdmin(entry);
+    // Run after all fixed catalog and dashboard fixture assertions.
+    await verifyMasterFields(page, catalog);
   } finally {
     await entryContext.close();
   }
