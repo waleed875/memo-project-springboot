@@ -126,9 +126,9 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.DELETE, "/api/master/companies/{id}",
                 "/api/master/factories/{id}", "/api/master/production-lines/{id}"
             ).permitAll()
-            .requestMatchers(HttpMethod.GET, "/api/reports", "/api/reports/identity-settings", "/api/dashboard/company-report.data", "/api/dashboard/company-report.xlsx", "/api/dashboard/company-report.html", "/api/reports/{key}/export/html").permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/reports", "/api/reports/identity-settings", "/api/dashboard/company-report.data", "/api/dashboard/company-report.xlsx", "/api/dashboard/company-report.html", "/api/dashboard/company-report.pdf", "/api/reports/{key}/export/html").permitAll()
             .requestMatchers(HttpMethod.PUT, "/api/reports/identity-settings").permitAll()
-            .requestMatchers(HttpMethod.POST, "/api/reports/{key}/data", "/api/reports/Duplicates/export/excel", "/api/reports/MemoLogExport/export/excel").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/reports/{key}/data", "/api/reports/Duplicates/export/excel", "/api/reports/MemoLogExport/export/excel", "/api/reports/{key}/export/pdf").permitAll()
             .anyRequest().denyAll()
         );
         http.httpBasic(basic -> basic.disable());

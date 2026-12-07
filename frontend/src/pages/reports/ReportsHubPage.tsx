@@ -461,7 +461,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportPdf}
-                disabled={spring || exporting !== null || loadingData}
+                disabled={exporting !== null || loadingData || (spring && !(tabularSpring && currentPreview?.data || companySpring && isAdmin && companyReportData && (formEfficiency.trim()==='' || formValue!==null)))}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>📄</span>

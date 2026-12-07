@@ -1,6 +1,7 @@
 # Preview-only backend image. Frontend and business endpoints are NOT migrated yet.
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig && rm -rf /var/lib/apt/lists/*
 COPY pom.xml .
 # Maven Central can rate-limit cold Docker builds (HTTP 429); retry with backoff.
 RUN set -eu; \
@@ -21,6 +22,7 @@ RUN set -eu; \
     mkdir -p /tmp/probe && javac -d /tmp/probe /tmp/HealthProbe.java
 
 FROM eclipse-temurin:21-jre-noble
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 memo && \
     useradd --system --uid 10001 --gid memo --no-create-home --shell /usr/sbin/nologin memo
 WORKDIR /app

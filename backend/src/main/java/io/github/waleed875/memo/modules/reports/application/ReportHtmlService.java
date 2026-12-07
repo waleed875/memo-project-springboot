@@ -51,6 +51,25 @@ public final class ReportHtmlService {
         b.append("</tbody></table>");
         return end(b);
     }
+    /** Wide reconciliation tables are printed as labelled records, so none of
+     * the 24 incident columns are lost outside an A4 sheet. */
+    public String tableForPdf(ReportTable table){
+        if(table.rowCount()>250)
+            throw new io.github.waleed875.memo.modules.masterdata.application.MasterDataOperationException("تصدير PDF يدعم حتى 250 سجلاً. استخدم Excel أو ضيّق الفترة.");
+        var b=start(table.title(),false);
+        b.append("<h1>").append(escape(table.title())).append("</h1><p class=\"scope\">عدد السجلات: ").append(table.rowCount()).append("</p>");
+        int index=0;
+        for(var record:table.rows()){
+            b.append("<h2>السجل ").append(++index).append("</h2><table><thead><tr><th>الحقل</th><th>القيمة</th></tr></thead><tbody>");
+            for(var column:table.columns()){
+                b.append("<tr><th scope=\"row\">").append(escape(column.caption())).append("</th><td>")
+                    .append(escape(value(record.get(column.key())))).append("</td></tr>");
+            }
+            b.append("</tbody></table>");
+        }
+        if(index==0)b.append("<p>لا توجد سجلات ضمن النطاق المحدد.</p>");
+        return end(b);
+    }
     private static void renderRow(StringBuilder b,Row row,int width,boolean labelled){
         b.append("<tr>");
         List<?> cells=row.cells();
@@ -72,10 +91,12 @@ public final class ReportHtmlService {
     }
     private static String escape(String s){
         if(s==null)return "";
-        return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");
+        var valid=new StringBuilder();
+        s.codePoints().forEach(cp->{if(cp==9||cp==10||cp==13||cp>=32&&cp<=0xd7ff||cp>=0xe000&&cp<=0xfffd||cp>=0x10000&&cp<=0x10ffff)valid.appendCodePoint(cp);else valid.append("\uFFFD");});
+        return valid.toString().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");
     }
     private static StringBuilder start(String title,boolean landscape){
-        return new StringBuilder("<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>")
+        return new StringBuilder("<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"UTF-8\" /><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" /><title>")
             .append(escape(title)).append("</title><style>@page{size:A4 ").append(landscape?"landscape":"portrait").append(";margin:12mm}").append("""
             *{box-sizing:border-box}
             body{margin:0;background:#f4f5f2;color:#19352f;font:14px/1.6 Arial,Tahoma,sans-serif}
