@@ -11,7 +11,7 @@ type Props = {
 }
 
 export function AdminAttachmentActions({ noteId, updatedAt, attachments, disabled, onRefresh }: Props) {
-  const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [stale, setStale] = useState(false)
@@ -36,11 +36,13 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
     setConfirmId(null)
     try {
       await action()
-      setFile(null)
+      setFiles([])
       if (input.current) input.current.value = ''
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'تعذر تعديل المرفق.')
-      // Even a network failure may have committed. Do not retry blindly.
+      // Even a network failure may have committed. Require a fresh selection.
+      setFiles([])
+      if (input.current) input.current.value = ''
     } finally {
       setStale(true)
       lock.current = false
@@ -49,22 +51,23 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
   }
 
   const blocked = busy || disabled || stale || !updatedAt
-  const validFile = file && file.size > 0 && file.size <= 10 * 1024 * 1024 &&
-    /\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(file.name)
+  const validFile = files.length > 0 && files.length <= 10 && files.reduce((sum,file) => sum + file.size, 0) <= 10 * 1024 * 1024 &&
+    files.every(file => file.size > 0 && /\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(file.name))
   return <section aria-label="إدارة مرفقات المذكرة" className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
     <h3 className="text-xs font-bold text-slate-200">إدارة المرفقات</h3>
-    <p className="text-xs text-slate-400">رفع ملف واحد في كل عملية، بحد أقصى 10 ميغابايت. يخضع الملف لفحص الخادم.</p>
+    <p className="text-xs text-slate-400">رفع حتى عشرة ملفات في عملية واحدة، بإجمالي 10 ميغابايت. تُحفظ الدفعة كاملة أو تُرفض كاملة.</p>
     <div className="flex flex-wrap items-center gap-2">
       <label className="text-xs text-slate-300">اختيار مرفق جديد
-        <input ref={input} type="file" accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff"
-          disabled={blocked} onChange={event => { setFile(event.target.files?.[0] || null); setError('') }}
+        <input ref={input} type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff"
+          disabled={blocked} onChange={event => { setFiles(Array.from(event.target.files || [])); setError('') }}
           className="block max-w-full text-xs text-slate-300" />
       </label>
       <button type="button" disabled={blocked || !validFile} onClick={() => {
-        if (file && validFile) void mutate(() => api.uploadAdminAttachment(noteId, updatedAt, file))
-      }} className="rounded-lg border border-teal-600 px-3 py-2 text-xs text-teal-200 disabled:opacity-40">رفع المرفق</button>
+        if (validFile) void mutate(() => files.length === 1 ? api.uploadAdminAttachment(noteId, updatedAt, files[0]) : api.uploadAdminAttachmentBatch(noteId, updatedAt, files))
+      }} className="rounded-lg border border-teal-600 px-3 py-2 text-xs text-teal-200 disabled:opacity-40">{files.length > 1 ? 'رفع المرفقات' : 'رفع المرفق'}</button>
     </div>
-    {file && !validFile && <p role="alert" className="text-xs text-rose-300">اختر ملفاً مدعوماً غير فارغ لا يتجاوز 10 ميغابايت.</p>}
+    {files.length > 0 && <p className="text-xs text-slate-300">عدد الملفات المختارة: {files.length}</p>}
+    {files.length > 0 && !validFile && <p role="alert" className="text-xs text-rose-300">اختر ملفات مدعومة غير فارغة، بحد أقصى عشرة ملفات وإجمالي 10 ميغابايت.</p>}
     {attachments.map(attachment => <div key={attachment.id} className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
       <span className="flex-1 break-all">{attachment.fileName}</span>
       {attachment.id === 'primary' ? <span className="text-slate-400">مرفق تاريخي — قراءة فقط</span> :

@@ -195,6 +195,35 @@ class InternalNoteAttachmentControllerTest {
         assertArrayEquals(bytes, fileCaptor.getValue().bytes());
     }
 
+    @Test void batchRequiresAdminCsrfAndValidatesAllFilesBeforeWrite() throws Exception {
+        String route="/api/internal/notes/{id}/admin/attachments/batch";
+        byte[] bytes="%PDF-1.4\n%%EOF".getBytes();
+        var first=new MockMultipartFile("files","a.pdf","application/pdf",bytes);
+        var second=new MockMultipartFile("files","b.pdf","application/pdf",bytes);
+        var invalid=new MockMultipartFile("files","bad.pdf","application/pdf","not-pdf".getBytes());
+        UUID user=UUID.randomUUID();
+        actor("DATA_ENTRY",user);
+        mvc.perform(multipart(route,note).file(first).file(second).with(csrf()).param("expectedUpdatedAt",REV))
+            .andExpect(status().isForbidden());
+        actor("ADMIN",user);
+        mvc.perform(multipart(route,note).file(first).file(second).param("expectedUpdatedAt",REV))
+            .andExpect(status().isForbidden());
+        mvc.perform(multipart(route,note).file(first).file(invalid).with(csrf()).param("expectedUpdatedAt",REV))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(uploadRepository);
+        var next=LocalDateTime.parse(REV).plusSeconds(1);
+        UUID other=UUID.randomUUID();
+        when(uploadRepository.uploadBatch(eq(note),eq(LocalDateTime.parse(REV)),anyList(),eq(user)))
+            .thenReturn(java.util.List.of(
+                new AdminNoteAttachmentUploadRepository.UploadResult(attachment,next,"application/pdf",bytes.length),
+                new AdminNoteAttachmentUploadRepository.UploadResult(other,next,"application/pdf",bytes.length)));
+        mvc.perform(multipart(route,note).file(first).file(second).with(csrf()).param("expectedUpdatedAt",REV))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.ids[0]").value(attachment.toString()))
+            .andExpect(jsonPath("$.ids[1]").value(other.toString()));
+        verify(uploadRepository).uploadBatch(eq(note),eq(LocalDateTime.parse(REV)),
+            argThat(list->list.size()==2&&list.getFirst().fileName().equals("a.pdf")&&list.getLast().fileName().equals("b.pdf")),eq(user));
+    }
+
     @Test void viewerCannotWriteAndInvalidPdfCannotReachRepository() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
             "file", "report.pdf", "application/pdf", "%PDF-1.4\n%%EOF".getBytes());

@@ -679,6 +679,17 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     form.append('file', file)
     return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments`, { method: 'POST', body: form })
   },
+  async uploadAdminAttachmentBatch(id: string, expectedUpdatedAt: string, files: File[]): Promise<{ ids: string[]; updatedAt: string; message: string }> {
+    const form = new FormData()
+    form.append('expectedUpdatedAt', expectedUpdatedAt)
+    for (const file of files) form.append('files', file)
+    const result = await requestJson<{ ids: string[]; updatedAt: string; message: string }>(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments/batch`, { method: 'POST', body: form })
+    if (!Array.isArray(result?.ids) || result.ids.length !== files.length || new Set(result.ids).size !== files.length ||
+        result.ids.some(value => typeof value !== 'string' || !value) || typeof result.updatedAt !== 'string' || !result.updatedAt) {
+      throw new ApiRequestError('تعذر تأكيد نتيجة رفع الدفعة. تحقق من المرفقات قبل إعادة الرفع.', 200, 'invalid_batch_result', null, 'invalid-response')
+    }
+    return result
+  },
   deleteAdminAttachment(id: string, attachmentId: string, expectedUpdatedAt: string): Promise<{ id: string; updatedAt: string; message: string }> {
     return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments/${encodeURIComponent(attachmentId)}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`, { method: 'DELETE' })
   },

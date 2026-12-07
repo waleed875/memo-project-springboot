@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Test;
 
 class AdminNoteAttachmentUploadServiceTest {
     static class Recorder implements AdminNoteAttachmentUploadRepository {
+        public java.util.List<UploadResult> uploadBatch(UUID id, LocalDateTime version, java.util.List<NoteAttachment> files, UUID user) {
+            return files.stream().map(file -> upload(id, version, file, user)).toList();
+        }
         int writes;
         UUID actor;
         public UploadResult upload(UUID id, LocalDateTime version, NoteAttachment file, UUID user) {
@@ -68,6 +71,22 @@ class AdminNoteAttachmentUploadServiceTest {
             () -> open.upload(profile("ADMIN"),
                 new AdminNoteAttachmentUploadCommand(UUID.randomUUID(), null, pdf())));
         assertEquals(0, repo.writes);
+    }
+
+    @Test void validatesEntireBatchBeforeRepositoryInvocation() {
+        var repo = new Recorder();
+        var service = new AdminNoteAttachmentUploadService(repo, () -> {});
+        var id = UUID.randomUUID();
+        var revision = LocalDateTime.parse("2026-12-07T10:00:00");
+        var admin = profile("ADMIN");
+        assertThrows(NoteSaveValidationException.class, () -> service.uploadBatch(admin,id,revision,
+            java.util.List.of(pdf(),new NoteAttachment("bad.pdf",new byte[0]))));
+        assertEquals(0,repo.writes);
+        assertThrows(NoteSaveValidationException.class, () -> service.uploadBatch(admin,id,revision,
+            java.util.Collections.nCopies(11,pdf())));
+        assertEquals(0,repo.writes);
+        assertEquals(2,service.uploadBatch(admin,id,revision,java.util.List.of(pdf(),pdf())).size());
+        assertEquals(2,repo.writes);
     }
 
     @Test void usesSessionAdminIdentityForValidFile() {

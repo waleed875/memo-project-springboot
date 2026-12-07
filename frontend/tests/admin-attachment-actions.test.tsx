@@ -26,6 +26,18 @@ describe('administrator attachment actions', () => {
     expect(upload).toHaveBeenCalledWith('memo', revision, file)
     await waitFor(() => expect(button).toBeDisabled())
   })
+  it('uploads multiple files in one batch and refreshes only once', async () => {
+    const upload = vi.spyOn(api, 'uploadAdminAttachmentBatch').mockResolvedValue({ids:['a','b'],updatedAt:revision,message:'ok'})
+    const single = vi.spyOn(api,'uploadAdminAttachment')
+    const refresh=vi.fn().mockResolvedValue(undefined)
+    render(<AdminAttachmentActions noteId="memo" updatedAt={revision} attachments={[]} onRefresh={refresh}/>)
+    const files=[new File(['%PDF-1.4'],'a.pdf'),new File(['%PDF-1.4'],'b.pdf')]
+    fireEvent.change(screen.getByLabelText('اختيار مرفق جديد'),{target:{files}})
+    fireEvent.click(screen.getByRole('button',{name:'رفع المرفقات'}))
+    await waitFor(()=>expect(refresh).toHaveBeenCalledTimes(1))
+    expect(upload).toHaveBeenCalledWith('memo',revision,files)
+    expect(single).not.toHaveBeenCalled()
+  })
   it('requires explicit confirmation and does not offer deletion for a historical-only attachment', async () => {
     const remove = vi.spyOn(api, 'deleteAdminAttachment').mockResolvedValue({ id: 'file-one', updatedAt: revision, message: 'ok' })
     const refresh = vi.fn().mockResolvedValue(undefined)

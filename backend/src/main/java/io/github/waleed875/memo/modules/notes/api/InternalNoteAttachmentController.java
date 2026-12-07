@@ -82,6 +82,30 @@ public final class InternalNoteAttachmentController {
             "message", "تم رفع المرفق بنجاح.");
     }
 
+    @PostMapping(path = "/admin/attachments/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String,Object> uploadBatch(@PathVariable UUID id,
+        @RequestParam("expectedUpdatedAt") String expectedUpdatedAt,
+        @RequestPart("files") List<MultipartFile> files,
+        HttpServletRequest request) throws IOException {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        if (!"ADMIN".equals(actor.role())) throw new MasterDataForbiddenException();
+        if (files.isEmpty() || files.size() > 10) throw invalid("اختر من ملف واحد إلى عشرة ملفات.");
+        long total = 0;
+        for (MultipartFile file : files) {
+            if (file.isEmpty() || file.getSize() > NoteAttachmentPolicy.MAX_BYTES)
+                throw invalid("الملف فارغ أو يتجاوز 10 ميغابايت.");
+            total += file.getSize();
+            if (total > NoteAttachmentPolicy.MAX_BYTES)
+                throw invalid("إجمالي حجم الدفعة لا يتجاوز 10 ميغابايت.");
+        }
+        var attachments = new java.util.ArrayList<NoteAttachment>();
+        for (MultipartFile file : files)
+            attachments.add(new NoteAttachment(file.getOriginalFilename(), file.getBytes()));
+        var results = uploads.uploadBatch(actor, id, revision(expectedUpdatedAt), attachments);
+        return Map.of("ids", results.stream().map(r -> r.attachmentId()).toList(),
+            "updatedAt", results.getLast().updatedAt(), "message", "تم رفع جميع المرفقات بنجاح.");
+    }
+
     @DeleteMapping("/admin/attachments/{attachmentId}")
     public Map<String, Object> delete(
         @PathVariable UUID id, @PathVariable UUID attachmentId,
