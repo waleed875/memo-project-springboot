@@ -134,6 +134,65 @@ class LegacyFullSchemaNoteLinkSyncTest {
             """, Integer.class, note);
     }
 
+    private void assertMechanismCounts(String query, int linked, int unlinked, String percentage, Object... args) {
+        var row = jdbc.queryForMap(query,args);
+        assertEquals(linked, ((Number)row.get("linked_entry_notes")).intValue());
+        assertEquals(unlinked, ((Number)row.get("unlinked_entry_notes")).intValue());
+        assertEquals(0, new java.math.BigDecimal(percentage).compareTo(
+            (java.math.BigDecimal)row.get("link_efficiency_percentage")));
+    }
+
+    @Test
+    void transferMechanismCountsOnceAcrossReportsAndUnlinkedSearch() throws Exception {
+        var path=java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path=java.nio.file.Path.of("..").resolve(path);
+        String migration=java.nio.file.Files.readString(path);
+        UUID transferType=jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID exitOnly=entry(), mixed=entry(), transferOnly=entry(), loot=note(company,entryType,true);
+        UUID unlinked=entry(), lostCounterpart=entry();
+        UUID x1=exit(), x2=exit(), t1=note(company,transferType,false),
+            late=note(company,transferType,false), deleted=note(company,transferType,false);
+        java.time.LocalDate today=jdbc.queryForObject("select current_date",java.time.LocalDate.class);
+        jdbc.update("update core.notes set arrival_at=? where id=?",today.plusDays(1),late);
+        repository.sync(command(exitOnly,x1),admin);
+        repository.sync(command(mixed,x2),admin);
+        String v2="select * from reporting.fn_company_metrics_v2(?,?,?)";
+        String v4="select * from reporting.fn_company_metrics_snapshot_v4(?,?,?,?,'ArrivalDate')";
+        String filtered="select * from reporting.fn_company_metrics_snapshot_v4_filtered(?,?,?,null,null,?,null,?,'ArrivalDate')";
+        assertMechanismCounts(v2,3,3,"50",company,today,today);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            try {
+                jdbc.execute(migration);
+                repository.sync(command(mixed,x2,t1),admin);
+                repository.sync(command(transferOnly,late),admin);
+                repository.sync(command(lostCounterpart,deleted),admin);
+                jdbc.update("update core.notes set is_deleted=true where id=?",deleted);
+                assertMechanismCounts(v2,4,2,"66.67",company,today,today);
+                assertMechanismCounts(v4,4,2,"66.67",company,today,today,null);
+                assertMechanismCounts(v4,3,3,"50",company,today,today,today);
+                assertMechanismCounts(filtered,4,2,"66.67",company,today,today,entryType,null);
+                assertMechanismCounts(filtered,3,3,"50",company,today,today,entryType,today);
+                assertMechanismCounts("select * from reporting.fn_company_month_series_v4(?,?,?,?,'ArrivalDate')",3,3,"50",
+                    company,today,today,today);
+                var advanced=jdbc.queryForMap("select * from reporting.fn_company_advanced_metrics(?,?,?)",company,today,today);
+                assertEquals(6,((Number)advanced.get("entry_notes")).intValue());
+                assertEquals(2,((Number)advanced.get("unlinked_entry_notes")).intValue());
+                assertEquals(0,new java.math.BigDecimal("66.67").compareTo(
+                    (java.math.BigDecimal)advanced.get("mechanism_efficiency_index")));
+                var search=new JdbcNoteSearchReader(new NamedParameterJdbcTemplate(jdbc));
+                var criteria=new io.github.waleed875.memo.modules.notes.domain.NoteSearchCriteria(
+                    null,company,null,null,entryType,null,null,today,today,"ArrivalDate",null,true,null,null,today,1,100);
+                assertEquals(java.util.Set.of(unlinked,lostCounterpart,transferOnly),search.search(criteria).items().stream()
+                    .map(io.github.waleed875.memo.modules.notes.domain.NoteSearchItem::noteId).collect(java.util.stream.Collectors.toSet()));
+                assertTrue(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null)",Boolean.class,loot));
+            } finally { status.setRollbackOnly(); }
+        });
+        assertFalse(TransferLinkCapability.enabled(jdbc));
+        assertMechanismCounts(v2,3,3,"50",company,today,today);
+    }
+
     @Test
     void candidateTransferGuardPreservesExitSourceAndRejectsWrongPairs() throws Exception {
         // Only the disposable full-schema test applies the candidate; always roll
