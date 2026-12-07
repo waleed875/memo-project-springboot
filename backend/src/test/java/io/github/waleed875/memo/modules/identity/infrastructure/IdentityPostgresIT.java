@@ -73,16 +73,28 @@ class IdentityPostgresIT {
             .execute(dataSource);
 
         jdbc = new JdbcTemplate(dataSource);
+        // Isolated fixture for legacy system.app_settings; not a production migration.
+        jdbc.execute("create schema if not exists system");
+        jdbc.execute("create table system.app_settings (key varchar(100) primary key, value text not null)");
+        var operationalGate = new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER");
+        io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate = () -> {
+            try {
+                operationalGate.requireWritable();
+            } catch (io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException denied) {
+                throw new io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException();
+            }
+        };
         bcrypt = new BcryptPasswordVerifier();
         users = new JdbcUserAccountLookup(jdbc);
-        writer = new JdbcUserPasswordWriter(jdbc);
+        writer = new JdbcUserPasswordWriter(jdbc, gate);
         audit = new JdbcSecurityEventAudit(jdbc);
         manager = new JdbcTransactionManager(dataSource);
-        adminStore = new JdbcAdminUserStore(jdbc, manager);
+        adminStore = new JdbcAdminUserStore(jdbc, manager, gate);
     }
 
     @BeforeEach
     void resetAccounts() {
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         jdbc.update("delete from audit.logs");
         jdbc.update("delete from updates.audit_log");
         jdbc.update("delete from auth.users");
@@ -280,5 +292,24 @@ class IdentityPostgresIT {
         assertEquals(1L, usableAdminCount());
         assertEquals(0L, accountAuditCount());
         assertEquals(originalHash, jdbc.queryForObject("select password_hash from auth.users where id=?", String.class, USER_ID));
+    }
+
+    @Test
+    void readOnlyModeRejectsAccountAndPasswordMutationsButAllowsReadsAndLogin() {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        var before = users.findActiveById(USER_ID).orElseThrow();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        var denied = io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class;
+        assertThrows(denied, () -> adminStore.create(USER_ID, "blocked-user", "Blocked", ROLE_ID, true, "unused"));
+        assertThrows(denied, () -> adminStore.edit(USER_ID, USER_ID, "Blocked", ROLE_ID, true, false, null));
+        assertThrows(denied, () -> adminStore.resetPassword(USER_ID, USER_ID, "unused"));
+        assertThrows(denied, () -> writer.replaceHashIfCurrent(USER_ID, before.passwordHash(), "unused"));
+        assertEquals(1, adminStore.listUsers().size());
+        assertEquals(before.passwordHash(), users.findActiveById(USER_ID).orElseThrow().passwordHash());
+        assertEquals(before.updatedAt(), users.findActiveById(USER_ID).orElseThrow().updatedAt());
+        assertEquals(0L, jdbc.queryForObject("select count(*) from audit.logs", Long.class));
+        assertEquals(LoginAttempt.Status.AUTHENTICATED, service().login("admin", "initial-password").status());
+        jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
+        assertTrue(writer.replaceHashIfCurrent(USER_ID, before.passwordHash(), bcrypt.hash("new-password")));
     }
 }
