@@ -300,24 +300,27 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
 
         // Save new owner attachment without deleting historical attachments.
         // All bytes, primary fields and metadata audit belong to this same TX.
-        if (command.attachment() != null) {
-            String mime = NoteAttachmentPolicy.validate(command.attachment());
+        if (!command.attachments().isEmpty()) {
+            io.github.waleed875.memo.modules.notes.application.AdminNoteAttachmentUploadService.validateBatch(command.attachments());
             HistoricalAttachmentPreserver.preserve(jdbc, command.noteId());
-            byte[] bytes = command.attachment().bytes();
+        }
+        for (var attachment : command.attachments()) {
+            String mime = NoteAttachmentPolicy.validate(attachment);
+            byte[] bytes = attachment.bytes();
             UUID attachmentId = UUID.randomUUID();
             jdbc.update("""
                 insert into core.note_attachments(
                     id, note_id, file_name, content_type, file_data,
                     file_size, created_by)
                 values (?, ?, ?, ?, ?, ?, ?)
-                """, attachmentId, command.noteId(), command.attachment().fileName(),
+                """, attachmentId, command.noteId(), attachment.fileName(),
                 mime, bytes, (long) bytes.length, actor);
             jdbc.update("""
                 update core.notes
                 set attachment_file_name = ?, attachment_content_type = ?,
                     attachment_data = ?, updated_by = ?
                 where id = ? and not is_deleted
-                """, command.attachment().fileName(), mime, bytes, actor,
+                """, attachment.fileName(), mime, bytes, actor,
                 command.noteId());
             jdbc.update("""
                 insert into audit.logs(
@@ -329,7 +332,7 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
                       'attachmentId', cast(? as text),
                       'fileName', ?, 'contentType', ?, 'fileSize', ?))
                 """, actor, attachmentId, command.noteId().toString(),
-                attachmentId.toString(), command.attachment().fileName(), mime,
+                attachmentId.toString(), attachment.fileName(), mime,
                 (long) bytes.length);
         }
 

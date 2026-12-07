@@ -64,8 +64,8 @@ public final class NoteDraftEditService {
                     "رقم المذكرة والشركة والنوع وتاريخ الوصول مطلوبة.");
             }
         }
-        io.github.waleed875.memo.modules.notes.domain.NoteAttachmentPolicy.validate(
-            command.attachment());
+        if (!command.attachments().isEmpty())
+            AdminNoteAttachmentUploadService.validateBatch(command.attachments());
         return repository.edit(command, actor.id(), LocalDate.now(clock));
     }
     private static void validateLinks(UUID noteId, java.util.List<UUID> ids) {

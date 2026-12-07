@@ -54,6 +54,22 @@ describe('owner correction editor', () => {
     })
     expect(callbacks.onClose).toHaveBeenCalledTimes(1)
   })
+  it('submits the selected correction files in order after removing a staged file', async () => {
+    vi.mocked(api.getNote).mockResolvedValue(note('RETURNED_FOR_CORRECTION'))
+    renderEditor()
+    await screen.findByText('يرجى تصحيح الوزن')
+    const first = new File(['first'], 'first.pdf', { type: 'application/pdf' })
+    const removed = new File(['removed'], 'removed.pdf', { type: 'application/pdf' })
+    const last = new File(['last'], 'last.pdf', { type: 'application/pdf' })
+    const input = screen.getByLabelText('إضافة مرفقات للتصحيح')
+    fireEvent.change(input, { target: { files: [first, removed] } })
+    fireEvent.change(input, { target: { files: [last] } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'إلغاء المرفق' })[1])
+    expect(screen.queryByText('removed.pdf')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ التصحيحات مؤقتاً' }))
+    await waitFor(() => expect(api.editOwnerDraft).toHaveBeenCalledWith('memo',
+      expect.objectContaining({ saveAsDraft: true }), [first, last]))
+  })
   it('shows the saved return reason and permits resubmission', async () => {
     vi.mocked(api.getNote).mockResolvedValue(note('RETURNED_FOR_CORRECTION'))
     renderEditor()

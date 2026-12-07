@@ -25,14 +25,34 @@ public record NoteDraftEditCommand(
     NoteAttachment attachment,
     List<UUID> expectedRelatedNoteIds,
     List<UUID> relatedNoteIds,
-    NoteDraftMetadata metadata
+    NoteDraftMetadata metadata,
+    List<NoteAttachment> additionalAttachments
 ) {
     public NoteDraftEditCommand {
+        additionalAttachments = additionalAttachments == null ? List.of() : List.copyOf(additionalAttachments);
+        if (attachment == null && !additionalAttachments.isEmpty())
+            throw new io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException("المرفق الأساسي مطلوب عند إرسال عدة مرفقات.");
         fieldValues = fieldValues == null ? null : List.copyOf(fieldValues);
         expectedRelatedNoteIds = expectedRelatedNoteIds == null ? null
             : Collections.unmodifiableList(new ArrayList<>(expectedRelatedNoteIds));
         relatedNoteIds = relatedNoteIds == null ? null
             : Collections.unmodifiableList(new ArrayList<>(relatedNoteIds));
+    }
+
+    public List<NoteAttachment> attachments() {
+        if (attachment == null) return List.of();
+        var ordered = new ArrayList<>(additionalAttachments);
+        ordered.add(attachment);
+        return List.copyOf(ordered);
+    }
+
+    /** Preserve existing command constructor and no-file behavior. */
+    public NoteDraftEditCommand(UUID noteId, LocalDateTime expectedUpdatedAt, String notes,
+        boolean saveAsDraft, boolean markAllIndicatorsCorrect, List<IndicatorInput> fieldValues,
+        NoteAttachment attachment, List<UUID> expectedRelatedNoteIds, List<UUID> relatedNoteIds,
+        NoteDraftMetadata metadata) {
+        this(noteId, expectedUpdatedAt, notes, saveAsDraft, markAllIndicatorsCorrect, fieldValues,
+            attachment, expectedRelatedNoteIds, relatedNoteIds, metadata, List.of());
     }
 
     /** Existing internal six-argument commands remain source-compatible. */

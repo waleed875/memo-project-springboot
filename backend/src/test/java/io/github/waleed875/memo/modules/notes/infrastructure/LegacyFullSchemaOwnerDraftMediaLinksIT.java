@@ -162,6 +162,57 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
             """, Integer.class, id.toString()));
     }
 
+    private NoteDraftEditCommand batchCorrection(UUID id, NoteAttachment first, NoteAttachment last) {
+        return new NoteDraftEditCommand(id, version(id), "batch progress", true, false,
+            requiredCorrect(), last, null, null, null, List.of(first));
+    }
+
+    @Test void correctionBatchPreservesHistoricalPrimaryAndRejectsStaleReplay() {
+        UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
+        jdbc.update("""
+            update core.notes set return_reason='fix attachments', attachment_file_name='historical.pdf',
+                attachment_content_type='application/pdf', attachment_data=? where id=?
+            """, PDF, id);
+        byte[] second = "%PDF-1.7\nsecond\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        var cmd = batchCorrection(id, new NoteAttachment("first.pdf", PDF), new NoteAttachment("last.pdf", second));
+        assertEquals("RETURNED_FOR_CORRECTION", service.edit(actor, cmd).status().name());
+        assertEquals(3, count("core.note_attachments", "note_id", id));
+        assertArrayEquals(PDF, jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id=? and file_name='historical.pdf'", byte[].class, id));
+        assertArrayEquals(PDF, jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id=? and file_name='first.pdf'", byte[].class, id));
+        assertArrayEquals(second, jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?", byte[].class, id));
+        assertEquals("last.pdf", jdbc.queryForObject(
+            "select attachment_file_name from core.notes where id=?", String.class, id));
+        assertEquals("fix attachments", jdbc.queryForObject(
+            "select return_reason from core.notes where id=?", String.class, id));
+        assertThrows(io.github.waleed875.memo.modules.notes.application.NoteDraftEditConflict.class,
+            () -> service.edit(actor, cmd));
+        assertEquals(3, count("core.note_attachments", "note_id", id));
+    }
+
+    @Test void failureOfSecondCorrectionFileRollsBackEntireEdit() {
+        UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
+        jdbc.update("update core.notes set return_reason='fix', notes='before batch' where id=?", id);
+        var cmd = batchCorrection(id, new NoteAttachment("first.pdf", PDF), new NoteAttachment("reject-correction.pdf", PDF));
+        var before = version(id);
+        jdbc.execute("""
+            alter table core.note_attachments add constraint ck_correction_second_file_reject
+            check (file_name <> 'reject-correction.pdf') not valid
+            """);
+        try {
+            assertThrows(Exception.class, () -> service.edit(actor, cmd));
+            assertEquals(before, version(id));
+            assertEquals(0, count("core.note_attachments", "note_id", id));
+            assertEquals(0, count("core.note_field_values", "note_id", id));
+            assertEquals("before batch", jdbc.queryForObject("select notes from core.notes where id=?", String.class, id));
+            assertEquals("fix", jdbc.queryForObject("select return_reason from core.notes where id=?", String.class, id));
+        } finally {
+            jdbc.execute("alter table core.note_attachments drop constraint if exists ck_correction_second_file_reject");
+        }
+    }
+
     @Test void addingCorrectionAttachmentPreservesHistoricalPrimaryAndReturnReason() {
         UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
         String reason = "تصحيح المرفق";
