@@ -489,12 +489,12 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     }
     return result
   },
-  async editOwnerDraft(id: string, command: OwnerDraftBody, attachment?: File): Promise<{ id: string; status: string; updatedAt: string; message: string }> {
+  async editOwnerDraft(id: string, command: OwnerDraftBody, attachments: readonly File[] = []): Promise<{ id: string; status: string; updatedAt: string; message: string }> {
     let init: RequestInit
-    if (attachment) {
+    if (attachments.length) {
       const form = new FormData()
       form.append('command', new Blob([JSON.stringify(command)], { type: 'application/json' }))
-      form.append('file', attachment)
+      for (const file of attachments) form.append('file', file)
       init = { method: 'PUT', body: form }
     } else {
       init = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) }
