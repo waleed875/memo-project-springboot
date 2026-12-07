@@ -17,6 +17,13 @@ public final class NoteAttachmentDownloadService {
         return reader.find(noteId, attachmentId, actor.id());
     }
 
+    public Optional<DownloadedNoteAttachment> findInvoice(UserProfile actor, UUID noteId, UUID invoiceId) {
+        requireActor(actor);
+        if (noteId == null || EMPTY.equals(noteId) || invoiceId == null || EMPTY.equals(invoiceId))
+            return Optional.empty();
+        return reader.findInvoice(noteId, invoiceId, actor.id());
+    }
+
     public Optional<List<NoteAttachmentMetadata>> list(UserProfile actor, UUID noteId) {
         requireActor(actor);
         if (noteId == null || EMPTY.equals(noteId)) return Optional.empty();
