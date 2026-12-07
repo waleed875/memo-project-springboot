@@ -48,10 +48,12 @@ export const ReportsHubPage: React.FC = () => {
 
   // Report Data State
   const [companyReportData, setCompanyReportData] = useState<CompanyReportDataModel | null>(null);
-  const [tabularTitle, setTabularTitle] = useState('');
-  const [columns, setColumns] = useState<ReportColumn[]>([]);
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
-  const [loadingData, setLoadingData] = useState(false);
+  const [legacyTabularTitle, setTabularTitle] = useState('');
+  const [legacyColumns, setColumns] = useState<ReportColumn[]>([]);
+  const [legacyRows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [legacyLoadingData, setLoadingData] = useState(false);
+  const [previewRetry,setPreviewRetry] = useState(0);
+  const [preview,setPreview] = useState<{key:string; data?:Awaited<ReturnType<typeof api.getReportData>>; error?:string}|null>(null);
   const [exporting, setExporting] = useState<'excel' | 'pdf' | 'docx' | null>(null);
 
   // Settings Modal
@@ -86,6 +88,32 @@ export const ReportsHubPage: React.FC = () => {
     if (entryCutoffDate) p.entryCutoffDate = entryCutoffDate;
     return p;
   }, [from, to, companyId, noteTypeId, dateBasis, entryCutoffDate]);
+
+  const tabularSpring = spring && (selectedReportKey === 'MemoLogExport' || selectedReportKey === 'Duplicates');
+  const previewKey=JSON.stringify([selectedReportKey,getFilterPayload(),previewRetry]);
+  const currentPreview=preview?.key===previewKey ? preview : null;
+  const columns=tabularSpring ? currentPreview?.data?.columns ?? [] : legacyColumns;
+  const rows=tabularSpring ? currentPreview?.data?.rows ?? [] : legacyRows;
+  const tabularTitle=tabularSpring ? currentPreview?.data?.title ?? '' : legacyTabularTitle;
+  const loadingData=tabularSpring ? !currentPreview : legacyLoadingData;
+
+  useEffect(() => {
+    if (!tabularSpring) return;
+    const controller=new AbortController();
+    if(from && to && from>to) {
+      setPreview({key:previewKey,error:'تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.'});
+      return;
+    }
+    const timer=setTimeout(()=>{
+      api.getReportData(selectedReportKey,getFilterPayload(),controller.signal)
+        .then(data=>{
+          if(!controller.signal.aborted) setPreview({key:previewKey,data});
+        }).catch((err:unknown)=>{
+          if(!controller.signal.aborted) setPreview({key:previewKey,error:err instanceof Error ? err.message : 'تعذر تحميل التقرير.'});
+        });
+    },200);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[tabularSpring,previewKey,selectedReportKey,getFilterPayload,from,to]);
 
   // Immediate local sync for presentation fields without triggering heavy SQL backend queries
   useEffect(() => {
@@ -452,7 +480,7 @@ export const ReportsHubPage: React.FC = () => {
             </div>
 
             {/* Note Type Filter (for MemoLogExport) */}
-            {selectedReportKey === 'MemoLogExport' && (
+            {(selectedReportKey === 'MemoLogExport' || (spring && selectedReportKey === 'Duplicates')) && (
               <div>
                 <label className="block font-semibold app-text-muted mb-1">نوع المذكرة</label>
                 <select
@@ -615,8 +643,8 @@ export const ReportsHubPage: React.FC = () => {
         </div>
 
         {/* Report Content View */}
-        {spring ? (
-          <div role="status" className="app-surface rounded-xl border app-border p-6 app-text-muted">فهرس التقارير وإعدادات الهوية متاحة. تحميل بيانات التقرير والطباعة والتصدير لم تُرحّل بعد إلى Spring Boot.</div>
+        {spring && !tabularSpring ? (
+          <div role="status" className="app-surface rounded-xl border app-border p-6 app-text-muted">التقرير التفصيلي للشركة والطباعة والتصدير لم تُرحّل بعد إلى Spring Boot. معاينة سجل المذكرات والتكرار متاحة.</div>
         ) : selectedReportKey === 'CompanyDetailed' ? (
           <div>
             {!companyId ? (
@@ -645,7 +673,7 @@ export const ReportsHubPage: React.FC = () => {
                 معاينة بيانات {tabularTitle || currentReport?.title} ({rows.length} سجل)
               </span>
               <span className="text-slate-400">
-                {loadingData ? 'جارٍ معالجة التقرير...' : 'مُحدّث'}
+                {loadingData ? 'جارٍ معالجة التقرير...' : currentPreview?.error && tabularSpring ? 'تعذر التحميل' : 'مُحدّث'}
               </span>
             </div>
 
@@ -668,6 +696,8 @@ export const ReportsHubPage: React.FC = () => {
                         جارٍ استخراج وتوليد بيانات التقرير...
                       </td>
                     </tr>
+                  ) : tabularSpring && currentPreview?.error ? (
+                    <tr><td colSpan={Math.max(columns.length + 1,1)} className="p-8 text-center" role="alert">{currentPreview.error} <button type="button" className="underline" onClick={()=>setPreviewRetry(n=>n+1)}>إعادة المحاولة</button></td></tr>
                   ) : rows.length === 0 ? (
                     <tr>
                       <td colSpan={Math.max(columns.length + 1, 1)} className="p-12 text-center app-text-muted">

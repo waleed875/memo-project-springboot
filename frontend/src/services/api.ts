@@ -775,9 +775,10 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   getReportsCatalog(): Promise<ReportMeta[]> {
     return requestJson<ReportMeta[]>('/api/reports')
   },
-  getReportData(key: string, filter: Record<string, unknown>): Promise<{ reportKey: string; title: string; columns: { key: string; name: string; caption: string; type: string }[]; rows: Record<string, unknown>[]; rowCount: number }> {
+  getReportData(key: string, filter: Record<string, unknown>, signal?: AbortSignal): Promise<{ reportKey: string; title: string; columns: { key: string; name: string; caption: string; type: string }[]; rows: Record<string, unknown>[]; rowCount: number }> {
     return requestJson(`/api/reports/${key}/data`, {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(filter),
     })
