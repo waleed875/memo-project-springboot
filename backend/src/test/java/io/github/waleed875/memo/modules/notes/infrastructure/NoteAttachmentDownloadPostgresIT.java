@@ -66,7 +66,8 @@ class NoteAttachmentDownloadPostgresIT {
         new ResourceDatabasePopulator(
             new ClassPathResource("postgres-masterdata-schema.sql"),
             new ClassPathResource("postgres-notes-detail-schema.sql"),
-            new ClassPathResource("postgres-notes-create-attachments-links.sql")
+            new ClassPathResource("postgres-notes-create-attachments-links.sql"),
+            new ClassPathResource("postgres-notes-source-schema.sql")
         ).execute(ds);
 
         // Test through the same transactional proxy configuration as production.
@@ -118,6 +119,37 @@ class NoteAttachmentDownloadPostgresIT {
                 id, note_id, file_name, content_type, file_data, file_size, created_by)
             values (?, ?, ?, 'application/pdf', ?, ?, ?)
             """, id, note, fileName, bytes, (long)bytes.length, OWNER);
+    }
+
+    private UUID addInvoice(UUID note, byte[] bytes) {
+        UUID source=jdbc.queryForObject("""
+            insert into core.note_sources(note_id,source_type,created_by)
+            values (?,'INVOICE',?) returning id
+            """,UUID.class,note,OWNER);
+        return jdbc.queryForObject("""
+            insert into core.note_source_invoices(source_id,invoice_number,attachment_file_name,
+                attachment_content_type,attachment_data)
+            values (?,'INV-1','invoice.pdf','application/pdf',?) returning id
+            """,UUID.class,source,bytes);
+    }
+
+    @Test void invoiceDownloadChecksLiveRoleOwnershipNoteAssociationAndBounds() {
+        UUID invoice=addInvoice(NOTE,pdf("invoice")), foreign=addInvoice(SECOND_NOTE,pdf("foreign"));
+        UUID deleted=addInvoice(DELETED_NOTE,pdf("deleted"));
+        assertArrayEquals(pdf("invoice"),reader.findInvoice(NOTE,invoice,OWNER).orElseThrow().bytes());
+        assertTrue(reader.findInvoice(NOTE,invoice,FOREIGN).isEmpty());
+        assertTrue(reader.findInvoice(NOTE,foreign,ADMIN).isEmpty());
+        assertTrue(reader.findInvoice(SECOND_NOTE,foreign,OWNER).isEmpty());
+        assertTrue(reader.findInvoice(DELETED_NOTE,deleted,ADMIN).isEmpty());
+        assertTrue(reader.findInvoice(NOTE,invoice,UNKNOWN).isEmpty());
+        for(UUID user:new UUID[]{ADMIN,VIEWER,REVIEWER})
+            assertTrue(reader.findInvoice(NOTE,invoice,user).isPresent());
+        jdbc.update("update auth.users set is_active=false where id=?",OWNER);
+        assertTrue(reader.findInvoice(NOTE,invoice,OWNER).isEmpty());
+        jdbc.update("update core.note_source_invoices set attachment_data=? where id=?",new byte[10*1024*1024+1],invoice);
+        assertTrue(reader.findInvoice(NOTE,invoice,ADMIN).isEmpty());
+        jdbc.update("update core.note_source_invoices set attachment_data=? where id=?",new byte[0],invoice);
+        assertTrue(reader.findInvoice(NOTE,invoice,ADMIN).isEmpty());
     }
 
     @Test void entryCanReadOwnFileButNotOtherEntryOrDeletedNote() {
