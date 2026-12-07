@@ -19,8 +19,9 @@ public final class ReportCenterController {
     private final ReportTableService tables;
     private final CompanyDetailedReportService companies;
     private final ReportExcelService excel;
-    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions,ReportTableService tables,CompanyDetailedReportService companies,ReportExcelService excel) {
-        this.service=service;this.sessions=sessions;this.tables=tables;this.companies=companies;this.excel=excel;
+    private final MemoLogExportService memoLog;
+    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions,ReportTableService tables,CompanyDetailedReportService companies,ReportExcelService excel,MemoLogExportService memoLog) {
+        this.service=service;this.sessions=sessions;this.tables=tables;this.companies=companies;this.excel=excel;this.memoLog=memoLog;
     }
     private io.github.waleed875.memo.modules.identity.application.UserProfile actor(HttpServletRequest request) {
         return sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
@@ -73,6 +74,10 @@ public final class ReportCenterController {
     @PostMapping("/api/reports/Duplicates/export/excel")
     public ResponseEntity<byte[]> duplicateExcel(@RequestBody ReportFilter filter,HttpServletRequest request) {
         return download(excel.duplicates(tables.read(actor(request),"Duplicates",filter)),"Duplicates.xlsx");
+    }
+    @PostMapping("/api/reports/MemoLogExport/export/excel")
+    public ResponseEntity<byte[]> memoLogExcel(@RequestBody ReportFilter filter,HttpServletRequest request) {
+        return download(memoLog.export(actor(request),filter),"MemoLogExport.xlsx");
     }
     private static ResponseEntity<byte[]> download(byte[] bytes,String filename) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

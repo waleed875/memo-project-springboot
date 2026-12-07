@@ -128,7 +128,7 @@ public class SecurityConfiguration {
             ).permitAll()
             .requestMatchers(HttpMethod.GET, "/api/reports", "/api/reports/identity-settings", "/api/dashboard/company-report.data", "/api/dashboard/company-report.xlsx").permitAll()
             .requestMatchers(HttpMethod.PUT, "/api/reports/identity-settings").permitAll()
-            .requestMatchers(HttpMethod.POST, "/api/reports/{key}/data", "/api/reports/Duplicates/export/excel").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/reports/{key}/data", "/api/reports/Duplicates/export/excel", "/api/reports/MemoLogExport/export/excel").permitAll()
             .anyRequest().denyAll()
         );
         http.httpBasic(basic -> basic.disable());
