@@ -23,6 +23,22 @@ public final class DashboardActivityService {
     }
 
     public DashboardActivitySnapshot read(UserProfile actor, DashboardSummaryCriteria criteria) {
+        authorize(actor,criteria);
+        if (criteria.from() != null && criteria.to() != null
+            && ChronoUnit.MONTHS.between(
+                YearMonth.from(criteria.from()), YearMonth.from(criteria.to())) > 239) {
+            throw new InvalidDashboardSummaryRequest("الفترة المدعومة لا تتجاوز 240 شهرًا.");
+        }
+        return reader.read(actor.id(), criteria, LocalDate.now(businessClock));
+    }
+
+    public DashboardReviewQueue reviewQueue(UserProfile actor,DashboardSummaryCriteria criteria,int limit,int offset) {
+        authorize(actor,criteria);
+        return reader.reviewQueue(actor.id(),criteria,LocalDate.now(businessClock),
+            Math.min(200,Math.max(1,limit)),Math.max(0,offset));
+    }
+
+    private void authorize(UserProfile actor,DashboardSummaryCriteria criteria) {
         if (actor == null || actor.id() == null || ZERO.equals(actor.id())
             || actor.role() == null) throw new UnauthenticatedMasterDataAccess();
         MemoRole role;
@@ -30,11 +46,5 @@ public final class DashboardActivityService {
         catch (IllegalArgumentException ex) { throw new MasterDataForbiddenException(); }
         if (role != MemoRole.ADMIN) throw new MasterDataForbiddenException();
         if (criteria == null) throw new InvalidDashboardSummaryRequest("معايير التصفية مطلوبة.");
-        if (criteria.from() != null && criteria.to() != null
-            && ChronoUnit.MONTHS.between(
-                YearMonth.from(criteria.from()), YearMonth.from(criteria.to())) > 239) {
-            throw new InvalidDashboardSummaryRequest("الفترة المدعومة لا تتجاوز 240 شهرًا.");
-        }
-        return reader.read(actor.id(), criteria, LocalDate.now(businessClock));
     }
 }
