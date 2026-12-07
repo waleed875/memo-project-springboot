@@ -96,7 +96,8 @@ public class SecurityConfiguration {
                 "/api/internal/notes/{id}/attachments",
                 "/api/internal/notes/{id}/attachments/{attachmentId}").permitAll()
             .requestMatchers(HttpMethod.POST,
-                "/api/internal/notes/{id}/admin/attachments").permitAll()
+                "/api/internal/notes/{id}/admin/attachments",
+                "/api/internal/notes/{id}/admin/attachments/batch").permitAll()
             .requestMatchers(HttpMethod.DELETE,
                 "/api/internal/notes/{id}/admin/attachments/{attachmentId}").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/internal/notes/{id}/link-snapshot").permitAll()
