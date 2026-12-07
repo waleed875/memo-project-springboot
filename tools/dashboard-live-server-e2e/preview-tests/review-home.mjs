@@ -46,7 +46,82 @@ export async function seedReviewNotes(admin, entry, catalog) {
       notes.push({ id, number: numbers[index], label, owner: note.createdBy, fieldCount: fields.length });
     }
     expect(notes[0].owner).not.toBe(notes[1].owner);
-    return { admin: notes[0], entry: notes[1] };
+    return { admin: notes[0], entry: notes[1], completionFixture: {
+      companyId: catalog.second.id, noteTypeId: type.id, factoryId: catalog.otherFactory.id,
+      productionLineId: catalog.otherLine.id, fieldIds: fields.map(f => f.fieldId),
+    } };
+  });
+}
+
+// Only synthetic fixtures in the disposable CI database. Use the real UI
+// for the single-field write, and the supported admin API for cleanup.
+async function verifyIncompleteCompletion(page, fixture) {
+  await test.step('complete one unreviewed field through the real Arabic UI', async () => {
+    const id = randomUUID();
+    const number = '88064203';
+    const fieldId = fixture.fieldIds[0];
+    const { token } = await getJson(page, '/api/admin/csrf');
+    const headers = { 'X-CSRF-TOKEN': token };
+    const created = await page.request.post('/api/internal/notes', {
+      headers,
+      data: {
+        operationId: randomUUID(), noteId: id,
+        candidate: {
+          noteNumber: number, companyId: fixture.companyId, noteTypeId: fixture.noteTypeId,
+          factoryId: fixture.factoryId, productionLineId: fixture.productionLineId,
+          writingDate: '2026-11-20', arrivalAt: '2026-11-24',
+          saveAsDraft: true, markAllIndicatorsCorrect: false,
+          fieldValues: fixture.fieldIds.map((id, index) => ({ fieldId: id, value: index === 0 ? 'Unreviewed' : 'Correct' })),
+        },
+        notes: 'CI incomplete indicator fixture', relatedNoteIds: [], duplicateResolution: null,
+      },
+    });
+    expect(created.status(), 'create isolated draft for completion').toBe(200);
+    try {
+      const before = await getJson(page, '/api/notes/' + id);
+      expect(before.status).toBe('DRAFT');
+      const queued = await getJson(page, incompletePath + '?fieldId=' + fieldId + '&pageSize=200');
+      expect(queued.items.find(item => item.noteId === id)).toMatchObject({ fieldId, currentValue: 'Unreviewed', updatedAt: before.updatedAt });
+      await page.goto('/?view=incomplete');
+      const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: number, exact: true }) });
+      // Locate the fixture through real server pagination if needed.
+      const first = await getJson(page, incompletePath + '?pageNumber=1&pageSize=20');
+      let targetPage = 1;
+      let data = first;
+      while (!data.items.some(item => item.noteId === id) && targetPage < first.totalPages) {
+        targetPage++;
+        data = await getJson(page, incompletePath + '?pageNumber=' + targetPage + '&pageSize=20');
+      }
+      expect(data.items.some(item => item.noteId === id)).toBe(true);
+      for (let index = 1; index < targetPage; index++) {
+        await page.getByRole('button', { name: 'التالي', exact: true }).click();
+        await expect(page.getByText(new RegExp('الصفحة ' + (index + 1) + ' من '))).toBeVisible();
+      }
+      await expect(row).toBeVisible();
+      await row.getByRole('button', { name: 'استكمال التقييم' }).click();
+      await page.getByLabel('التقييم الجديد *').selectOption('3');
+      const save = page.getByRole('button', { name: 'حفظ التقييم' });
+      await expect(save).toBeDisabled();
+      await page.getByLabel('سبب التقييم (إلزامي)').fill('سبب اختبار الاستكمال');
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === incompletePath + '/complete' && r.request().method() === 'POST');
+      await save.click();
+      expect((await response).status()).toBe(204);
+      await expect(page.getByText('تم تحديث المؤشر بنجاح.', { exact: true })).toBeVisible();
+      await expect(row).toHaveCount(0);
+      const after = await getJson(page, '/api/notes/' + id);
+      expect(after.status).toBe('DRAFT');
+      expect(after.fieldValues.find(field => field.fieldId === fieldId)).toMatchObject({ fieldValue: 'Missing', inactiveReason: 'سبب اختبار الاستكمال' });
+      expect(after.reviewHistory.some(event => event.action === 'COMPLETE_UNREVIEWED_FIELD')).toBe(true);
+      expect(after.updatedAt).not.toBe(before.updatedAt);
+      const replay = await page.request.post(incompletePath + '/complete', {
+        headers, data: { noteId: id, fieldId, value: 1, expectedUpdatedAt: before.updatedAt },
+      });
+      expect(replay.status()).toBe(409);
+    } finally {
+      const current = await getJson(page, '/api/notes/' + id);
+      const deleted = await page.request.delete('/api/notes/' + id + '?expectedUpdatedAt=' + encodeURIComponent(current.updatedAt), { headers });
+      expect(deleted.status(), 'cleanup synthetic completion fixture').toBe(200);
+    }
   });
 }
 
@@ -124,6 +199,7 @@ export async function verifyReviewHome(ownerPage, role, notes) {
         if (role === 'DATA_ENTRY') await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toHaveCount(0);
         else await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toBeVisible();
       }
+      if (role === 'ADMIN') await verifyIncompleteCompletion(page, notes.completionFixture);
       expect(requests.includes(incompletePath)).toBe(allowed);
       if (!allowed) expect(requests.includes(queuePath)).toBe(false);
       expect(errors).toEqual([]);
