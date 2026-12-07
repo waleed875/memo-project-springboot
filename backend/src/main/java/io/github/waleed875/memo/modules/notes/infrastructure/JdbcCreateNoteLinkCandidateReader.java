@@ -43,13 +43,14 @@ public class JdbcCreateNoteLinkCandidateReader implements CreateNoteLinkCandidat
             left join core.production_lines p on p.id=n.production_line_id
             where n.company_id=:company and not n.is_deleted and not coalesce(n.is_loot,false)
               and not exists(select 1 from core.note_sources ns where ns.note_id=n.id and ns.source_type='LOOT')
-              and ((s.code='ENTRY' and t.code='EXIT') or (s.code='EXIT' and t.code='ENTRY'))
+              and ((s.code='ENTRY' and t.code='EXIT') or (s.code='EXIT' and t.code='ENTRY')
+                or (:transfer and ((s.code='ENTRY' and t.code='TRANSFER') or (s.code='TRANSFER' and t.code='ENTRY'))))
               and position(:search in n.note_number_normalized)>0
-              and (t.code='ENTRY' or not exists(select 1 from core.v_note_links_compat l
+              and (t.code in ('ENTRY','TRANSFER') or not exists(select 1 from core.v_note_links_compat l
                       where l.source_note_id=n.id or l.related_note_id=n.id))
             order by n.arrival_at desc, n.note_number, n.id
             limit 100
-            """, Map.of("company",companyId,"type",noteTypeId,"search",normalized),
+            """, Map.of("company",companyId,"type",noteTypeId,"search",normalized,"transfer",TransferLinkCapability.enabled(jdbc.getJdbcOperations())),
             (rs,i)->new Candidate(rs.getObject("id",UUID.class),rs.getString("note_number"),
                 rs.getString("company_name"),rs.getString("type_name"),rs.getString("factory_name"),
                 rs.getString("line_name"),rs.getObject("writing_date",LocalDate.class),
