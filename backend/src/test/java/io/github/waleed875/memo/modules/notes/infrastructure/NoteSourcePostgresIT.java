@@ -208,6 +208,38 @@ class NoteSourcePostgresIT {
         }
     }
 
+    @Test void editingExistingInvoicePreservesIdentityAndAttachmentBytesUntilExplicitReplacement() {
+        store.save(ENTRY,OWNER,true,invoice());
+        UUID id = store.read(ENTRY,OWNER,true).orElseThrow().invoices().getFirst().id();
+        byte[] original = jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?", byte[].class, id);
+        var edited = new NoteSourceDraft(NoteSourceType.Invoice,null,null,List.of(),List.of(
+            new NoteSourceDraft.Invoice("INV-8",LocalDate.of(2026,11,25),"new destination",null,id)));
+        store.save(ENTRY,OWNER,true,edited);
+        var result = store.read(ENTRY,OWNER,true).orElseThrow().invoices().getFirst();
+        assertEquals(id,result.id());
+        assertEquals("INV-8",result.invoiceNumber());
+        assertTrue(result.hasAttachment());
+        assertArrayEquals(original,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,id));
+        byte[] replacement = "%PDF-1.7\nreplacement\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+        store.save(ENTRY,OWNER,true,new NoteSourceDraft(NoteSourceType.Invoice,null,null,List.of(),List.of(
+            new NoteSourceDraft.Invoice("INV-8",null,null,new NoteAttachment("new.pdf",replacement),id))));
+        assertEquals(1L,count("core.note_source_invoices"));
+        assertArrayEquals(replacement,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,id));
+        assertEquals("new.pdf",store.read(ENTRY,OWNER,true).orElseThrow().invoices().getFirst().attachmentFileName());
+    }
+
+    @Test void unknownInvoiceIdentityDoesNotDestroyExistingAttachment() {
+        store.save(ENTRY,OWNER,true,invoice());
+        UUID id = store.read(ENTRY,OWNER,true).orElseThrow().invoices().getFirst().id();
+        byte[] original = jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,id);
+        var invalid = new NoteSourceDraft(NoteSourceType.Invoice,null,null,List.of(),List.of(
+            new NoteSourceDraft.Invoice("INV-X",null,null,null,UUID.randomUUID())));
+        assertThrows(NoteCreateConflict.class,()->store.save(ENTRY,OWNER,true,invalid));
+        assertEquals(1L,count("audit.logs"));
+        assertEquals(id,store.read(ENTRY,OWNER,true).orElseThrow().invoices().getFirst().id());
+        assertArrayEquals(original,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,id));
+    }
+
     @Test void removalDeletesPayloadAndAuditsOldSnapshot() {
         store.save(ENTRY,OWNER,true,invoice());
         store.remove(ENTRY,OWNER,true);
