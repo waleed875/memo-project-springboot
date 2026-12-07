@@ -61,6 +61,29 @@ describe('basic Spring editor creation', () => {
     expect(draftButton()).toBeEnabled()
   })
 
+  it.each([
+    ['أعادت الشركة إرسال المذكرة نفسها', 'COMPANY_RESEND'],
+    ['محاولة إدخال مكرر من قِبل مدخل البيانات', 'DATA_ENTRY_DUPLICATE_ATTEMPT'],
+  ] as const)('records %s without creating a memo', async (label, classification) => {
+    vi.mocked(api.checkDuplicates).mockResolvedValue([{
+      noteId: 'existing', noteNumber: '12345', companyId: 'company', companyName: 'شركة تجريبية',
+      noteTypeId: 'entry', noteTypeName: 'إدخال تجريبي', arrivalAt: '2026-11-24',
+      createdAt: '2026-11-24T10:00:00',
+    }])
+    const record = vi.spyOn(api, 'recordDuplicateDecision').mockResolvedValue({ noteSaved: false, message: 'تم تسجيل القرار' })
+    vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const callbacks = await openEditor()
+    await screen.findByText(/اختر مقارنة المذكرات لتسجيل قرار التكرار/)
+    fireEvent.click(screen.getByRole('button', { name: /مقارنة المذكرات المتطابقة/ }))
+    fireEvent.click(screen.getByText(label, { exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'اعتماد القرار المختار' }))
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ classification, matchedNoteId: 'existing', noteNumber: '12345' }))
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+    expect(api.saveNote).not.toHaveBeenCalled()
+    expect(callbacks.onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('reuses exactly the same command after an ambiguous network failure', async () => {
     vi.mocked(api.createBasicNote).mockRejectedValueOnce(new ApiRequestError('network', null, 'network_error', null, 'network'))
     const callbacks = await openEditor()
