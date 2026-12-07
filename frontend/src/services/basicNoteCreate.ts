@@ -15,9 +15,10 @@ export function basicCreateBody(input: BasicCreateInput) {
   if (input.selectedFileCount || note.attachmentFileName || note.attachmentContentType || note.imagePath || note.filePath) {
     throw new Error('حفظ المرفقات غير متاح بعد في هذا المسار. أزل المرفقات قبل الحفظ أو احتفظ بالبيانات حتى يكتمل دعمها.')
   }
-  if (note.isLoot || note.isInvoice || note.relatedNoteIds?.length || note.duplicateReason) {
-    throw new Error('حفظ الغنائم والفواتير والربط وتصنيف التكرار غير متاح بعد في هذا المسار.')
+  if (note.relatedNoteIds?.length || note.duplicateReason) {
+    throw new Error('حفظ الربط وتصنيف التكرار أثناء الإنشاء غير متاح بعد في هذا المسار.')
   }
+  if (note.isLoot && note.isInvoice) throw new Error('لا يمكن جمع تصنيفي الغنائم والفواتير في مذكرة واحدة.')
   if (input.duplicateDetected) throw new Error('يوجد رقم مكرر. معالجة التكرار من الواجهة غير متاحة بعد.')
   return {
     candidate: {
@@ -39,6 +40,8 @@ export function basicCreateBody(input: BasicCreateInput) {
     notes: note.notes ?? null,
     relatedNoteIds: [] as string[],
     duplicateResolution: null,
+    ...(note.isLoot ? { isLoot: true } : {}),
+    ...(note.isInvoice ? { isInvoice: true } : {}),
   }
 }
 
