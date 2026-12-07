@@ -20,6 +20,18 @@ public final class DashboardQualityService {
 
     public DashboardQualitySnapshot read(UserProfile actor, DashboardSummaryCriteria filters,
                                          int minSample) {
+        authorize(actor,filters,minSample);
+        return reader.read(actor.id(), filters, minSample);
+    }
+
+    public DashboardLineErrors lineErrors(UserProfile actor, DashboardSummaryCriteria filters, int minSample) {
+        authorize(actor,filters,minSample);
+        if (filters.companyId()==null || ZERO.equals(filters.companyId()))
+            throw new InvalidDashboardSummaryRequest("اختر شركة محددة لعرض أخطاء خطوط الإنتاج.");
+        return reader.lineErrors(actor.id(),filters,minSample);
+    }
+
+    private void authorize(UserProfile actor,DashboardSummaryCriteria filters,int minSample) {
         if (actor == null || actor.id() == null || ZERO.equals(actor.id())
             || actor.role() == null) throw new UnauthenticatedMasterDataAccess();
         MemoRole role;
@@ -29,6 +41,5 @@ public final class DashboardQualityService {
         if (filters == null) throw new InvalidDashboardSummaryRequest("معايير التصفية مطلوبة.");
         if (minSample < 1 || minSample > 10000)
             throw new InvalidDashboardSummaryRequest("حجم العينة الأدنى غير صالح.");
-        return reader.read(actor.id(), filters, minSample);
     }
 }
