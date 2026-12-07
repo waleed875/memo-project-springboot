@@ -289,6 +289,18 @@ jobs:
           path: tools/dashboard-live-server-e2e/pdf-results/
           if-no-files-found: warn
 
+      - name: Test line error rankings in real React Docker preview
+        env:
+          MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
+        run: ./tools/dashboard-live-server-e2e/node_modules/.bin/playwright test --config tools/dashboard-live-server-e2e/line-errors-preview.config.mjs
+      - name: Upload line errors browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-line-errors-browser-results
+          path: tools/dashboard-live-server-e2e/line-errors-results/
+          if-no-files-found: warn
+
       - name: Verify frontend proxy recovery after API recreation
         shell: bash
         run: |
