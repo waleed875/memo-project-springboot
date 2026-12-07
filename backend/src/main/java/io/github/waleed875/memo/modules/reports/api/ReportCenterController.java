@@ -16,8 +16,9 @@ import org.springframework.web.bind.annotation.*;
 public final class ReportCenterController {
     private final ReportCenterService service;
     private final SessionUserResolver sessions;
-    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions) {
-        this.service=service;this.sessions=sessions;
+    private final ReportTableService tables;
+    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions,ReportTableService tables) {
+        this.service=service;this.sessions=sessions;this.tables=tables;
     }
     private io.github.waleed875.memo.modules.identity.application.UserProfile actor(HttpServletRequest request) {
         return sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
@@ -35,6 +36,12 @@ public final class ReportCenterController {
         service.save(actor(request),identity);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("message","تم حفظ إعدادات قالب التقرير بنجاح."));
     }
+    @PostMapping("/{key}/data")
+    public ResponseEntity<ReportTable> data(@PathVariable String key,@RequestBody ReportFilter filter,HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(tables.read(actor(request),key,filter));
+    }
+    @ExceptionHandler(ReportNotFound.class)
+    ResponseEntity<Void> notFound() { return ResponseEntity.notFound().build(); }
     @ExceptionHandler(UnauthenticatedMasterDataAccess.class)
     ResponseEntity<Void> unauthorized() { return ResponseEntity.status(401).build(); }
     @ExceptionHandler(MasterDataForbiddenException.class)

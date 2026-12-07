@@ -128,6 +128,7 @@ public class SecurityConfiguration {
             ).permitAll()
             .requestMatchers(HttpMethod.GET, "/api/reports", "/api/reports/identity-settings").permitAll()
             .requestMatchers(HttpMethod.PUT, "/api/reports/identity-settings").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/reports/{key}/data").permitAll()
             .anyRequest().denyAll()
         );
         http.httpBasic(basic -> basic.disable());

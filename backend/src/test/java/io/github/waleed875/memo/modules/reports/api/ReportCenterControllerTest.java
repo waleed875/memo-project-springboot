@@ -23,6 +23,8 @@ class ReportCenterControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean SessionUserResolver sessions;
     @MockitoBean ReportIdentityStore store;
+    @MockitoBean io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate gate;
+    @MockitoBean ReportTableReader reader;
     private final UUID id=UUID.randomUUID();
     private static final String PATH="/api/reports/identity-settings";
     private void actor(String role) {
