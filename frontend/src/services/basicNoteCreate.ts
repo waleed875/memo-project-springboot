@@ -7,16 +7,25 @@ export type BasicCreateInput = {
   note: NoteModel
   saveAsDraft: boolean
   selectedFileCount: number
+  selectedFile?: File
   duplicateDetected: boolean
   duplicateResolution?: CompanyDuplicateResolution | null
 }
 
 // The supported subset is intentionally explicit. No legacy metadata,
-// actor, timestamps, approval, source or attachment fields cross this boundary.
+// actor, timestamps, approval or source metadata cross this boundary.
+// The optional immutable File is sent separately, never inside JSON.
 export function basicCreateBody(input: BasicCreateInput) {
   const { note } = input
-  if (input.selectedFileCount || note.attachmentFileName || note.attachmentContentType || note.imagePath || note.filePath) {
+  if (note.attachmentFileName || note.attachmentContentType || note.imagePath || note.filePath) {
     throw new Error('حفظ المرفقات غير متاح بعد في هذا المسار. أزل المرفقات قبل الحفظ أو احتفظ بالبيانات حتى يكتمل دعمها.')
+  }
+  if (input.selectedFileCount !== (input.selectedFile ? 1 : 0)) {
+    throw new Error('يدعم هذا المسار مرفقاً واحداً فقط. تحقق من المرفقات المحددة.')
+  }
+  const file = input.selectedFile
+  if (file && (!file.size || file.size > 10 * 1024 * 1024 || !/\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(file.name))) {
+    throw new Error('المرفق غير مدعوم أو فارغ أو يتجاوز 10 ميغابايت.')
   }
   if (note.duplicateReason) throw new Error('حفظ ملاحظة التكرار غير متاح بعد في هذا المسار.')
   const related = [...(note.relatedNoteIds ?? [])]
@@ -67,6 +76,7 @@ function newUuid(): string {
 
 export type BasicCreateAttempt = {
   fingerprint: string
+  attachment?: File
   command: ReturnType<typeof basicCreateBody> & { operationId: string; noteId: string }
 }
 
@@ -76,10 +86,10 @@ export function prepareBasicCreate(input: BasicCreateInput, previous: BasicCreat
   const body = basicCreateBody({ ...input, duplicateDetected: previous ? false : input.duplicateDetected })
   const fingerprint = JSON.stringify(body)
   if (previous) {
-    if (previous.fingerprint !== fingerprint) {
+    if (previous.fingerprint !== fingerprint || previous.attachment !== input.selectedFile) {
       throw new Error('نتيجة الحفظ السابق غير مؤكدة. أعد المحاولة بالبيانات نفسها، أو تحقق من سجل المذكرات قبل بدء عملية جديدة.')
     }
     return previous
   }
-  return { fingerprint, command: { operationId: newUuid(), noteId: newUuid(), ...body } }
+  return { fingerprint, attachment: input.selectedFile, command: { operationId: newUuid(), noteId: newUuid(), ...body } }
 }
