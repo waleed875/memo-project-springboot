@@ -78,6 +78,25 @@ class NoteSourceControllerTest {
         verify(store).remove(eq(note),eq(actor),eq(true));
     }
 
+    @Test void invoiceEditForwardsExistingIdentityAndRejectsDuplicateIdentity() throws Exception {
+        UUID actor=UUID.randomUUID(), note=UUID.randomUUID(), invoice=UUID.randomUUID();
+        user(actor,"ADMIN");
+        String item = """
+            {"id":"%s","invoiceNumber":"INV-7","destination":"new destination"}
+            """.formatted(invoice);
+        mvc.perform(post(path(note)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"sourceType\":\"Invoice\",\"invoices\":[" + item + "]}"))
+            .andExpect(status().isOk());
+        var capture = org.mockito.ArgumentCaptor.forClass(NoteSourceDraft.class);
+        verify(store).save(eq(note),eq(actor),eq(false),capture.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(invoice,capture.getValue().invoices().getFirst().id());
+        org.junit.jupiter.api.Assertions.assertNull(capture.getValue().invoices().getFirst().attachment());
+        mvc.perform(post(path(note)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"sourceType\":\"Invoice\",\"invoices\":[" + item + "," + item + "]}"))
+            .andExpect(status().isBadRequest());
+        verifyNoMoreInteractions(store);
+    }
+
     @Test void malformedSourcePayloadFailsBeforeRepositoryWrite() throws Exception {
         user(UUID.randomUUID(),"ADMIN");
         UUID note = UUID.randomUUID();
