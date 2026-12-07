@@ -9,6 +9,9 @@ declare
     related_company uuid;
     source_type varchar(50);
     related_type varchar(50);
+    entry_id uuid;
+    entry_source_type text;
+    entry_loot boolean;
 begin
     select n.company_id, nt.code into source_company, source_type
     from core.notes n join core.note_types nt on nt.id = n.note_type_id
@@ -27,9 +30,58 @@ begin
         raise exception using errcode = '23514',
             message = 'A link is allowed only between ENTRY and EXIT or TRANSFER notes.';
     end if;
+    entry_id := case when source_type = 'ENTRY' then new.source_note_id else new.related_note_id end;
+    select n.is_loot, s.source_type into entry_loot, entry_source_type
+    from core.notes n left join core.note_sources s on s.note_id=n.id
+    where n.id=entry_id;
+    if entry_loot or entry_source_type='LOOT' then
+        raise exception using errcode='23514', message='Remove loot classification explicitly before linking an ENTRY note.';
+    end if;
+    if (source_type='EXIT' or related_type='EXIT') and entry_source_type in ('INVOICE','OTHER') then
+        raise exception using errcode='23514', message='Change the ENTRY source explicitly before adding an EXIT link.';
+    end if;
     return new;
 end;
 $function$;
+
+-- A source can no longer become LOOT while a transfer relation exists.
+create or replace function core.prevent_loot_source_with_transfer()
+returns trigger language plpgsql as $function$
+begin
+    if new.source_type='LOOT' and exists (
+        select 1 from core.note_links l
+        join core.notes n on n.id=case when l.source_note_id=new.note_id then l.related_note_id else l.source_note_id end
+        join core.note_types t on t.id=n.note_type_id
+        where (l.source_note_id=new.note_id or l.related_note_id=new.note_id) and t.code='TRANSFER'
+    ) then
+        raise exception using errcode='23514', message='Unlink TRANSFER notes before setting a LOOT source.';
+    end if;
+    return new;
+end;
+$function$;
+drop trigger if exists trg_transfer_loot_source_guard on core.note_sources;
+create trigger trg_transfer_loot_source_guard before insert or update of source_type,note_id on core.note_sources
+for each row execute function core.prevent_loot_source_with_transfer();
+
+-- Legacy link triggers change source EXIT references directly. Advance the
+-- source revision on each such mutation, including link removal and reordering.
+create or replace function core.touch_source_exit_reference_revision()
+returns trigger language plpgsql as $function$
+begin
+    if tg_op <> 'INSERT' then
+        update core.note_sources set updated_at=greatest(clock_timestamp()::timestamp, updated_at+interval '1 microsecond')
+        where id=old.source_id;
+    end if;
+    if tg_op='INSERT' or (tg_op='UPDATE' and new.source_id is distinct from old.source_id) then
+        update core.note_sources set updated_at=greatest(clock_timestamp()::timestamp, updated_at+interval '1 microsecond')
+        where id=new.source_id;
+    end if;
+    return null;
+end;
+$function$;
+drop trigger if exists trg_source_exit_reference_revision on core.note_source_exit_refs;
+create trigger trg_source_exit_reference_revision after insert or update or delete on core.note_source_exit_refs
+for each row execute function core.touch_source_exit_reference_revision();
 
 -- A single business predicate for active ENTRY notes. The caller retains its
 -- own period/company/factory/line/status scope. Counterpart cutoff is arrival
