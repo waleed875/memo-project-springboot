@@ -194,6 +194,65 @@ class LegacyFullSchemaNoteLinkSyncTest {
     }
 
     @Test
+    void transferUpgradePreservesExistingInvoiceBytesAndInvalidatesStaleSourceSnapshots() throws Exception {
+        var path=java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path=java.nio.file.Path.of("..").resolve(path);
+        String migration=java.nio.file.Files.readString(path);
+        var store=new JdbcNoteSourceStore(jdbc,new NamedParameterJdbcTemplate(jdbc));
+        UUID transferType=jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID billed=entry(), related=entry(), x=exit(), x2=exit(), t=note(company,transferType,false);
+        UUID t2=note(company,transferType,false);
+        byte[] pdf="%PDF-1.7\ninvoice\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        var invoiceDraft=new io.github.waleed875.memo.modules.notes.domain.NoteSourceDraft(
+            io.github.waleed875.memo.modules.notes.domain.NoteSourceType.Invoice,null,null,List.of(),List.of(
+                new io.github.waleed875.memo.modules.notes.domain.NoteSourceDraft.Invoice("INV-7",null,null,
+                    new io.github.waleed875.memo.modules.notes.domain.NoteAttachment("invoice.pdf",pdf))));
+        var tx=new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            try {
+                // Existing data is inserted on the original schema before the upgrade.
+                store.save(billed,admin,false,invoiceDraft);
+                repository.sync(command(related,x),admin);
+                var original=store.read(billed,admin,false).orElseThrow();
+                UUID invoice=original.invoices().getFirst().id();
+                var old=store.read(related,admin,false).orElseThrow();
+                String stale=old.id()+":"+old.updatedAt();
+                jdbc.execute(migration);
+                jdbc.execute(migration); // reapplying the same candidate is safe
+                assertEquals(original,store.read(billed,admin,false).orElseThrow());
+                assertEquals(1,linkCount(related,x));
+                repository.sync(command(billed,t),admin);
+                assertEquals(original,store.read(billed,admin,false).orElseThrow());
+                assertArrayEquals(pdf,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,invoice));
+                assertThrows(NoteSaveValidationException.class,()->repository.sync(command(billed,t,x2),admin));
+                assertEquals(0,linkCount(billed,x2));
+                assertEquals(1,linkCount(billed,t));
+                assertArrayEquals(pdf,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,invoice));
+                repository.sync(command(related,x,x2,t2),admin);
+                var latest=store.read(related,admin,false).orElseThrow();
+                assertNotEquals(stale,latest.id()+":"+latest.updatedAt());
+                assertEquals(2,latest.exitReferences().size());
+                var conflict=io.github.waleed875.memo.modules.notes.application.NoteCreateConflict.class;
+                assertThrows(conflict,()->store.remove(related,admin,false,stale));
+                var loot=new io.github.waleed875.memo.modules.notes.domain.NoteSourceDraft(
+                    io.github.waleed875.memo.modules.notes.domain.NoteSourceType.Loot,null,"loot",List.of(),List.of(),
+                    latest.id()+":"+latest.updatedAt());
+                assertThrows(conflict,()->store.save(related,admin,false,loot));
+                assertEquals(1,linkCount(related,t2));
+                store.remove(related,admin,false,latest.id()+":"+latest.updatedAt());
+                assertTrue(store.read(related,admin,false).isEmpty());
+                assertEquals(0,linkCount(related,x));
+                assertEquals(0,linkCount(related,x2));
+                assertEquals(1,linkCount(related,t2));
+            } finally { status.setRollbackOnly(); }
+        });
+        assertFalse(TransferLinkCapability.enabled(jdbc));
+        assertEquals(0,linkCount(billed,t));
+        assertTrue(store.read(billed,admin,false).isEmpty());
+    }
+
+    @Test
     void candidateTransferGuardPreservesExitSourceAndRejectsWrongPairs() throws Exception {
         // Only the disposable full-schema test applies the candidate; always roll
         // it back so the legacy golden-master tests retain their original schema.
