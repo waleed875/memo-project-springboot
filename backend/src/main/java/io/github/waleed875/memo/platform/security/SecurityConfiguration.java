@@ -61,7 +61,7 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.GET,
                 "/api/internal/dashboard/distributions").permitAll()
             .requestMatchers(HttpMethod.GET,
-                "/api/internal/dashboard/quality").permitAll()
+                "/api/internal/dashboard/quality", "/api/internal/dashboard/line-errors").permitAll()
             .requestMatchers(HttpMethod.GET,
                 "/api/internal/dashboard/performance").permitAll()
             .requestMatchers(HttpMethod.GET,
