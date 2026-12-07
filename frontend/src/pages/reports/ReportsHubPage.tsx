@@ -14,6 +14,9 @@ interface ReportColumn {
 
 export const ReportsHubPage: React.FC = () => {
   const { isAdmin } = useAuth();
+  const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogRetry, setCatalogRetry] = useState(0);
 
   const [catalog, setCatalog] = useState<ReportMeta[]>([]);
   const [selectedReportKey, setSelectedReportKey] = useState<string>('CompanyDetailed');
@@ -55,13 +58,14 @@ export const ReportsHubPage: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   useEffect(() => {
-    api.getReportsCatalog().then((list) => {
-      setCatalog(list);
-      if (list.length > 0 && !selectedReportKey) {
-        setSelectedReportKey(list[0].key);
-      }
-    }).catch(console.error);
+    let active = true;
+    setCatalogError(false);
+    api.getReportsCatalog().then(list => { if (active) setCatalog(list); })
+      .catch(() => { if (active) setCatalogError(true); });
+    return () => { active = false; };
+  }, [catalogRetry]);
 
+  useEffect(() => {
     api.getCompanies().then((list) => {
       setCompanies(list);
       if (list.length > 0 && !companyId) {
@@ -105,7 +109,7 @@ export const ReportsHubPage: React.FC = () => {
   }, [issueTitle, letterNumber, city, hijriDate, gregorianDate, recipient, issuerName, formEfficiency]);
 
   const loadReportData = useCallback(async () => {
-    if (!selectedReportKey) return;
+    if (spring || !selectedReportKey) return;
     setLoadingData(true);
 
     if (selectedReportKey === 'CompanyDetailed') {
@@ -152,15 +156,15 @@ export const ReportsHubPage: React.FC = () => {
         setLoadingData(false);
       }
     }
-  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, getFilterPayload]);
+  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, getFilterPayload, spring]);
 
   useEffect(() => {
-    if (!selectedReportKey) return;
+    if (spring || !selectedReportKey) return;
     const timer = setTimeout(() => {
       loadReportData();
     }, 200);
     return () => clearTimeout(timer);
-  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, loadReportData]);
+  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, loadReportData, spring]);
 
   const getDashboardFilters = (): import('../../types/dashboard').DashboardFilters => ({
     companyId,
@@ -316,6 +320,7 @@ export const ReportsHubPage: React.FC = () => {
         </div>
       </div>
 
+      {catalogError && <div role="alert" className="app-surface rounded-xl p-4">تعذر تحميل فهرس التقارير. <button type="button" className="underline" onClick={() => setCatalogRetry(n => n + 1)}>إعادة المحاولة</button></div>}
       {/* 3 Core Reports Cards / Selector */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:hidden">
         {catalog.map((rep) => {
@@ -378,7 +383,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => window.print()}
-                disabled={loadingData}
+                disabled={spring || loadingData}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>🖨️</span>
@@ -387,7 +392,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportExcel}
-                disabled={exporting !== null || loadingData}
+                disabled={spring || exporting !== null || loadingData}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>📊</span>
@@ -396,7 +401,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportPdf}
-                disabled={exporting !== null || loadingData}
+                disabled={spring || exporting !== null || loadingData}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>📄</span>
@@ -406,7 +411,7 @@ export const ReportsHubPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleExportDocx}
-                  disabled={exporting !== null || loadingData}
+                  disabled={spring || exporting !== null || loadingData}
                   className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <span>📝</span>
@@ -416,7 +421,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleOpenPrintPreview}
-                disabled={loadingData}
+                disabled={spring || loadingData}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg border app-border app-surface-muted app-hover app-text transition-colors flex items-center gap-1.5"
               >
                 <span>🌐</span>
@@ -610,7 +615,9 @@ export const ReportsHubPage: React.FC = () => {
         </div>
 
         {/* Report Content View */}
-        {selectedReportKey === 'CompanyDetailed' ? (
+        {spring ? (
+          <div role="status" className="app-surface rounded-xl border app-border p-6 app-text-muted">فهرس التقارير وإعدادات الهوية متاحة. تحميل بيانات التقرير والطباعة والتصدير لم تُرحّل بعد إلى Spring Boot.</div>
+        ) : selectedReportKey === 'CompanyDetailed' ? (
           <div>
             {!companyId ? (
               <div className="app-surface rounded-2xl border app-border p-12 text-center app-text-muted">

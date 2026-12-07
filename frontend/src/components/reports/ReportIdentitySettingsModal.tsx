@@ -35,21 +35,21 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [loaded, setLoaded] = useState(false);
+  const [reload, setReload] = useState(0);
+
   useEffect(() => {
-    if (isOpen) {
-      setLoading(true);
-      setError(null);
-      api.getReportIdentitySettings()
-        .then((res) => {
-          setSettings(res);
-        })
-        .catch((err) => {
-          console.error('Failed to load identity settings', err);
-          setError('تعذر تحميل إعدادات الهوية.');
-        })
-        .finally(() => setLoading(false));
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    let active = true;
+    setLoaded(false);
+    setLoading(true);
+    setError(null);
+    api.getReportIdentitySettings()
+      .then(res => { if (active) { setSettings(res); setLoaded(true); } })
+      .catch(() => { if (active) setError('تعذر تحميل إعدادات الهوية. لم تُغيّر الإعدادات المحفوظة.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [isOpen, reload]);
 
   const handleChange = (field: keyof ReportIdentitySettingsModel, value: string) => {
     setSettings((prev) => ({ ...prev, [field]: value }));
@@ -57,10 +57,12 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!loaded || loading || saving) return;
     setSaving(true);
     setError(null);
     try {
       await api.saveReportIdentitySettings(settings);
+      setLoaded(false);
       onSaved?.();
       onClose();
     } catch (err: unknown) {
@@ -71,16 +73,18 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="إعدادات قالب التقرير والهوية الرسمية" maxWidth="4xl">
+    <Modal isOpen={isOpen} onClose={() => { if (!saving) { setLoaded(false); onClose(); } }} title="إعدادات قالب التقرير والهوية الرسمية" maxWidth="4xl">
       <form onSubmit={handleSave} className="space-y-4" dir="rtl">
         {error && (
-          <div className="p-3 text-xs rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
+          <div role="alert" className="p-3 text-xs rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
             {error}
           </div>
         )}
 
         {loading ? (
           <div className="p-8 text-center app-text-muted">جارٍ تحميل الإعدادات...</div>
+        ) : !loaded ? (
+          <button type="button" onClick={() => setReload(n => n + 1)} className="underline app-text">إعادة تحميل إعدادات الهوية</button>
         ) : (
           <>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -92,7 +96,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1">اسم الدولة بالعربية</label>
                 <input
+                  aria-label="اسم الدولة بالعربية"
                   type="text"
+                  maxLength={500}
                   value={settings.republicNameArabic}
                   onChange={(e) => handleChange('republicNameArabic', e.target.value)}
                   className="w-full px-3 py-1.5 text-xs rounded-lg border app-border app-surface app-text focus:outline-none focus:border-amber-500"
@@ -103,7 +109,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1 text-left" dir="ltr">Republic Name (English)</label>
                 <input
+                  aria-label="Republic Name (English)"
                   type="text"
+                  maxLength={500}
                   dir="ltr"
                   value={settings.republicNameEnglish}
                   onChange={(e) => handleChange('republicNameEnglish', e.target.value)}
@@ -115,7 +123,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1">اسم الوزارة بالعربية</label>
                 <input
+                  aria-label="اسم الوزارة بالعربية"
                   type="text"
+                  maxLength={500}
                   placeholder="مثال: وزارة الصناعة"
                   value={settings.ministryName}
                   onChange={(e) => handleChange('ministryName', e.target.value)}
@@ -127,7 +137,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1 text-left" dir="ltr">Ministry Name (English)</label>
                 <input
+                  aria-label="Ministry Name (English)"
                   type="text"
+                  maxLength={500}
                   dir="ltr"
                   placeholder="e.g. Ministry of Industry"
                   value={settings.ministryNameEnglish}
@@ -140,7 +152,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1">اسم المؤسسة / الهيئة بالعربية</label>
                 <input
+                  aria-label="اسم المؤسسة / الهيئة بالعربية"
                   type="text"
+                  maxLength={500}
                   placeholder="مثال: المؤسسة العامة للصناعات الكيميائية"
                   value={settings.companyName}
                   onChange={(e) => handleChange('companyName', e.target.value)}
@@ -152,7 +166,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1 text-left" dir="ltr">Organization Name (English)</label>
                 <input
+                  aria-label="Organization Name (English)"
                   type="text"
+                  maxLength={500}
                   dir="ltr"
                   placeholder="e.g. General Organization for Chemical Industries"
                   value={settings.companyNameEnglish}
@@ -165,7 +181,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1">المستوى الإداري الأول</label>
                 <input
+                  aria-label="المستوى الإداري الأول"
                   type="text"
+                  maxLength={500}
                   placeholder="مثال: مديرية الرقابة الصناعية"
                   value={settings.administrativeLevelOne}
                   onChange={(e) => handleChange('administrativeLevelOne', e.target.value)}
@@ -177,7 +195,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1 text-left" dir="ltr">Admin Level 1 (English)</label>
                 <input
+                  aria-label="Admin Level 1 (English)"
                   type="text"
+                  maxLength={500}
                   dir="ltr"
                   placeholder="e.g. Directorate of Industrial Control"
                   value={settings.administrativeLevelOneEnglish}
@@ -190,7 +210,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1">المستوى الإداري الثاني</label>
                 <input
+                  aria-label="المستوى الإداري الثاني"
                   type="text"
+                  maxLength={500}
                   placeholder="مثال: دائرة التدقيق ومتابعة المذكرات"
                   value={settings.administrativeLevelTwo}
                   onChange={(e) => handleChange('administrativeLevelTwo', e.target.value)}
@@ -202,7 +224,9 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1 text-left" dir="ltr">Admin Level 2 (English)</label>
                 <input
+                  aria-label="Admin Level 2 (English)"
                   type="text"
+                  maxLength={500}
                   dir="ltr"
                   placeholder="e.g. Audit & Memo Follow-up Dept."
                   value={settings.administrativeLevelTwoEnglish}
@@ -211,11 +235,34 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold app-text-muted mb-1">المستوى الإداري الثالث بالعربية</label>
+                <input type="text" aria-label="المستوى الإداري الثالث بالعربية" maxLength={500}
+                  value={settings.administrativeLevelThree} onChange={(e) => handleChange('administrativeLevelThree', e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs rounded-lg border app-border app-surface app-text" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold app-text-muted mb-1">Administrative Level 3 (English)</label>
+                <input type="text" aria-label="Administrative Level 3 (English)" maxLength={500}
+                  value={settings.administrativeLevelThreeEnglish} onChange={(e) => handleChange('administrativeLevelThreeEnglish', e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs rounded-lg border app-border app-surface app-text" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold app-text-muted mb-1">الجهة المصدرة</label>
+                <input type="text" aria-label="الجهة المصدرة" maxLength={500}
+                  value={settings.issuingEntityName} onChange={(e) => handleChange('issuingEntityName', e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs rounded-lg border app-border app-surface app-text" />
+              </div>
+
               {/* City */}
               <div>
                 <label className="block text-xs font-semibold app-text-muted mb-1">المدينة الافتراضية</label>
                 <input
+                  aria-label="المدينة الافتراضية"
                   type="text"
+                  maxLength={500}
                   placeholder="مثال: دمشق"
                   value={settings.defaultCity}
                   onChange={(e) => handleChange('defaultCity', e.target.value)}
@@ -227,14 +274,15 @@ export const ReportIdentitySettingsModal: React.FC<ReportIdentitySettingsModalPr
             <div className="flex justify-end gap-3 pt-4 border-t app-border">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => { if (!saving) { setLoaded(false); onClose(); } }}
+                disabled={saving}
                 className="px-4 py-2 text-xs font-semibold rounded-lg border app-border app-surface-muted app-hover app-text"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || !loaded}
                 className="px-5 py-2 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white shadow-sm disabled:opacity-60 cursor-pointer"
               >
                 {saving ? 'جارٍ الحفظ...' : 'حفظ إعدادات الهوية'}
