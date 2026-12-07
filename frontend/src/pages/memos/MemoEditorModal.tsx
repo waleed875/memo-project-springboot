@@ -108,6 +108,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   // Duplicates Warning & Detailed Matches
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [duplicatesList, setDuplicatesList] = useState<NoteDuplicateModel[]>([]);
+  const [duplicateLookupRetry, setDuplicateLookupRetry] = useState(0);
   const [showDuplicateResolution, setShowDuplicateResolution] = useState(false);
   const duplicateKey = JSON.stringify([noteNumber.trim(), companyId, noteTypeId, writingDate, isInvoice]);
   const [duplicateChoice, setDuplicateChoice] = useState<{key: string; resolution: CompanyDuplicateResolution} | null>(null);
@@ -200,6 +201,12 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     }
   }, [companyId, noteTypeId, noteTypes, noteId, basicCreate]);
 
+  // Invalidate prior decisions and the comparison dialog on any key change.
+  useEffect(() => {
+    setDuplicateChoice(null);
+    setShowDuplicateResolution(false);
+  }, [duplicateKey]);
+
   // Check duplicates
   useEffect(() => {
     let active = true;
@@ -234,7 +241,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       }
     }, 400);
     return () => { active = false; clearTimeout(timer); };
-  }, [isOpen, noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes, basicCreate]);
+  }, [isOpen, noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes, basicCreate, duplicateLookupRetry]);
 
   const handleResolveDuplicateDecision = async (
     classification: DuplicateClassification,
@@ -243,7 +250,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   ) => {
     if (basicCreate) {
       if (createInFlight.current || createAttempt.current || decisionUncertain || saving) return;
-      if (!duplicatesList.some(d => d.noteId === matchedNoteId)) {
+      if (!duplicatesList.some(d => d.noteId === matchedNoteId && d.companyId === companyId && d.noteTypeId === noteTypeId)) {
         setError('يجب اختيار تصنيف مدعوم ومذكرة مطابقة من القائمة الحالية.');
         return;
       }
@@ -554,6 +561,12 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           // later rejected retry; never silently create a different operation.
           if (!previous && err instanceof ApiRequestError && err.kind === 'http' && [400, 401, 403, 409].includes(err.status ?? 0)) {
             createAttempt.current = null;
+            if (err.status === 409) {
+              setDuplicateChoice(null);
+              setDuplicateWarning(null);
+              setDuplicatesList([]);
+              setDuplicateLookupRetry(n => n + 1);
+            }
           }
           throw err;
         }
