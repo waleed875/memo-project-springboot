@@ -45,7 +45,17 @@ public class JdbcAdminNoteAttachmentDeleteRepository
         UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt, UUID actorId
     ) {
         requireActiveAdmin(actorId);
+        return deleteLocked(noteId, attachmentId, expectedUpdatedAt, actorId);
+    }
 
+    @Override
+    @Transactional
+    public DeleteResult deleteOwned(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt, UUID actorId) {
+        OwnerAttachmentWriteGuard.require(jdbc, noteId, actorId);
+        return deleteLocked(noteId, attachmentId, expectedUpdatedAt, actorId);
+    }
+
+    private DeleteResult deleteLocked(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt, UUID actorId) {
         List<Before> notes = jdbc.query("""
             select attachment_file_name, attachment_content_type, status,
                    reviewer_id, approved_by, approved_at, updated_at
