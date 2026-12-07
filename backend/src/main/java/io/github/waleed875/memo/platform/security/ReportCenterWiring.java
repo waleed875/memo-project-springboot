@@ -10,6 +10,7 @@ public class ReportCenterWiring {
     @Bean ReportTableService reportTableService(ReportCenterService center,ReportTableReader reader) {
         return new ReportTableService(center,reader,java.time.Clock.system(java.time.ZoneId.of("Asia/Damascus")));
     }
+    @Bean ReportExcelService reportExcelService(ReportWorkbook workbook) { return new ReportExcelService(workbook); }
     @Bean CompanyDetailedReportService companyDetailedReportService(CompanyDetailedReportReader reader) {
         return new CompanyDetailedReportService(reader,java.time.Clock.system(java.time.ZoneId.of("Asia/Damascus")));
     }
