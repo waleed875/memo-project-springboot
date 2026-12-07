@@ -162,6 +162,25 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
             """, Integer.class, id.toString()));
     }
 
+    @Test void addingCorrectionAttachmentPreservesHistoricalPrimaryAndReturnReason() {
+        UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
+        String reason = "تصحيح المرفق";
+        jdbc.update("""
+            update core.notes set return_reason=?, attachment_file_name='historical.pdf',
+                attachment_content_type='application/pdf', attachment_data=? where id=?
+            """, reason, PDF, id);
+        byte[] replacement = "%PDF-1.7\ncorrection\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        var cmd = new NoteDraftEditCommand(id, version(id), "progress", true, false,
+            requiredCorrect(), new NoteAttachment("correction.pdf", replacement), null, null);
+        assertEquals("RETURNED_FOR_CORRECTION", service.edit(actor, cmd).status().name());
+        assertEquals(reason, jdbc.queryForObject("select return_reason from core.notes where id=?", String.class, id));
+        assertEquals(2, count("core.note_attachments", "note_id", id));
+        assertArrayEquals(PDF, jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id=? and file_name='historical.pdf'", byte[].class, id));
+        assertArrayEquals(replacement, jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?", byte[].class, id));
+    }
+
     @Test void returnedCorrectionProgressPreservesReasonAndMediaUntilResubmit() {
         UUID id = note(entryType, "RETURNED_FOR_CORRECTION");
         String reason = "تصحيح البيانات قبل إعادة الإرسال";
