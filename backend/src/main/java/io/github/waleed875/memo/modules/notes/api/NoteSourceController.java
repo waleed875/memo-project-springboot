@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Source CRUD only, not invoice-attachment download or whole-note CRUD. */
@@ -61,7 +62,7 @@ public class NoteSourceController {
     ) {}
     public record SourceRequest(
         String sourceType, String otherDescription, String lootDescription,
-        List<ExitRefRequest> exitReferences, List<InvoiceRequest> invoices
+        List<ExitRefRequest> exitReferences, List<InvoiceRequest> invoices, String expectedSourceVersion
     ) {}
 
     @PostMapping
@@ -116,13 +117,16 @@ public class NoteSourceController {
             }
         }
         service.save(actor(request), id, new NoteSourceDraft(
-            type, body.otherDescription(), body.lootDescription(), refs, invoices));
+            type, body.otherDescription(), body.lootDescription(), refs, invoices, body.expectedSourceVersion()));
         return Map.of("message", "تم حفظ مصدر مذكرة الإدخال بنجاح.");
     }
 
     @DeleteMapping
-    public Map<String, String> remove(@PathVariable UUID id, HttpServletRequest request) {
-        service.remove(actor(request), id);
+    public Map<String, String> remove(@PathVariable UUID id,
+        @RequestParam(name="expectedSourceVersion", required=false) String expectedSourceVersion,
+        HttpServletRequest request) {
+        if (expectedSourceVersion == null) service.remove(actor(request), id);
+        else service.remove(actor(request), id, expectedSourceVersion);
         return Map.of("message", "تمت إزالة مصدر المذكرة بنجاح.");
     }
 
