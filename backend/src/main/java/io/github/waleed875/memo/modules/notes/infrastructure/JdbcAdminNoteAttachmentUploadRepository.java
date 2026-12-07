@@ -145,6 +145,19 @@ public class JdbcAdminNoteAttachmentUploadRepository
     public UploadResult replace(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt,
         NoteAttachment attachment, UUID actorId) {
         requireActiveAdmin(actorId);
+        return replaceLocked(noteId, attachmentId, expectedUpdatedAt, attachment, actorId);
+    }
+
+    @Override
+    @Transactional
+    public UploadResult replaceOwned(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt,
+        NoteAttachment attachment, UUID actorId) {
+        OwnerAttachmentWriteGuard.require(jdbc, noteId, actorId);
+        return replaceLocked(noteId, attachmentId, expectedUpdatedAt, attachment, actorId);
+    }
+
+    private UploadResult replaceLocked(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt,
+        NoteAttachment attachment, UUID actorId) {
         String type = NoteAttachmentPolicy.validate(attachment);
         var revisions = jdbc.query("""
             select updated_at from core.notes where id=? and not is_deleted for update
