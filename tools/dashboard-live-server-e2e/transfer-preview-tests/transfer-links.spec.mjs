@@ -156,7 +156,7 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
     });
     await test.step('admin unlinks from the TRANSFER side without removing EXIT or another TRANSFER',async()=>{
       await openNote(page,'88064503');
-      await page.getByRole('button',{name:/المذكرات المرتبطة/}).click();
+      await page.getByRole('button',{name:'🔗 المذكرات المرتبطة',exact:true}).click();
       const row=page.getByRole('row').filter({has:page.getByRole('cell',{name:number,exact:true})});
       await expect(row).toHaveCount(1);
       page.once('dialog',dialog=>dialog.accept());
