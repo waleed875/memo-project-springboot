@@ -45,9 +45,9 @@ public class SecurityConfiguration {
             ).permitAll()
             // These collection endpoints are not implemented yet. A wildcard
             // /api/notes/{id} must never accidentally open them.
-            .requestMatchers(HttpMethod.GET,
-                "/api/notes/incomplete-indicators", "/api/notes/link-candidates"
-            ).denyAll()
+            .requestMatchers(HttpMethod.GET, "/api/notes/link-candidates").denyAll()
+            // Exact read endpoint; controller and JDBC enforce active ADMIN/REVIEWER.
+            .requestMatchers(HttpMethod.GET, "/api/notes/incomplete-indicators").permitAll()
             // Legacy React snapshot is explicitly gated by a server-side preview flag.
             // Controller and service require a live DB-validated ADMIN session.
             .requestMatchers(HttpMethod.GET, "/api/dashboard/snapshot").permitAll()
