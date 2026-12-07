@@ -91,11 +91,26 @@ export async function verifyReviewHome(ownerPage, role, notes) {
       } else {
         await expect(page.getByRole('alert').filter({ hasText: 'طابور التدقيق متاح لمدير النظام والمدقق فقط.' })).toBeVisible();
       }
+      const incompleteResponse = await page.request.get(incompletePath);
+      expect(incompleteResponse.status(), 'incomplete indicators authorization').toBe(allowed ? 200 : role === 'GUEST' ? 401 : 403);
+      const incomplete = allowed ? await incompleteResponse.json() : null;
+      if (allowed) {
+        expect(incomplete.items).toBeInstanceOf(Array);
+        expect(incomplete.totalCount).toBeGreaterThanOrEqual(0);
+        expect(incomplete.items.every(item => item.currentValue === 'Unreviewed')).toBe(true);
+        expect(incomplete.items.some(item => item.noteId === notes.admin.id || item.noteId === notes.entry.id)).toBe(false);
+      }
       await page.goto('/?view=incomplete');
       if (role === 'GUEST') {
         await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
       } else {
-        await expect(page.getByText('قائمة المؤشرات غير المكتملة غير متاحة بعد في نسخة Spring Boot.')).toBeVisible();
+        if (allowed) {
+          await expect(page.getByRole('heading', { name: /طابور المؤشرات غير المكتملة/ })).toBeVisible();
+          await expect(page.getByText(new RegExp(incomplete.totalCount + ' مؤشر بانتظار الاستكمال'))).toBeVisible();
+          await expect(page.getByRole('alert')).toHaveCount(0);
+        } else {
+          await expect(page.getByRole('alert').filter({ hasText: 'قائمة المؤشرات غير المكتملة متاحة للمدير والمدقق فقط.' })).toBeVisible();
+        }
         const all = await getJson(page, '/api/notes?pageNumber=1&pageSize=5');
         expect(all.totalCount).toBe(role === 'DATA_ENTRY' ? 2 : 4);
         await page.goto('/');
@@ -109,7 +124,7 @@ export async function verifyReviewHome(ownerPage, role, notes) {
         if (role === 'DATA_ENTRY') await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toHaveCount(0);
         else await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toBeVisible();
       }
-      expect(requests.includes(incompletePath)).toBe(false);
+      expect(requests.includes(incompletePath)).toBe(allowed);
       if (!allowed) expect(requests.includes(queuePath)).toBe(false);
       expect(errors).toEqual([]);
     } catch (error) {
