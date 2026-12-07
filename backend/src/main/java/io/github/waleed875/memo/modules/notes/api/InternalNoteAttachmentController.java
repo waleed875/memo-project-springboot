@@ -135,6 +135,30 @@ public final class InternalNoteAttachmentController {
             "message", "تم حذف المرفق بنجاح.");
     }
 
+    @PostMapping(path = "/owner/attachments/{attachmentId}/replace", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String,Object> replaceOwned(@PathVariable UUID id, @PathVariable UUID attachmentId,
+        @RequestParam("expectedUpdatedAt") String expectedUpdatedAt,
+        @RequestPart("file") MultipartFile file, HttpServletRequest request) throws IOException {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        if (!"DATA_ENTRY".equals(actor.role())) throw new MasterDataForbiddenException();
+        if (file.isEmpty() || file.getSize() > NoteAttachmentPolicy.MAX_BYTES)
+            throw invalid("الملف فارغ أو يتجاوز 10 ميغابايت.");
+        var result = uploads.replaceOwned(actor, id, attachmentId, revision(expectedUpdatedAt),
+            new NoteAttachment(file.getOriginalFilename(), file.getBytes()));
+        return Map.of("id", result.attachmentId(), "updatedAt", result.updatedAt(),
+            "contentType", result.contentType(), "fileSize", result.fileSize(), "message", "تم استبدال المرفق بنجاح.");
+    }
+
+    @DeleteMapping("/owner/attachments/{attachmentId}")
+    public Map<String,Object> deleteOwned(@PathVariable UUID id, @PathVariable UUID attachmentId,
+        @RequestParam("expectedUpdatedAt") String expectedUpdatedAt, HttpServletRequest request) {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        var result = deletes.deleteOwned(actor, new AdminNoteAttachmentDeleteCommand(
+            id, attachmentId, revision(expectedUpdatedAt)));
+        return Map.of("id", result.attachmentId(), "updatedAt", result.updatedAt(),
+            "message", "تم حذف المرفق بنجاح.");
+    }
+
     @GetMapping("/attachments")
     public ResponseEntity<List<NoteAttachmentMetadata>> list(
         @PathVariable UUID id, HttpServletRequest request
