@@ -569,6 +569,20 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     if (params.isInvoice !== undefined) q.set('isInvoice', String(params.isInvoice))
     return requestJson<NoteDuplicateModel[]>(`/api/notes/duplicates/check?${q}`)
   },
+  async recordDuplicateDecision(request: {
+    classification: 'COMPANY_RESEND' | 'DATA_ENTRY_DUPLICATE_ATTEMPT'
+    matchedNoteId: string; noteNumber: string; companyId: string; noteTypeId: string
+    factoryId: string | null; productionLineId: string | null; writingDate: string | null
+    isInvoice: boolean
+  }): Promise<{ noteSaved: false; message: string }> {
+    const result = await requestJson<{ noteSaved: false; message: string }>('/api/internal/notes/duplicates/decision', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
+    })
+    if (result?.noteSaved !== false || typeof result.message !== 'string') {
+      throw new ApiRequestError('تعذر تأكيد نتيجة تصنيف التكرار. تحقق من سجل العمليات قبل إعادة المحاولة.', 200, 'invalid_duplicate_decision', null, 'invalid-response')
+    }
+    return result
+  },
   resolveDuplicate(request: Record<string, unknown>): Promise<Record<string, unknown>> {
     return requestJson<Record<string, unknown>>('/api/notes/duplicates/resolve', {
       method: 'POST',
