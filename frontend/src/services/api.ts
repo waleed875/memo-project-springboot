@@ -271,7 +271,7 @@ export const api = {
   },
   getCompanyMonthly(
     companyId: string,
-    scope: Pick<DashboardFilters, 'from' | 'to' | 'dateBasis' | 'entryCutoffDate'>,
+    scope: Pick<DashboardFilters, 'from' | 'to' | 'dateBasis' | 'entryCutoffDate'> & Partial<Pick<DashboardFilters, 'factoryId' | 'productionLineId' | 'noteTypeId' | 'status'>>,
     signal?: AbortSignal,
   ): Promise<CompanyMonthlyRow[]> {
     const params = new URLSearchParams({ companyId })
@@ -279,7 +279,14 @@ export const api = {
     if (scope.to) params.set('to', scope.to)
     if (scope.dateBasis) params.set('dateBasis', scope.dateBasis)
     if (scope.entryCutoffDate) params.set('entryCutoffDate', scope.entryCutoffDate)
-    return requestJson<CompanyMonthlyRow[]>(`/api/dashboard/company-monthly?${params}`, { signal })
+    const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring'
+    if (spring) {
+      for (const key of ['factoryId','productionLineId','noteTypeId','status'] as const) {
+        if (scope[key]) params.set(key, scope[key]!)
+      }
+    }
+    const base = spring ? '/api/internal/dashboard/company-monthly' : '/api/dashboard/company-monthly'
+    return requestJson<CompanyMonthlyRow[]>(`${base}?${params}`, { signal })
   },
 getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolean }> {
     return requestJson<{ isConfigured: boolean; internalNetworkSetup?: boolean }>('/api/setup/status')
