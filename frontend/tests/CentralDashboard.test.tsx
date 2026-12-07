@@ -168,6 +168,23 @@ describe('CentralDashboard', () => {
     expect(within(row).getByRole('cell',{name:'40%',exact:true})).toBeInTheDocument()
   })
 
+  it('paginates without showing the previous page while the next request is pending', async () => {
+    apiMock.getReviewQueue.mockResolvedValueOnce({...reviewQueue,total:21})
+    let resolveNext:(value:typeof reviewQueue)=>void=()=>{}
+    apiMock.getReviewQueue.mockImplementationOnce(()=>new Promise(resolve=>{resolveNext=resolve}))
+    renderCentral('/?view=central&centralTab=review')
+    const table=await screen.findByRole('table',{name:'طابور التدقيق التحليلي'})
+    expect(within(table).getByText('12')).toBeInTheDocument()
+    // Match the pager by its position; the previous control is disabled on page 1.
+    const next=screen.getByRole('button',{name:/التالي|التالية/})
+    fireEvent.click(next)
+    expect(screen.queryByRole('table',{name:'طابور التدقيق التحليلي'})).not.toBeInTheDocument()
+    expect(apiMock.getReviewQueue).toHaveBeenLastCalledWith(expect.anything(),20,20,expect.any(AbortSignal))
+    resolveNext({...reviewQueue,total:21,offset:20,items:[{...reviewQueue.items[0],id:'note-2',noteNumber:'34'}]})
+    expect(await screen.findByText('34')).toBeInTheDocument()
+    expect(screen.queryByText('12')).not.toBeInTheDocument()
+  })
+
   it('loads the review queue from the new endpoint with a company-report action', async () => {
     renderCentral('/?view=central&centralTab=review')
     expect(await screen.findByText('تحتاج مراجعة')).toBeInTheDocument()

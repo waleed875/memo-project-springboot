@@ -776,6 +776,8 @@ function ReviewTab({ filters, lookupsReady, refreshKey }: { filters: DashboardFi
                     <th>{t('recent.noteNumber')}</th>
                     <th>{t('recent.company')}</th>
                     <th>{t('recent.factory')}</th>
+                    <th>خط الإنتاج</th>
+                    <th>نوع المذكرة</th>
                     <th>{t('recent.status')}</th>
                     <th>{t('recent.arrivalDate')}</th>
                     <th>{t('central.daysInQueue')}</th>
@@ -789,6 +791,8 @@ function ReviewTab({ filters, lookupsReady, refreshKey }: { filters: DashboardFi
                       <th scope="row" className="tnum">{note.noteNumber}</th>
                       <td>{note.companyName ?? '—'}</td>
                       <td>{note.factoryName ?? '—'}</td>
+                      <td>{note.productionLineName ?? '—'}</td>
+                      <td>{note.noteTypeName ?? '—'}</td>
                       <td>{note.statusLabel || translateStatus(note.status)}</td>
                       <td className="tnum">{note.arrivalAt ? formatDate(note.arrivalAt) : '—'}</td>
                       <td className="tnum">{note.daysInQueue === null || note.daysInQueue === undefined ? '—' : formatNumber(note.daysInQueue)}</td>
