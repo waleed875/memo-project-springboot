@@ -576,7 +576,8 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
               )}
 
               {/* Attachment Section */}
-              {spring && hasRole('ADMIN') && <AdminAttachmentActions noteId={note.id}
+              {spring && (hasRole('ADMIN') || canEditOwnDraft(user?.role, user?.id, note)) && <AdminAttachmentActions noteId={note.id}
+                owner={!hasRole('ADMIN')}
                 updatedAt={note.updatedAt || ''} attachments={attachments}
                 disabled={actionLoading || attachmentListFailed} onRefresh={refreshAdminAttachments} />}
               {spring && attachmentListFailed && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
