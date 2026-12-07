@@ -47,10 +47,12 @@ public class NoteSourceController {
     }
 
     @GetMapping
-    public ResponseEntity<?> get(@PathVariable UUID id, HttpServletRequest request) {
+    public ResponseEntity<?> get(@PathVariable UUID id,
+        @RequestParam(name="versioned", defaultValue="false") boolean versioned,
+        HttpServletRequest request) {
         var source = service.read(actor(request), id);
         if (source.isEmpty()) {
-            return ResponseEntity.ok().build(); // legacy result: null
+            return versioned ? ResponseEntity.noContent().build() : ResponseEntity.ok().build(); // legacy result: null
         }
         return ResponseEntity.ok(source.get());
     }
