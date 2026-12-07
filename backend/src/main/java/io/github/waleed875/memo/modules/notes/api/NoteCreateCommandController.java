@@ -69,31 +69,36 @@ public final class NoteCreateCommandController {
         return Map.of("id", id, "message", "تم حفظ المذكرة بنجاح.");
     }
 
-    /** Same create transaction and operation identity, with one bounded binary attachment. */
+    /** Same create transaction and operation identity, with bounded ordered binary attachments. */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> createWithAttachment(
         @RequestPart("command") Map<String, Object> payload,
-        @RequestPart("file") MultipartFile file,
+        @RequestPart("file") List<MultipartFile> files,
         HttpServletRequest request
     ) throws IOException, ServletException {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
         if (!"ADMIN".equals(actor.role()) && !"DATA_ENTRY".equals(actor.role()))
             throw new MasterDataForbiddenException();
 
-        // Reject additional/duplicate parts rather than silently dropping another file.
+        // Accept repeated file parts only; exactly one command and no unknown parts.
         var parts = request.getParts();
-        if (parts.size() != 2
+        if (files.isEmpty() || files.size() > 10 || parts.size() != files.size() + 1
             || parts.stream().filter(p -> "command".equals(p.getName())).count() != 1
-            || parts.stream().filter(p -> "file".equals(p.getName())).count() != 1)
-            throw invalid("يجب إرسال بيانات المذكرة ومرفق واحد فقط.");
+            || parts.stream().filter(p -> "file".equals(p.getName())).count() != files.size())
+            throw invalid("يجب إرسال بيانات المذكرة ومن مرفق واحد إلى عشرة مرفقات.");
         NoteCreateCommand base = parse(payload);
-        if (file.isEmpty() || file.getSize() > NoteAttachmentPolicy.MAX_BYTES)
-            throw invalid("الملف فارغ أو يتجاوز 10 ميغابايت.");
-        NoteAttachment attachment = new NoteAttachment(file.getOriginalFilename(), file.getBytes());
-        NoteAttachmentPolicy.validate(attachment);
+        if (files.stream().anyMatch(MultipartFile::isEmpty)
+            || files.stream().mapToLong(MultipartFile::getSize).sum() > NoteAttachmentPolicy.MAX_BYTES)
+            throw invalid("المرفقات فارغة أو يتجاوز إجمالي حجمها 10 ميغابايت.");
+        List<NoteAttachment> attachments = new ArrayList<>(files.size());
+        for (MultipartFile file : files) {
+            var attachment = new NoteAttachment(file.getOriginalFilename(), file.getBytes());
+            NoteAttachmentPolicy.validate(attachment);
+            attachments.add(attachment);
+        }
         NoteCreateCommand command = new NoteCreateCommand(base.operationId(), base.noteId(),
-            base.candidate(), base.notes(), attachment, base.relatedNoteIds(), base.resolution(),
-            base.isLoot(), base.isInvoice());
+            base.candidate(), base.notes(), attachments.getLast(), base.relatedNoteIds(), base.resolution(),
+            base.isLoot(), base.isInvoice(), attachments.subList(0, attachments.size() - 1));
         UUID id = service.create(actor, command);
         return Map.of("id", id, "message", "تم حفظ المذكرة بنجاح.");
     }

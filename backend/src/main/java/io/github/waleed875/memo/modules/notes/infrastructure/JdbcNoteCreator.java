@@ -171,6 +171,19 @@ public class JdbcNoteCreator implements NoteCreator {
                 data.writeBoolean(command.isLoot());
                 data.writeBoolean(command.isInvoice());
             }
+            // Keep all historical zero/single-file fingerprints unchanged.
+            if (!command.additionalAttachments().isEmpty()) {
+                put(data, "create-additional-attachments-v1");
+                data.writeInt(command.additionalAttachments().size());
+                for (NoteAttachment extra : command.additionalAttachments()) {
+                    put(data, extra.fileName());
+                    byte[] bytes = extra.bytes();
+                    byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+                    data.writeInt(bytes.length);
+                    data.writeInt(digest.length);
+                    data.write(digest);
+                }
+            }
             data.flush();
             return HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray()));
@@ -372,7 +385,11 @@ public class JdbcNoteCreator implements NoteCreator {
         }
         // Validate bytes before any DB locks or reservations. Fingerprint
         // includes the full content digest and link IDs, including on replay.
-        String attachmentType = NoteAttachmentPolicy.validate(command.attachment());
+        List<NoteAttachment> attachments = command.attachments();
+        if (attachments.size() > 10 || attachments.stream().mapToLong(NoteAttachment::size).sum() > NoteAttachmentPolicy.MAX_BYTES)
+            throw new NoteSaveValidationException("الحد الأقصى عشرة مرفقات بإجمالي 10 ميغابايت.");
+        List<String> attachmentTypes = attachments.stream().map(NoteAttachmentPolicy::validate).toList();
+        String attachmentType = attachmentTypes.isEmpty() ? null : attachmentTypes.getLast();
         String fingerprint = fingerprint(command);
         UUID operationId = command.operationId();
         UUID noteId = command.noteId();
@@ -491,13 +508,14 @@ public class JdbcNoteCreator implements NoteCreator {
                 (short) value.value().ordinal(), value.inactiveReason());
         }
 
-        if (command.attachment() != null) {
-            byte[] bytes = command.attachment().bytes();
+        for (int index = 0; index < attachments.size(); index++) {
+            NoteAttachment attachment = attachments.get(index);
+            byte[] bytes = attachment.bytes();
             jdbc.update("""
                 insert into core.note_attachments(
                     note_id, file_name, content_type, file_data, file_size, created_by)
                 values (?, ?, ?, ?, ?, ?)
-                """, noteId, command.attachment().fileName(), attachmentType,
+                """, noteId, attachment.fileName(), attachmentTypes.get(index),
                 bytes, (long) bytes.length, actor);
         }
 

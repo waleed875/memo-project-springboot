@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Restricted internal create: optional single attachment plus pre-existing
+ * Restricted internal create: optional ordered attachments plus pre-existing
  * opposite-type note links. No legacy write HTTP route is enabled here.
  */
 public record NoteCreateCommand(
@@ -18,10 +18,29 @@ public record NoteCreateCommand(
     List<UUID> relatedNoteIds,
     NoteDuplicateResolution resolution,
     boolean isLoot,
-    boolean isInvoice
+    boolean isInvoice,
+    List<NoteAttachment> additionalAttachments
 ) {
     public NoteCreateCommand {
+        additionalAttachments = additionalAttachments == null ? List.of() : List.copyOf(additionalAttachments);
+        if (attachment == null && !additionalAttachments.isEmpty())
+            throw new io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException("المرفق الأساسي مطلوب عند إرسال عدة مرفقات.");
         relatedNoteIds = relatedNoteIds == null ? List.of() : List.copyOf(relatedNoteIds);
+    }
+
+    /** Additional files precede the primary (last selected) file. */
+    public List<NoteAttachment> attachments() {
+        if (attachment == null) return List.of();
+        var ordered = new java.util.ArrayList<>(additionalAttachments);
+        ordered.add(attachment);
+        return List.copyOf(ordered);
+    }
+
+    public NoteCreateCommand(UUID operationId, UUID noteId, NoteSaveCandidate candidate,
+        String notes, NoteAttachment attachment, List<UUID> relatedNoteIds,
+        NoteDuplicateResolution resolution, boolean isLoot, boolean isInvoice) {
+        this(operationId, noteId, candidate, notes, attachment, relatedNoteIds, resolution,
+            isLoot, isInvoice, List.of());
     }
 
     /** Existing seven-argument commands retain their original fingerprint and behavior. */

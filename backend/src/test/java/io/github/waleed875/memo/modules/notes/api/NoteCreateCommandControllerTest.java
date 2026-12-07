@@ -129,12 +129,26 @@ class NoteCreateCommandControllerTest {
         assertArrayEquals(pdf(), capture.getValue().attachment().bytes());
     }
 
+    @Test void multipartCreatePreservesFileOrderAndUsesLastFileAsPrimary() throws Exception {
+        UUID actor = UUID.randomUUID();
+        user("DATA_ENTRY", actor);
+        when(creator.create(any(NoteCreateCommand.class), eq(actor), any(LocalDate.class))).thenReturn(note);
+        mvc.perform(multipart("/api/internal/notes")
+            .part(commandPart(payload()), filePart("first.pdf", pdf()), filePart("last.pdf", pdf())).with(csrf()))
+            .andExpect(status().isOk());
+        var capture = ArgumentCaptor.forClass(NoteCreateCommand.class);
+        verify(creator).create(capture.capture(), eq(actor), any(LocalDate.class));
+        assertEquals(java.util.List.of("first.pdf", "last.pdf"),
+            capture.getValue().attachments().stream().map(a -> a.fileName()).toList());
+        assertEquals("last.pdf", capture.getValue().attachment().fileName());
+    }
+
     @Test void multipartCreateRejectsInvalidBytesExtraPartsAndUntrustedFields() throws Exception {
         user("DATA_ENTRY", UUID.randomUUID());
         mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
             filePart("scan.pdf", new byte[]{1,2,3})).with(csrf())).andExpect(status().isBadRequest());
         mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
-            filePart("scan.pdf", pdf()), filePart("other.pdf", pdf())).with(csrf())).andExpect(status().isBadRequest());
+            filePart("scan.pdf", pdf()), filePart("other.pdf", new byte[]{1})).with(csrf())).andExpect(status().isBadRequest());
         mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
             filePart("scan.pdf", pdf()), new MockPart("extra", new byte[]{1})).with(csrf()))
             .andExpect(status().isBadRequest());

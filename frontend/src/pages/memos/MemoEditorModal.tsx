@@ -584,14 +584,14 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         const attempt = prepareBasicCreate({
           note: notePayload, saveAsDraft,
           selectedFileCount: selectedFiles.length,
-          selectedFile: selectedFiles[0],
+          selectedFiles,
           duplicateDetected: Boolean(duplicateWarning),
           duplicateResolution: selectedResolution,
         }, previous);
         createAttempt.current = attempt;
         try {
-          const result = attempt.attachment
-            ? await api.createBasicNote(attempt.command, attempt.attachment)
+          const result = attempt.attachments.length
+            ? await api.createBasicNote(attempt.command, attempt.attachments)
             : await api.createBasicNote(attempt.command);
           savedNoteId = result.id;
           createAttempt.current = null;
@@ -689,7 +689,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         <div className="py-12 text-center text-slate-400">جارٍ تحميل بيانات المذكرة...</div>
       ) : (
         <fieldset disabled={saving} className="space-y-6 min-w-0 border-0 p-0" dir="rtl">
-          {basicCreate && <p role="status" className="rounded-lg border app-border p-3 text-xs app-text-muted">الإنشاء: حفظ البيانات والمؤشرات والملاحظات والروابط المدعومة وتصنيف التكرار والغنائم والفواتير، مع مرفق واحد اختياري ضمن عملية الحفظ. مرفقات المصادر والرفع المتعدد غير متاحة هنا بعد.</p>}
+          {basicCreate && <p role="status" className="rounded-lg border app-border p-3 text-xs app-text-muted">الإنشاء: حفظ البيانات والمؤشرات والملاحظات والروابط المدعومة وتصنيف التكرار والغنائم والفواتير، مع مرفقات اختيارية ضمن عملية الحفظ. مرفقات المصادر غير متاحة هنا بعد.</p>}
           {error && (
             <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-400 font-semibold">
               {error}
@@ -1121,8 +1121,8 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <label className="text-xs font-bold text-slate-200 block">{basicCreate ? 'مرفق المذكرة (ملف واحد)' : 'مرفقات المذكرة (صور أو ملفات PDF متعددة)'}</label>
-                <p className="text-[11px] text-slate-400">{basicCreate ? 'ملف PDF أو صورة مدعومة بحجم أقصاه 10 ميغابايت. يحفظ مع المذكرة في عملية واحدة.' : 'يمكنك رفع أكثر من ملف (PDF أو صور JPG/PNG/WEBP بحجم يصل إلى 20 ميغابايت لكل ملف)'}</p>
+                <label className="text-xs font-bold text-slate-200 block">{basicCreate ? 'مرفقات المذكرة (حتى عشرة ملفات)' : 'مرفقات المذكرة (صور أو ملفات PDF متعددة)'}</label>
+                <p className="text-[11px] text-slate-400">{basicCreate ? 'حتى عشرة ملفات PDF أو صور مدعومة بإجمالي 10 ميغابايت. تحفظ مع المذكرة في عملية واحدة. آخر ملف هو المرفق الأساسي.' : 'يمكنك رفع أكثر من ملف (PDF أو صور JPG/PNG/WEBP بحجم يصل إلى 20 ميغابايت لكل ملف)'}</p>
               </div>
               <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold shadow-sm transition-all self-start sm:self-auto">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1131,14 +1131,14 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                 <span>إضافة ملفات</span>
                 <input
                   type="file"
-                  multiple={!basicCreate}
+                  multiple
                   disabled={saving || (basicCreate && Boolean(createAttempt.current))}
                   accept={basicCreate ? '.pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff' : '.pdf,image/png,image/jpeg,image/jpg,image/webp'}
                   className="hidden"
                   onChange={(e) => {
                     if (e.target.files && e.target.files.length > 0) {
                       const newFiles = Array.from(e.target.files);
-                      setSelectedFiles((prev) => basicCreate ? newFiles : [...prev, ...newFiles]);
+                      setSelectedFiles((prev) => [...prev, ...newFiles]);
                     }
                     e.target.value = '';
                   }}
