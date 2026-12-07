@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { MemoEditorModal } from '../memos/MemoEditorModal';
@@ -9,7 +9,10 @@ import { translateStatus, statusBadgeClass } from '../../services/translations';
 
 export const IncompleteIndicatorsPage: React.FC = () => {
   const { hasRole } = useAuth();
-  const canEdit = hasRole('ADMIN', 'REVIEWER', 'DATA_ENTRY');
+  const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
+  const canEdit = !spring && hasRole('ADMIN', 'REVIEWER', 'DATA_ENTRY');
+  const generation = useRef(0);
+  const [loadError, setLoadError] = useState(false);
 
   const [items, setItems] = useState<IncompleteIndicatorQueueItemModel[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -34,24 +37,34 @@ export const IncompleteIndicatorsPage: React.FC = () => {
   const [viewNoteId, setViewNoteId] = useState<string | null>(null);
 
   const fetchItems = useCallback(async () => {
+    const request = ++generation.current;
     setLoading(true);
+    setLoadError(false);
     try {
       const res = await api.getIncompleteIndicators({
         pageNumber,
         pageSize,
       });
+      if (request !== generation.current) return;
       setItems(res.items);
       setTotalCount(res.totalCount);
       setTotalPages(res.totalPages);
+      if (res.pageNumber !== pageNumber) setPageNumber(res.pageNumber);
     } catch (err) {
+      if (request !== generation.current) return;
+      setItems([]);
+      setTotalCount(0);
+      setTotalPages(1);
+      setLoadError(true);
       console.error('Failed to load incomplete indicators', err);
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
   }, [pageNumber, pageSize]);
 
   useEffect(() => {
     fetchItems();
+    return () => { ++generation.current; };
   }, [fetchItems]);
 
   const handleOpenCompleteModal = (item: IncompleteIndicatorQueueItemModel) => {
@@ -114,7 +127,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
             <span>⚠️</span>
             <span>طابور المؤشرات غير المكتملة</span>
             <span className="text-sm font-normal px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
-              {totalCount} مؤشر بانتظار الاستكمال
+              {loading || loadError ? '—' : totalCount} مؤشر بانتظار الاستكمال
             </span>
           </h1>
           <p className="text-sm app-text-muted mt-1">
@@ -131,6 +144,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
         </button>
       </div>
 
+      {spring && <p className="text-sm app-text-muted">تُعرض البنود النشطة التي لم تُقيّم بعد. استكمال التقييم الفردي قيد الترحيل؛ عرض التفاصيل متاح الآن.</p>}
       {/* Filter */}
       <div className="app-surface p-4 rounded-xl border app-border shadow-sm">
         <label className="block text-xs font-semibold app-text-muted mb-1">بحث وتصفية</label>
@@ -165,6 +179,8 @@ export const IncompleteIndicatorsPage: React.FC = () => {
                     جارٍ جلب المؤشرات غير المكتملة...
                   </td>
                 </tr>
+              ) : loadError ? (
+                <tr><td colSpan={7} role="alert" className="p-8 text-center app-text-muted">تعذر تحميل المؤشرات غير المكتملة. اضغط تحديث القائمة لإعادة المحاولة.</td></tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center app-text-muted">
