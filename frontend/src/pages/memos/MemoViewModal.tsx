@@ -1065,7 +1065,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
           onClose={() => setShowNoteSourceModal(false)}
           noteId={note.id}
           noteNumber={note.noteNumber}
-          readOnly={!canEdit || note.status === 'APPROVED'}
+          readOnly={spring ? !(hasRole('ADMIN') && note.status !== 'APPROVED') && !canEditOwnDraft(user?.role, user?.id, note) : !canEdit || note.status === 'APPROVED'}
           onOpenLinksModal={() => {
             setShowNoteSourceModal(false);
             setShowLinksModal(true);
