@@ -189,6 +189,13 @@ public final class InternalNoteAttachmentController {
         return response(downloads.find(actor, id, attachmentId), preview);
     }
 
+    @GetMapping("/source/invoices/{invoiceId}/attachment")
+    public ResponseEntity<byte[]> invoiceAttachment(@PathVariable UUID id, @PathVariable UUID invoiceId,
+        @RequestParam(name = "preview", defaultValue = "false") boolean preview, HttpServletRequest request) {
+        var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        return response(downloads.findInvoice(actor, id, invoiceId), preview);
+    }
+
     private ResponseEntity<byte[]> response(Optional<DownloadedNoteAttachment> file, boolean preview) {
         if (file.isEmpty()) return ResponseEntity.notFound().build();
         var value = file.get();
