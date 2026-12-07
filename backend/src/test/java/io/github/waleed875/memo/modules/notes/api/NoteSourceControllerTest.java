@@ -132,6 +132,7 @@ class NoteSourceControllerTest {
         user(other,"DATA_ENTRY");
         when(store.read(eq(note),eq(other),eq(true))).thenReturn(Optional.empty());
         mvc.perform(get(path(note))).andExpect(status().isOk());
+        mvc.perform(get(path(note)).param("versioned","true")).andExpect(status().isNoContent());
     }
 
     @Test void invoiceAttachmentDownloadRemainsExplicitlyUnavailable() throws Exception {
