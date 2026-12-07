@@ -37,6 +37,24 @@ public class JdbcNoteAttachmentDownloadReader implements NoteAttachmentDownloadR
         return items.stream().findFirst();
     }
 
+    @Override @Transactional(readOnly = true)
+    public Optional<DownloadedNoteAttachment> findInvoice(UUID noteId, UUID invoiceId, UUID actorId) {
+        return jdbc.query("""
+            select i.attachment_file_name, i.attachment_data
+            from core.note_source_invoices i
+            join core.note_sources s on s.id=i.source_id and s.source_type='INVOICE'
+            join core.notes n on n.id=s.note_id and not n.is_deleted
+            join auth.users u on u.id=? and u.is_active and not u.is_deleted
+            join auth.roles r on r.id=u.role_id and r.is_active
+            where n.id=? and i.id=?
+              and i.attachment_file_name is not null and btrim(i.attachment_file_name)<>''
+              and octet_length(i.attachment_data) between 1 and 10485760
+              and (r.code in ('ADMIN','REVIEWER','VIEWER')
+                   or (r.code='DATA_ENTRY' and n.created_by=u.id))
+            """, (rs,row)->new DownloadedNoteAttachment(rs.getString(1),rs.getBytes(2)),
+            actorId,noteId,invoiceId).stream().findFirst();
+    }
+
     // One statement distinguishes an authorized empty note from an inaccessible
     // note. Do not return file_data in the metadata result.
     @Override @Transactional(readOnly = true)
