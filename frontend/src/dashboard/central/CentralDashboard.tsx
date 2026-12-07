@@ -471,20 +471,20 @@ function CompaniesTab({
     [filters.companyId, lookups],
   )
   const metrics: CompanyMetrics | null = data.companyMetrics ?? null
-  const [monthly, setMonthly] = useState<CompanyMonthlyRow[] | null>(null)
+  const [monthlyResult,setMonthlyResult] = useState<{ key: string; rows?: CompanyMonthlyRow[]; error?: true } | null>(null)
+  const [monthlyRetry,setMonthlyRetry] = useState(0)
+  const monthlyKey=JSON.stringify([filters,data.generatedAt,monthlyRetry])
+  const monthly = monthlyResult?.key===monthlyKey ? monthlyResult.rows ?? null : null
+  const monthlyError = monthlyResult?.key===monthlyKey && monthlyResult.error===true
 
   useEffect(() => {
-    if (!filters.companyId || import.meta.env.VITE_MEMO_BACKEND === 'spring') {
-      setMonthly(null)
-      return
-    }
-    let cancelled = false
+    if (!filters.companyId) return
     const controller = new AbortController()
     api.getCompanyMonthly(filters.companyId, filters, controller.signal)
-      .then((rows) => { if (!cancelled) setMonthly(rows) })
-      .catch(() => { if (!cancelled) setMonthly(null) })
-    return () => { cancelled = true; controller.abort() }
-  }, [filters.companyId, filters.from, filters.to, filters.dateBasis, filters.entryCutoffDate])
+      .then(rows=>{ if(!controller.signal.aborted) setMonthlyResult({key:monthlyKey,rows}) })
+      .catch(()=>{ if(!controller.signal.aborted) setMonthlyResult({key:monthlyKey,error:true}) })
+    return ()=>controller.abort()
+  }, [monthlyKey, filters])
 
   const updateCompany = (companyId: string) => {
     const next = { ...filters, companyId, factoryId: '', productionLineId: '' }
@@ -492,7 +492,7 @@ function CompaniesTab({
     onChange(next)
   }
 
-  // The Spring preview exposes the snapshot, not the separate legacy monthly endpoint.
+  // Until monthly results arrive, show only the snapshot volume, never invented rates.
   const monthlyMixed = useMemo(() => {
     const rows = monthly ?? []
     const volume = monthly
@@ -501,7 +501,7 @@ function CompaniesTab({
     const labels = monthly
       ? rows.map((row) => row.periodLabel || row.monthStart)
       : (data.monthlyActivity ?? []).map((row) => row.monthLabel || row.month)
-    const quality = monthly ? rows.map((row) => row.itemQualityPercentage ?? row.cleanReviewedNotePercent) : []
+    const quality = monthly ? rows.map((row) => row.itemQualityPercentage) : []
     return {
       labels,
       datasets: [
@@ -684,7 +684,10 @@ function CompaniesTab({
               <div className="central-section-head"><h2>{t('central.monthlyTrend')}</h2></div>
               {/* Mixed bar+line datasets: Chart.js resolves the type per dataset at runtime. */}
               <div className="central-chart" dir="rtl"><Bar data={monthlyMixed as unknown as ChartData<'bar'>} options={mixedOptions} /></div>
-              {monthly === null && <p className="company-table-empty">{import.meta.env.VITE_MEMO_BACKEND === 'spring' ? 'يعرض الرسم حجم المذكرات من اللقطة الحالية؛ تفاصيل الجودة الشهرية غير متاحة بعد في نسخة Spring Boot.' : t('central.monthlyEmpty')}</p>}
+              {monthlyError ? <div role="alert" className="company-table-empty">تعذر تحميل الجودة الشهرية. يعرض الرسم حجم المذكرات فقط. <button type="button" className="underline" onClick={()=>setMonthlyRetry(n=>n+1)}>إعادة المحاولة</button></div> :
+                monthly===null ? <p role="status" className="company-table-empty">جارٍ تحميل الجودة الشهرية...</p> :
+                monthly.length===0 ? <p className="company-table-empty">لا توجد بيانات شهرية ضمن النطاق المحدد.</p> :
+                <div className="central-table-scroll"><table className="central-table company-table" aria-label="الجودة الشهرية حسب الفترة"><thead><tr><th>الشهر</th><th>المذكرات</th><th>جودة البنود</th><th>المذكرات السليمة</th></tr></thead><tbody>{monthly.map(row=><tr key={row.monthStart}><th scope="row">{row.periodLabel}</th><td>{formatNumber(row.totalNotes)}</td><td>{formatPercent(row.itemQualityPercentage)}</td><td>{formatPercent(row.cleanReviewedNotePercent)}</td></tr>)}</tbody></table></div>}
             </article>
             <article className="central-section">
               <div className="central-section-head"><h2>{t('central.statusDistribution')}</h2></div>
