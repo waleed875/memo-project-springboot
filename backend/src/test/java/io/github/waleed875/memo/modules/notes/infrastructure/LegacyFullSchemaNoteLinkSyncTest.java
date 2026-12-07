@@ -153,7 +153,7 @@ class LegacyFullSchemaNoteLinkSyncTest {
         var snapshotReader = new JdbcNoteLinkSnapshotReader(named);
         String transferNumber = jdbc.queryForObject("select note_number from core.notes where id=?",String.class,t);
         assertFalse(TransferLinkCapability.enabled(jdbc));
-        assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().noneMatch(c -> c.id().equals(t)));
+        assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().noneMatch(c -> c.noteId().equals(t)));
         assertThrows(NoteSaveValidationException.class,()->repository.sync(command(e,x,t),admin));
         var transaction = new org.springframework.transaction.support.TransactionTemplate(
             new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
@@ -161,8 +161,8 @@ class LegacyFullSchemaNoteLinkSyncTest {
             try {
                 jdbc.execute(migration);
                 assertTrue(TransferLinkCapability.enabled(jdbc));
-                assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().anyMatch(c -> c.id().equals(t)));
-                assertTrue(snapshotReader.find(e,admin).orElseThrow().candidates().stream().anyMatch(c -> c.id().equals(t)));
+                assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().anyMatch(c -> c.noteId().equals(t)));
+                assertTrue(snapshotReader.find(e,admin).orElseThrow().candidates().stream().anyMatch(c -> c.noteId().equals(t)));
                 assertTrue(snapshotReader.find(t,admin).orElseThrow().canChange());
                 assertEquals(1,repository.sync(command(e,x,t),admin).added());
                 jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",t2,e,admin);
