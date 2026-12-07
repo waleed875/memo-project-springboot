@@ -80,29 +80,34 @@ public final class NoteEditCommandController {
                                               @RequestBody Map<String, Object> payload,
                                               HttpServletRequest request) {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
-        return editDraft(id, payload, null, actor);
+        return editDraft(id, payload, List.of(), actor);
     }
 
     @PutMapping(path = "/draft", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> editOwnerDraftWithAttachment(@PathVariable UUID id,
-        @RequestPart("command") Map<String, Object> payload, @RequestPart("file") MultipartFile file,
+        @RequestPart("command") Map<String, Object> payload, @RequestPart("file") List<MultipartFile> files,
         HttpServletRequest request) throws IOException, ServletException {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
         if (!"DATA_ENTRY".equals(actor.role())) throw new MasterDataForbiddenException();
         var parts = request.getParts();
-        if (parts.size() != 2
+        if (files.isEmpty() || files.size() > 10 || parts.size() != files.size() + 1
             || parts.stream().filter(p -> "command".equals(p.getName())).count() != 1
-            || parts.stream().filter(p -> "file".equals(p.getName())).count() != 1)
-            throw invalid("يجب إرسال بيانات التعديل ومرفق واحد فقط.");
-        if (file.isEmpty() || file.getSize() > NoteAttachmentPolicy.MAX_BYTES)
-            throw invalid("الملف فارغ أو يتجاوز 10 ميغابايت.");
-        var attachment = new NoteAttachment(file.getOriginalFilename(), file.getBytes());
-        NoteAttachmentPolicy.validate(attachment);
-        return editDraft(id, payload, attachment, actor);
+            || parts.stream().filter(p -> "file".equals(p.getName())).count() != files.size())
+            throw invalid("يجب إرسال بيانات التعديل ومن مرفق واحد إلى عشرة مرفقات.");
+        if (files.stream().anyMatch(MultipartFile::isEmpty)
+            || files.stream().mapToLong(MultipartFile::getSize).sum() > NoteAttachmentPolicy.MAX_BYTES)
+            throw invalid("المرفقات فارغة أو يتجاوز إجمالي حجمها 10 ميغابايت.");
+        List<NoteAttachment> attachments = new ArrayList<>(files.size());
+        for (MultipartFile file : files) {
+            var attachment = new NoteAttachment(file.getOriginalFilename(), file.getBytes());
+            NoteAttachmentPolicy.validate(attachment);
+            attachments.add(attachment);
+        }
+        return editDraft(id, payload, attachments, actor);
     }
 
     private Map<String, Object> editDraft(UUID id, Map<String, Object> payload,
-        NoteAttachment attachment, UserProfile actor) {
+        List<NoteAttachment> attachments, UserProfile actor) {
         Map<String, Object> body = strictObject(payload, DRAFT_FIELDS);
         require(body, "notes");
         NoteDraftEditCommand command = new NoteDraftEditCommand(
@@ -111,7 +116,9 @@ public final class NoteEditCommandController {
             requiredBoolean(body.get("saveAsDraft")),
             requiredBoolean(body.get("markAllIndicatorsCorrect")),
             indicators(body.get("fieldValues")),
-            attachment, null, null, body.containsKey("metadata") ? metadata(body.get("metadata")) : null);
+            attachments.isEmpty() ? null : attachments.getLast(), null, null,
+            body.containsKey("metadata") ? metadata(body.get("metadata")) : null,
+            attachments.isEmpty() ? List.of() : attachments.subList(0, attachments.size() - 1));
         NoteDraftEditRepository.EditResult updated = ownerEdits.edit(actor, command);
         return Map.of(
             "id", updated.noteId(),
