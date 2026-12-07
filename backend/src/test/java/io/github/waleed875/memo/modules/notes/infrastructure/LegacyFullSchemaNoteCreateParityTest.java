@@ -216,6 +216,64 @@ class LegacyFullSchemaNoteCreateParityTest {
         assertEquals(3, auditCount(c.noteId()));
     }
 
+    private NoteCreateCommand withFiles(NoteCreateCommand base, List<NoteAttachment> files) {
+        return new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
+            base.notes(), files.getLast(), base.relatedNoteIds(), base.resolution(),
+            base.isLoot(), base.isInvoice(), files.subList(0, files.size() - 1));
+    }
+
+    @Test
+    void multipleAttachmentsPersistWithPrimaryAndReplayWithoutDuplicateRows() {
+        var base = command(false, false, List.of(exitTarget()), allCorrect());
+        byte[] second = "%PDF-1.7\nsecond\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+        var a = new NoteAttachment("first.pdf", PDF);
+        var b = new NoteAttachment("second.pdf", second);
+        var c = withFiles(base, List.of(a, b));
+        assertEquals(c.noteId(), service.create(actor, c));
+        assertEquals(2, count("core.note_attachments", "note_id", c.noteId()));
+        assertArrayEquals(PDF, jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id=? and file_name='first.pdf'", byte[].class, c.noteId()));
+        assertArrayEquals(second, jdbc.queryForObject(
+            "select file_data from core.note_attachments where note_id=? and file_name='second.pdf'", byte[].class, c.noteId()));
+        assertEquals("second.pdf", jdbc.queryForObject(
+            "select attachment_file_name from core.notes where id=?", String.class, c.noteId()));
+        assertArrayEquals(second, jdbc.queryForObject(
+            "select attachment_data from core.notes where id=?", byte[].class, c.noteId()));
+        int audit = auditCount(c.noteId());
+        assertEquals(c.noteId(), service.create(actor, withFiles(base, List.of(a, b))));
+        assertThrows(NoteCreateConflict.class, () -> service.create(actor, withFiles(base, List.of(b, a))));
+        assertThrows(NoteCreateConflict.class, () -> service.create(actor,
+            withFiles(base, List.of(new NoteAttachment("first.pdf", second), b))));
+        assertEquals(2, count("core.note_attachments", "note_id", c.noteId()));
+        assertEquals(1, physicalLinks(c.noteId()));
+        assertEquals(1, reservations(c.operationId()));
+        assertEquals(audit, auditCount(c.noteId()));
+    }
+
+    @Test
+    void invalidSecondFileLeavesNoCreateSideEffects() {
+        var c = withFiles(command(true, false, List.of(), List.of()),
+            List.of(new NoteAttachment("first.pdf", PDF), new NoteAttachment("invalid.pdf", new byte[]{1})));
+        assertThrows(NoteSaveValidationException.class, () -> service.create(actor, c));
+        assertNoCreatedSideEffects(c);
+    }
+
+    @Test
+    void secondAttachmentInsertFailureRollsBackEntireCreate() {
+        var c = withFiles(command(false, false, List.of(exitTarget()), allCorrect()),
+            List.of(new NoteAttachment("first.pdf", PDF), new NoteAttachment("reject-create.pdf", PDF)));
+        jdbc.execute("""
+            alter table core.note_attachments add constraint ck_create_second_file_reject
+            check (file_name <> 'reject-create.pdf') not valid
+            """);
+        try {
+            assertThrows(Exception.class, () -> service.create(actor, c));
+            assertNoCreatedSideEffects(c);
+        } finally {
+            jdbc.execute("alter table core.note_attachments drop constraint if exists ck_create_second_file_reject");
+        }
+    }
+
     @Test
     void createLinkSearchAndMultiLinkSaveUseOriginalCompanyAndAvailabilityRules() {
         UUID first = exitTarget(), second = exitTarget();
