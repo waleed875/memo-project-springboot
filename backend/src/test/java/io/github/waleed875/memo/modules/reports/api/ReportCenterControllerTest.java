@@ -77,6 +77,32 @@ class ReportCenterControllerTest {
             .andExpect(jsonPath("$.identity.republicNameArabic").value("الجمهورية العربية السورية"));
     }
 
+    @Test void standaloneHtmlRequiresSessionUsesScopedReaderAndEscapesContent() throws Exception {
+        String path="/api/reports/MemoLogExport/export/html";
+        UUID company=UUID.randomUUID();
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        actor("DATA_ENTRY");
+        mvc.perform(get("/api/dashboard/company-report.html").param("companyId",company.toString()))
+            .andExpect(status().isForbidden());
+        mvc.perform(get("/api/reports/unknown/export/html")).andExpect(status().isNotFound());
+        verifyNoInteractions(reader,companyReader);
+        when(reader.read(eq(id),any(ReportMeta.class),any(ReportFilter.class))).thenReturn(
+            new ReportTable("MemoLogExport","<script>alert(1)</script>",java.util.List.of(
+                new ReportTable.Column("note_number","note_number","رقم المذكرة","String")),
+                java.util.List.of(java.util.Map.of("note_number","<img src=x onerror=alert(1)>")),1));
+        mvc.perform(get(path).param("companyId",company.toString()).param("from","2026-11-01").param("to","2026-11-30"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("Content-Security-Policy",org.hamcrest.Matchers.containsString("default-src 'none'")))
+            .andExpect(header().string("Referrer-Policy","no-referrer"))
+            .andExpect(content().contentTypeCompatibleWith("text/html"))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("dir=\"rtl\"")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("&lt;img src=x onerror=alert(1)&gt;")))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("<script>"))));
+        verify(reader).read(eq(id),argThat(meta->meta.key().equals("MemoLogExport")),
+            argThat(filter->company.equals(filter.companyId())&&java.time.LocalDate.of(2026,11,30).equals(filter.to())));
+    }
+
     @Test void memoLogExcelRequiresSessionAndCsrfAndReturnsTenSheets() throws Exception {
         String path="/api/reports/MemoLogExport/export/excel";
         when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());

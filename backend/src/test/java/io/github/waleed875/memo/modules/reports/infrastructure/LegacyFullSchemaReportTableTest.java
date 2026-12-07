@@ -170,6 +170,18 @@ class LegacyFullSchemaReportTableTest {
         assertEquals(report.identity().defaultCity(),report.issue().city());
         assertEquals(report.identity().issuingEntityName(),report.issue().issuerName());
         assertEquals("10",report.issue().letterNumber());
+        var html=new ReportHtmlService().company(report);
+        assertTrue(html.contains("dir=\"rtl\""));
+        assertTrue(html.contains("مؤشر كفاءة الآليات"));
+        assertTrue(html.contains("التطور الشهري"));
+        assertTrue(html.contains(report.identity().republicNameArabic()));
+        assertTrue(html.contains("كفاءة النموذج (يدوي)</th><td>0</td>"));
+        assertFalse(html.contains("<script"));
+        var tableHtml=new ReportHtmlService().table(read(owner,"MemoLogExport",filter));
+        assertTrue(tableHtml.contains("902"));
+        assertTrue(tableHtml.contains("903"));
+        assertFalse(tableHtml.contains(">901<"));
+
         var cutoff=new ReportFilter(today,today,"ArrivalDate",company,null,null,null,null,today.minusDays(1),null,null,null);
         var excluded=companyReports.read(actor,cutoff,null,null,null,null,null,null,null,null);
         assertEquals(0,excluded.metrics().totalNotes());
