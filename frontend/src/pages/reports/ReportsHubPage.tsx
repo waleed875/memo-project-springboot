@@ -3,6 +3,7 @@ import { api, buildCompanyReportUrl, downloadCompanyReport, type CompanyReportIs
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMeta, CompanyModel, NoteTypeModel, CompanyReportDataModel } from '../../types/memo';
 import { CompanyDetailedDocument } from '../../components/reports/CompanyDetailedDocument';
+import { parseFormEfficiency } from '../../services/kpi';
 import { ReportIdentitySettingsModal } from '../../components/reports/ReportIdentitySettingsModal';
 
 interface ReportColumn {
@@ -47,7 +48,7 @@ export const ReportsHubPage: React.FC = () => {
   const [formEfficiency, setFormEfficiency] = useState('100');
 
   // Report Data State
-  const [companyReportData, setCompanyReportData] = useState<CompanyReportDataModel | null>(null);
+  const [legacyCompanyReportData, setCompanyReportData] = useState<CompanyReportDataModel | null>(null);
   const [legacyTabularTitle, setTabularTitle] = useState('');
   const [legacyColumns, setColumns] = useState<ReportColumn[]>([]);
   const [legacyRows, setRows] = useState<Record<string, unknown>[]>([]);
@@ -95,7 +96,38 @@ export const ReportsHubPage: React.FC = () => {
   const columns=tabularSpring ? currentPreview?.data?.columns ?? [] : legacyColumns;
   const rows=tabularSpring ? currentPreview?.data?.rows ?? [] : legacyRows;
   const tabularTitle=tabularSpring ? currentPreview?.data?.title ?? '' : legacyTabularTitle;
-  const loadingData=tabularSpring ? !currentPreview : legacyLoadingData;
+  const companySpring=spring && selectedReportKey==='CompanyDetailed';
+  const companyKey=JSON.stringify([companyId,from,to,dateBasis,entryCutoffDate,previewRetry]);
+  const [companyPreview,setCompanyPreview]=useState<{key:string; data?:CompanyReportDataModel; error?:string}|null>(null);
+  const currentCompany=companyPreview?.key===companyKey ? companyPreview : null;
+  const formValue=parseFormEfficiency(formEfficiency);
+  const companyReportData=companySpring && currentCompany?.data ? {
+    ...currentCompany.data,
+    issue:{...currentCompany.data.issue,title:issueTitle,letterNumber,city:city||currentCompany.data.identity.defaultCity,
+      hijriDate,gregorianDate,recipient,issuerName:issuerName||currentCompany.data.identity.issuingEntityName,
+      formEfficiencyIndex:formValue}
+  } : companySpring ? null : legacyCompanyReportData;
+  const loadingData=tabularSpring ? !currentPreview : companySpring ? isAdmin && Boolean(companyId) && !currentCompany : legacyLoadingData;
+  useEffect(()=>{
+    if(!companySpring||!isAdmin||!companyId) return;
+    const controller=new AbortController();
+    if(from&&to&&from>to){
+      setCompanyPreview({key:companyKey,error:'تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.'});
+      return;
+    }
+    const params:Record<string,string>={companyId,dateBasis};
+    if(from) params.from=from;
+    if(to) params.to=to;
+    if(entryCutoffDate) params.entryCutoffDate=entryCutoffDate;
+    const timer=setTimeout(()=>{
+      api.getCompanyReportData(params,controller.signal).then(data=>{
+        if(!controller.signal.aborted) setCompanyPreview({key:companyKey,data});
+      }).catch((err:unknown)=>{
+        if(!controller.signal.aborted) setCompanyPreview({key:companyKey,error:err instanceof Error?err.message:'تعذر تحميل التقرير.'});
+      });
+    },200);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[companySpring,isAdmin,companyKey,companyId,from,to,dateBasis,entryCutoffDate]);
 
   useEffect(() => {
     if (!tabularSpring) return;
@@ -130,7 +162,7 @@ export const ReportsHubPage: React.FC = () => {
           gregorianDate,
           recipient,
           issuerName,
-          formEfficiencyIndex: Number(formEfficiency) || 100,
+          formEfficiencyIndex: parseFormEfficiency(formEfficiency),
         },
       };
     });
@@ -643,11 +675,11 @@ export const ReportsHubPage: React.FC = () => {
         </div>
 
         {/* Report Content View */}
-        {spring && !tabularSpring ? (
-          <div role="status" className="app-surface rounded-xl border app-border p-6 app-text-muted">التقرير التفصيلي للشركة والطباعة والتصدير لم تُرحّل بعد إلى Spring Boot. معاينة سجل المذكرات والتكرار متاحة.</div>
-        ) : selectedReportKey === 'CompanyDetailed' ? (
+        {selectedReportKey === 'CompanyDetailed' ? (
           <div>
-            {!companyId ? (
+            {companySpring && !isAdmin ? (
+              <p role="alert" className="app-surface p-6">التقرير التفصيلي الكامل متاح للمدير فقط.</p>
+            ) : !companyId ? (
               <div className="app-surface rounded-2xl border app-border p-12 text-center app-text-muted">
                 <span className="text-4xl block mb-2">🏢</span>
                 <p className="font-bold">يرجى اختيار شركة من القائمة المنسدلة أعلاه لعرض التقرير التفصيلي الرسمي.</p>
@@ -661,7 +693,8 @@ export const ReportsHubPage: React.FC = () => {
               </div>
             ) : (
               <div className="app-surface rounded-2xl border app-border p-12 text-center app-text-muted">
-                تعذر تحميل بيانات التقرير للشركة المحددة.
+                <p role="alert">{currentCompany?.error || 'تعذر تحميل بيانات التقرير للشركة المحددة.'}</p>
+                {companySpring && <button type="button" className="underline" onClick={()=>setPreviewRetry(n=>n+1)}>إعادة المحاولة</button>}
               </div>
             )}
           </div>
@@ -733,7 +766,7 @@ export const ReportsHubPage: React.FC = () => {
         onClose={() => setIsSettingsOpen(false)}
         onSaved={() => {
           if (selectedReportKey === 'CompanyDetailed') {
-            loadReportData();
+            if(spring) setPreviewRetry(n=>n+1); else loadReportData();
           }
         }}
       />

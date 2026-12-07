@@ -25,7 +25,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
   const { identity, issue, metrics, monthly, fieldErrors, factories } = data;
 
   const formEfficiency = parseFormEfficiency(issue?.formEfficiencyIndex?.toString() ?? '100');
-  const mechanismEfficiency = mechanismEfficiencyPercent(
+  const mechanismEfficiency = metrics.linkEfficiencyPercentage ?? mechanismEfficiencyPercent(
     metrics.entryNotes ?? 0,
     metrics.unlinkedEntryNotes ?? 0
   );
@@ -47,8 +47,8 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
   // Build Arabic institution lines
   const arLines = [
     identity.republicNameArabic || 'الجمهورية العربية السورية',
-    identity.ministryName || 'وزارة الدفاع',
-    identity.companyName || 'الشركة القابضة للصناعات الدفاعية',
+    identity.ministryName,
+    identity.companyName,
     identity.administrativeLevelOne,
     identity.administrativeLevelTwo,
     identity.administrativeLevelThree,
@@ -57,8 +57,8 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
   // Build English institution lines
   const enLines = [
     identity.republicNameEnglish || 'Syrian Arab Republic',
-    identity.ministryNameEnglish || 'Ministry of Defense',
-    identity.companyNameEnglish || 'Defense Industries Holding Company',
+    identity.ministryNameEnglish,
+    identity.companyNameEnglish,
     identity.administrativeLevelOneEnglish,
     identity.administrativeLevelTwoEnglish,
     identity.administrativeLevelThreeEnglish,

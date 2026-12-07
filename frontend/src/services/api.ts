@@ -832,9 +832,9 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify(settings),
     })
   },
-  getCompanyReportData(params: Record<string, string>): Promise<CompanyReportDataModel> {
+  getCompanyReportData(params: Record<string, string>, signal?: AbortSignal): Promise<CompanyReportDataModel> {
     const q = new URLSearchParams(params).toString()
-    return requestJson<CompanyReportDataModel>(`/api/dashboard/company-report.data?${q}`)
+    return requestJson<CompanyReportDataModel>(`/api/dashboard/company-report.data?${q}`, { signal })
   },
 
   // ---------------- Admin ----------------
