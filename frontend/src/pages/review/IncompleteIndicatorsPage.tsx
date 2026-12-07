@@ -10,7 +10,9 @@ import { translateStatus, statusBadgeClass } from '../../services/translations';
 export const IncompleteIndicatorsPage: React.FC = () => {
   const { hasRole } = useAuth();
   const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
-  const canEdit = !spring && hasRole('ADMIN', 'REVIEWER', 'DATA_ENTRY');
+  const canEdit = spring ? hasRole('ADMIN', 'REVIEWER') : hasRole('ADMIN', 'REVIEWER', 'DATA_ENTRY');
+  const writeLock = useRef(false);
+  const [completionMessage, setCompletionMessage] = useState<{error: boolean; text: string} | null>(null);
   const generation = useRef(0);
   const [loadError, setLoadError] = useState(false);
 
@@ -68,6 +70,8 @@ export const IncompleteIndicatorsPage: React.FC = () => {
   }, [fetchItems]);
 
   const handleOpenCompleteModal = (item: IncompleteIndicatorQueueItemModel) => {
+    if (writeLock.current || loading || loadError || !canEdit) return;
+    setCompletionMessage(null);
     setSelectedItem(item);
     setTargetValue(IndicatorValue.Correct);
     setReason('');
@@ -82,12 +86,12 @@ export const IncompleteIndicatorsPage: React.FC = () => {
     ].includes(val);
   };
 
+  const reasonRequired = spring && (targetValue === IndicatorValue.Incorrect || targetValue === IndicatorValue.Missing);
   const submitCompletion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItem) return;
-
-    // Reason/notes are always optional as requested
-
+    if (!selectedItem || !canEdit || writeLock.current || loading || (reasonRequired && !reason.trim())) return;
+    writeLock.current = true;
+    setCompletionMessage(null);
     setSubmitting(true);
     try {
       await api.completeIndicator({
@@ -98,11 +102,16 @@ export const IncompleteIndicatorsPage: React.FC = () => {
         reason: reason.trim() || undefined,
       });
       setSelectedItem(null);
-      fetchItems();
-      alert('تم تحديث المؤشر بنجاح.');
+      setCompletionMessage({error: false, text: 'تم تحديث المؤشر بنجاح.'});
+      await fetchItems();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'فشل تحديث المؤشر.');
+      if (spring) {
+        setSelectedItem(null);
+        setCompletionMessage({error: true, text: err instanceof Error ? err.message : 'فشل تحديث المؤشر.'});
+        await fetchItems();
+      } else alert(err instanceof Error ? err.message : 'فشل تحديث المؤشر.');
     } finally {
+      writeLock.current = false;
       setSubmitting(false);
     }
   };
@@ -137,14 +146,15 @@ export const IncompleteIndicatorsPage: React.FC = () => {
         <button
           type="button"
           onClick={fetchItems}
-          disabled={loading}
+          disabled={loading || submitting}
           className="px-4 py-2 text-sm font-semibold rounded-lg border app-border app-surface-muted app-hover app-text transition-colors cursor-pointer"
         >
           {loading ? 'جارٍ التحديث...' : 'تحديث القائمة'}
         </button>
       </div>
 
-      {spring && <p className="text-sm app-text-muted">تُعرض البنود النشطة التي لم تُقيّم بعد. استكمال التقييم الفردي قيد الترحيل؛ عرض التفاصيل متاح الآن.</p>}
+      {spring && <p className="text-sm app-text-muted">تُعرض البنود النشطة التي لم تُقيّم بعد. يمكنك استكمال تقييم بند واحد في كل عملية؛ لا يغيّر الاستكمال حالة المذكرة تلقائياً.</p>}
+      {completionMessage && <p role={completionMessage.error ? 'alert' : 'status'} className="text-sm app-text">{completionMessage.text}</p>}
       {/* Filter */}
       <div className="app-surface p-4 rounded-xl border app-border shadow-sm">
         <label className="block text-xs font-semibold app-text-muted mb-1">بحث وتصفية</label>
@@ -228,19 +238,20 @@ export const IncompleteIndicatorsPage: React.FC = () => {
                           <>
                             <button
                               type="button"
+                              disabled={submitting || loading}
                               onClick={() => handleOpenCompleteModal(item)}
                               className="px-3 py-1 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm"
                             >
                               استكمال التقييم
                             </button>
-                            <button
+                            {!spring && <button
                               type="button"
                               onClick={() => setEditorNoteId(item.noteId)}
                               className="px-2.5 py-1 text-xs rounded-lg border app-border app-surface-muted app-hover app-text"
                               title="فتح المذكرة بالكامل للتعديل"
                             >
                               ✏️ تعديل
-                            </button>
+                            </button>}
                           </>
                         )}
                       </div>
@@ -283,7 +294,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
       {/* Complete Single Indicator Modal */}
       <Modal
         isOpen={Boolean(selectedItem)}
-        onClose={() => setSelectedItem(null)}
+        onClose={() => { if (!writeLock.current) setSelectedItem(null); }}
         title="استكمال تقييم المؤشر"
       >
         {selectedItem && (
@@ -294,8 +305,10 @@ export const IncompleteIndicatorsPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold app-text-muted mb-1">التقييم الجديد *</label>
+              <label htmlFor="incomplete-value" className="block text-xs font-semibold app-text-muted mb-1">التقييم الجديد *</label>
               <select
+                id="incomplete-value"
+                disabled={submitting}
                 value={targetValue}
                 onChange={(e) => setTargetValue(Number(e.target.value) as IndicatorValue)}
                 className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -310,15 +323,18 @@ export const IncompleteIndicatorsPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold app-text-muted mb-1">
-                {isDefectiveValue(targetValue) ? 'سبب عدم الصلاحية أو الملاحظة (اختياري)' : 'ملاحظة إضافية (اختياري)'}
+              <label htmlFor="incomplete-reason" className="block text-xs font-semibold app-text-muted mb-1">
+                {reasonRequired ? 'سبب التقييم (إلزامي)' : isDefectiveValue(targetValue) ? 'سبب عدم الصلاحية أو الملاحظة (اختياري)' : 'ملاحظة إضافية (اختياري)'}
               </label>
               <textarea
+                id="incomplete-reason"
+                required={reasonRequired}
+                disabled={submitting}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 rows={3}
                 placeholder={
-                  isDefectiveValue(targetValue)
+                  reasonRequired ? 'أدخل سبب القيمة غير الصحيحة أو المفقودة...' : isDefectiveValue(targetValue)
                     ? 'أدخل سبب عدم الصلاحية أو النقص إن وجد (اختياري)...'
                     : 'أدخل أي ملاحظة إضافية حول التقييم (اختياري)...'
                 }
@@ -329,6 +345,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
             <div className="flex justify-end gap-3 pt-3 border-t app-border">
               <button
                 type="button"
+                disabled={submitting}
                 onClick={() => setSelectedItem(null)}
                 className="px-4 py-2 text-sm font-semibold rounded-lg border app-border app-surface-muted app-hover app-text"
               >
@@ -336,7 +353,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || (reasonRequired && !reason.trim())}
                 className="px-5 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
               >
                 {submitting ? 'جارٍ الحفظ...' : 'حفظ التقييم'}
