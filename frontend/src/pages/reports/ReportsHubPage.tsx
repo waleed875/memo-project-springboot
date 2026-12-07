@@ -471,7 +471,7 @@ export const ReportsHubPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleExportDocx}
-                  disabled={spring || exporting !== null || loadingData}
+                  disabled={exporting !== null || loadingData || (spring && !(isAdmin && companyReportData && (formEfficiency.trim()==='' || formValue!==null)))}
                   className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <span>📝</span>

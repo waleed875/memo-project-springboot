@@ -22,8 +22,9 @@ public final class ReportCenterController {
     private final MemoLogExportService memoLog;
     private final ReportHtmlService html;
     private final ReportPdfRenderer pdf;
-    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions,ReportTableService tables,CompanyDetailedReportService companies,ReportExcelService excel,MemoLogExportService memoLog,ReportHtmlService html,ReportPdfRenderer pdf) {
-        this.service=service;this.sessions=sessions;this.tables=tables;this.companies=companies;this.excel=excel;this.memoLog=memoLog;this.html=html;this.pdf=pdf;
+    private final ReportWordRenderer word;
+    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions,ReportTableService tables,CompanyDetailedReportService companies,ReportExcelService excel,MemoLogExportService memoLog,ReportHtmlService html,ReportPdfRenderer pdf,ReportWordRenderer word) {
+        this.service=service;this.sessions=sessions;this.tables=tables;this.companies=companies;this.excel=excel;this.memoLog=memoLog;this.html=html;this.pdf=pdf;this.word=word;
     }
     private io.github.waleed875.memo.modules.identity.application.UserProfile actor(HttpServletRequest request) {
         return sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
@@ -120,6 +121,24 @@ public final class ReportCenterController {
     @ExceptionHandler(ReportPdfUnavailable.class)
     ResponseEntity<Map<String,String>> pdfUnavailable(ReportPdfUnavailable ex){
         return ResponseEntity.status(503).body(Map.of("message",ex.getMessage()));
+    }
+    @GetMapping("/api/dashboard/company-report.docx")
+    public ResponseEntity<byte[]> companyWord(
+        @RequestParam(required=false) java.util.UUID companyId,
+        @RequestParam(required=false) java.time.LocalDate from,@RequestParam(required=false) java.time.LocalDate to,
+        @RequestParam(required=false) String dateBasis,@RequestParam(required=false) java.time.LocalDate entryCutoffDate,
+        @RequestParam(required=false) java.util.UUID factoryId,@RequestParam(required=false) java.util.UUID productionLineId,
+        @RequestParam(required=false) java.util.UUID noteTypeId,@RequestParam(required=false) String status,
+        @RequestParam(required=false) String title,@RequestParam(required=false) String letterNumber,@RequestParam(required=false) String city,
+        @RequestParam(required=false) String hijriDate,@RequestParam(required=false) String gregorianDate,
+        @RequestParam(required=false) String recipient,@RequestParam(required=false) String issuerName,@RequestParam(required=false) String formEfficiency,
+        HttpServletRequest request) {
+        var data=company(companyId,from,to,dateBasis,entryCutoffDate,factoryId,productionLineId,noteTypeId,status,title,letterNumber,city,hijriDate,gregorianDate,recipient,issuerName,formEfficiency,request).getBody();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .header("Content-Disposition","attachment; filename=\"CompanyDetailed-"+data.from()+"-"+data.to()+".docx\"")
+            .header("X-Content-Type-Options","nosniff")
+            .contentType(org.springframework.http.MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+            .body(word.render(data));
     }
     @GetMapping("/api/dashboard/company-report.xlsx")
     public ResponseEntity<byte[]> companyExcel(
