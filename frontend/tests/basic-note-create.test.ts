@@ -107,13 +107,13 @@ describe('restricted basic note create', () => {
   })
   it('sends command and binary file together without setting a multipart boundary manually', async () => {
     const file = new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })
-    const { command } = prepareBasicCreate({ ...input(), selectedFileCount: 1, selectedFile: file }, null)
+    const second = new File(['GIF89a'], 'second.gif')
+    const { command } = prepareBasicCreate({ ...input(), selectedFileCount: 2, selectedFiles: [file, second] }, null)
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url === '/api/admin/csrf') return new Response(JSON.stringify({ token: 'test-csrf' }))
       return new Response(JSON.stringify({ id: command.noteId, message: 'saved' }))
     })
     vi.stubGlobal('fetch', fetchMock)
-    const second = new File(['GIF89a'], 'second.gif')
     expect((await api.createBasicNote(command, [file, second])).id).toBe(command.noteId)
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/internal/notes')
     expect(call).toBeDefined()
