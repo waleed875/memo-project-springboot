@@ -20,8 +20,9 @@ public final class ReportCenterController {
     private final CompanyDetailedReportService companies;
     private final ReportExcelService excel;
     private final MemoLogExportService memoLog;
-    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions,ReportTableService tables,CompanyDetailedReportService companies,ReportExcelService excel,MemoLogExportService memoLog) {
-        this.service=service;this.sessions=sessions;this.tables=tables;this.companies=companies;this.excel=excel;this.memoLog=memoLog;
+    private final ReportHtmlService html;
+    public ReportCenterController(ReportCenterService service,SessionUserResolver sessions,ReportTableService tables,CompanyDetailedReportService companies,ReportExcelService excel,MemoLogExportService memoLog,ReportHtmlService html) {
+        this.service=service;this.sessions=sessions;this.tables=tables;this.companies=companies;this.excel=excel;this.memoLog=memoLog;this.html=html;
     }
     private io.github.waleed875.memo.modules.identity.application.UserProfile actor(HttpServletRequest request) {
         return sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
@@ -56,6 +57,39 @@ public final class ReportCenterController {
         HttpServletRequest request) {
         var scope=new ReportFilter(from,to,dateBasis,companyId,factoryId,productionLineId,noteTypeId,status,entryCutoffDate,null,null,null);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(companies.read(actor(request),scope,title,letterNumber,city,hijriDate,gregorianDate,recipient,issuerName,formEfficiency));
+    }
+    @GetMapping("/api/dashboard/company-report.html")
+    public ResponseEntity<String> companyHtml(
+        @RequestParam(required=false) java.util.UUID companyId,
+        @RequestParam(required=false) java.time.LocalDate from,@RequestParam(required=false) java.time.LocalDate to,
+        @RequestParam(required=false) String dateBasis,@RequestParam(required=false) java.time.LocalDate entryCutoffDate,
+        @RequestParam(required=false) java.util.UUID factoryId,@RequestParam(required=false) java.util.UUID productionLineId,
+        @RequestParam(required=false) java.util.UUID noteTypeId,@RequestParam(required=false) String status,
+        @RequestParam(required=false) String title,@RequestParam(required=false) String letterNumber,@RequestParam(required=false) String city,
+        @RequestParam(required=false) String hijriDate,@RequestParam(required=false) String gregorianDate,
+        @RequestParam(required=false) String recipient,@RequestParam(required=false) String issuerName,@RequestParam(required=false) String formEfficiency,
+        HttpServletRequest request) {
+        var data=company(companyId,from,to,dateBasis,entryCutoffDate,factoryId,productionLineId,noteTypeId,status,title,letterNumber,city,hijriDate,gregorianDate,recipient,issuerName,formEfficiency,request).getBody();
+        return preview(html.company(data));
+    }
+    @GetMapping("/api/reports/{key}/export/html")
+    public ResponseEntity<String> tableHtml(@PathVariable String key,
+        @RequestParam(required=false) java.util.UUID companyId,
+        @RequestParam(required=false) java.time.LocalDate from,@RequestParam(required=false) java.time.LocalDate to,
+        @RequestParam(required=false) String dateBasis,@RequestParam(required=false) java.time.LocalDate entryCutoffDate,
+        @RequestParam(required=false) java.util.UUID factoryId,@RequestParam(required=false) java.util.UUID productionLineId,
+        @RequestParam(required=false) java.util.UUID noteTypeId,@RequestParam(required=false) String status,
+        @RequestParam(required=false) java.util.UUID createdBy,@RequestParam(required=false) java.util.UUID noteId,
+        @RequestParam(required=false) Boolean hasWritingDate,HttpServletRequest request) {
+        var filter=new ReportFilter(from,to,dateBasis,companyId,factoryId,productionLineId,noteTypeId,status,entryCutoffDate,createdBy,noteId,hasWritingDate);
+        return preview(html.table(tables.read(actor(request),key,filter)));
+    }
+    private static ResponseEntity<String> preview(String document) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            .header("Referrer-Policy","no-referrer")
+            .header("X-Content-Type-Options","nosniff")
+            .contentType(org.springframework.http.MediaType.parseMediaType("text/html; charset=UTF-8")).body(document);
     }
     @GetMapping("/api/dashboard/company-report.xlsx")
     public ResponseEntity<byte[]> companyExcel(

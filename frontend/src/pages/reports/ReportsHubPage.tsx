@@ -331,7 +331,7 @@ export const ReportsHubPage: React.FC = () => {
         issuerName,
         formEfficiency,
       };
-      window.open(buildCompanyReportUrl('html', dashboardFilters, issueParams), '_blank');
+      window.open(buildCompanyReportUrl('html', dashboardFilters, issueParams), '_blank', 'noopener,noreferrer');
     } else {
       const p = new URLSearchParams();
       if (from) p.set('from', from);
@@ -340,7 +340,7 @@ export const ReportsHubPage: React.FC = () => {
       if (noteTypeId) p.set('noteTypeId', noteTypeId);
       if (dateBasis) p.set('dateBasis', dateBasis);
       if (entryCutoffDate) p.set('entryCutoffDate', entryCutoffDate);
-      window.open(`/api/reports/${selectedReportKey}/export/html?${p.toString()}`, '_blank');
+      window.open(`/api/reports/${selectedReportKey}/export/html?${p.toString()}`, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -481,7 +481,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleOpenPrintPreview}
-                disabled={spring || loadingData}
+                disabled={loadingData || (spring && !(tabularSpring && currentPreview?.data || companySpring && isAdmin && companyReportData && (formEfficiency.trim()==='' || formValue!==null)))}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg border app-border app-surface-muted app-hover app-text transition-colors flex items-center gap-1.5"
               >
                 <span>🌐</span>

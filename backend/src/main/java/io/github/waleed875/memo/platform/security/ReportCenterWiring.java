@@ -13,6 +13,7 @@ public class ReportCenterWiring {
     @Bean MemoLogExportService memoLogExportService(ReportCenterService center,MemoLogDatasetReader reader,ReportWorkbook workbook){
         return new MemoLogExportService(center,reader,workbook,java.time.Clock.system(java.time.ZoneId.of("Asia/Damascus")));
     }
+    @Bean ReportHtmlService reportHtmlService(){return new ReportHtmlService();}
     @Bean ReportExcelService reportExcelService(ReportWorkbook workbook) { return new ReportExcelService(workbook); }
     @Bean CompanyDetailedReportService companyDetailedReportService(CompanyDetailedReportReader reader) {
         return new CompanyDetailedReportService(reader,java.time.Clock.system(java.time.ZoneId.of("Asia/Damascus")));

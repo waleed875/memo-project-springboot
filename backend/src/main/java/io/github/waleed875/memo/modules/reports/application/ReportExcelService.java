@@ -8,12 +8,16 @@ public final class ReportExcelService {
     private final ReportWorkbook workbook;
     public ReportExcelService(ReportWorkbook workbook){this.workbook=workbook;}
     public byte[] duplicates(ReportTable table){
+        return workbook.write(List.of(tableSheet(table,"المذكرات المكررة")));
+    }
+    public static Sheet tableSheet(ReportTable table,String name){
         var rows=new ArrayList<Row>();
         rows.add(new Row(table.columns().stream().map(ReportTable.Column::caption).toList(),true));
         for(var row:table.rows())rows.add(new Row(table.columns().stream().map(c->row.get(c.key())).toList(),false));
-        return workbook.write(List.of(new Sheet("DUPLICATES",rows,table.columns().size())));
+        return new Sheet(name,rows,table.columns().size());
     }
-    public byte[] company(CompanyDetailedReport d){
+    public byte[] company(CompanyDetailedReport d){return workbook.write(List.of(companySheet(d)));}
+    public static Sheet companySheet(CompanyDetailedReport d){
         var rows=new ArrayList<Row>();
         var m=d.metrics();var i=d.identity();var issue=d.issue();
         heading(rows,issue.title().isBlank()?"التقرير التفصيلي لأداء الشركة":issue.title());
@@ -56,7 +60,7 @@ public final class ReportExcelService {
         heading(rows,"أداء المصانع");heading(rows,"المصنع","الإجمالي","سليمة بعد المراجعة","نسبة المذكرات السليمة (%)");
         for(var f:d.factories())add(rows,f.factoryName(),f.totalNotes(),f.cleanReviewedNotes(),f.cleanReviewedNotePercent());
         add(rows,"آخر وصول",d.lastArrivalAt());add(rows,"عدد المصانع",d.factoryCount());add(rows,"صدر بتاريخ",issue.issuedAt(),d.applicationName());
-        return workbook.write(List.of(new Sheet("التقرير التفصيلي",rows,5)));
+        return new Sheet("التقرير التفصيلي",rows,5);
     }
     static BigDecimal mechanism(int entries,int unlinked){
         return entries<=0?null:BigDecimal.valueOf((entries-(long)unlinked)*100L).divide(BigDecimal.valueOf(entries),2,RoundingMode.HALF_UP);
