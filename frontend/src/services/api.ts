@@ -864,14 +864,14 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify({ newPassword }),
     })
   },
-  getAuditLogs(filters: Record<string, unknown>): Promise<PagedResult<AuditLogModel>> {
+  getAuditLogs(filters: Record<string, unknown>, signal?: AbortSignal): Promise<PagedResult<AuditLogModel>> {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) {
       if (value !== undefined && value !== null && value !== '') {
         params.set(key, String(value))
       }
     }
-    return requestJson<PagedResult<AuditLogModel>>(`/api/admin/audit-logs?${params}`)
+    return requestJson<PagedResult<AuditLogModel>>(`/api/admin/audit-logs?${params}`, { signal })
   },
   getAuditActions(): Promise<string[]> {
     return requestJson<string[]>('/api/admin/audit-actions')
