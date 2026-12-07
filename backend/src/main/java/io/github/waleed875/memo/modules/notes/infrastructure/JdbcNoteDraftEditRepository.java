@@ -302,6 +302,7 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
         // All bytes, primary fields and metadata audit belong to this same TX.
         if (command.attachment() != null) {
             String mime = NoteAttachmentPolicy.validate(command.attachment());
+            HistoricalAttachmentPreserver.preserve(jdbc, command.noteId());
             byte[] bytes = command.attachment().bytes();
             UUID attachmentId = UUID.randomUUID();
             jdbc.update("""

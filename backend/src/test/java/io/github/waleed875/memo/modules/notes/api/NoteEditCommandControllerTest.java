@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import io.github.waleed875.memo.modules.identity.application.UserProfile;
@@ -29,6 +30,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockPart;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -114,6 +117,50 @@ class NoteEditCommandControllerTest {
         assertNull(command.getValue().relatedNoteIds());
         assertNull(command.getValue().expectedRelatedNoteIds());
         verifyNoInteractions(adminTexts);
+    }
+
+    private MockPart editPart() {
+        var part = new MockPart("command", draftJson().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        part.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        return part;
+    }
+
+    private MockPart filePart(byte[] bytes) {
+        var part = new MockPart("file", "correction.pdf", bytes);
+        part.getHeaders().setContentType(MediaType.APPLICATION_PDF);
+        return part;
+    }
+
+    @Test void multipartOwnerEditPassesBytesAndRevisionWithoutChangingReturnStatus() throws Exception {
+        UUID actor = UUID.randomUUID();
+        byte[] pdf = "%PDF-1.7\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        user("DATA_ENTRY", actor);
+        when(drafts.edit(any(NoteDraftEditCommand.class), eq(actor), any(LocalDate.class)))
+            .thenReturn(new NoteDraftEditRepository.EditResult(note, NoteStatus.RETURNED_FOR_CORRECTION, REVISION.plusMinutes(1)));
+        mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
+            .part(editPart(), filePart(pdf)).with(csrf()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETURNED_FOR_CORRECTION"));
+        var capture = ArgumentCaptor.forClass(NoteDraftEditCommand.class);
+        verify(drafts).edit(capture.capture(), eq(actor), any(LocalDate.class));
+        assertEquals(REVISION, capture.getValue().expectedUpdatedAt());
+        assertTrue(capture.getValue().saveAsDraft());
+        assertEquals("correction.pdf", capture.getValue().attachment().fileName());
+        assertArrayEquals(pdf, capture.getValue().attachment().bytes());
+    }
+
+    @Test void multipartOwnerEditRejectsInvalidFilesExtraPartsOtherRolesAndMissingCsrf() throws Exception {
+        byte[] pdf = "%PDF-1.7\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        user("DATA_ENTRY", UUID.randomUUID());
+        mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
+            .part(editPart(), filePart(pdf))).andExpect(status().isForbidden());
+        mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
+            .part(editPart(), filePart(new byte[]{1})).with(csrf())).andExpect(status().isBadRequest());
+        mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
+            .part(editPart(), filePart(pdf), filePart(pdf)).with(csrf())).andExpect(status().isBadRequest());
+        user("ADMIN", UUID.randomUUID());
+        mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
+            .part(editPart(), filePart(pdf)).with(csrf())).andExpect(status().isForbidden());
+        verifyNoInteractions(drafts, adminTexts);
     }
 
     private String withMetadata(String metadata) {
