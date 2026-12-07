@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import io.github.waleed875.memo.modules.identity.application.UserProfile;
@@ -15,6 +16,7 @@ import io.github.waleed875.memo.modules.notes.application.NoteDuplicateClassific
 import io.github.waleed875.memo.platform.security.SessionUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockPart;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -93,6 +96,65 @@ class NoteCreateCommandControllerTest {
         assertTrue(capture.getValue().candidate().saveAsDraft());
         assertEquals(1, capture.getValue().candidate().fieldValues().size());
         assertNull(capture.getValue().attachment());
+    }
+
+    private MockPart commandPart(String json) {
+        var part = new MockPart("command", json.getBytes(StandardCharsets.UTF_8));
+        part.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        return part;
+    }
+
+    private MockPart filePart(String name, byte[] bytes) {
+        var part = new MockPart("file", name, bytes);
+        part.getHeaders().setContentType(MediaType.APPLICATION_PDF);
+        return part;
+    }
+
+    private byte[] pdf() {
+        return "%PDF-1.4\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+    }
+
+    @Test void multipartCreatePassesOriginalBytesAndStableIdsToCreator() throws Exception {
+        UUID actor = UUID.randomUUID();
+        user("DATA_ENTRY", actor);
+        when(creator.create(any(NoteCreateCommand.class), eq(actor), any(LocalDate.class))).thenReturn(note);
+        mvc.perform(multipart("/api/internal/notes")
+            .part(commandPart(payload()), filePart("scan.pdf", pdf())).with(csrf()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(note.toString()));
+        var capture = ArgumentCaptor.forClass(NoteCreateCommand.class);
+        verify(creator).create(capture.capture(), eq(actor), any(LocalDate.class));
+        assertEquals(operation, capture.getValue().operationId());
+        assertEquals(note, capture.getValue().noteId());
+        assertEquals("scan.pdf", capture.getValue().attachment().fileName());
+        assertArrayEquals(pdf(), capture.getValue().attachment().bytes());
+    }
+
+    @Test void multipartCreateRejectsInvalidBytesExtraPartsAndUntrustedFields() throws Exception {
+        user("DATA_ENTRY", UUID.randomUUID());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
+            filePart("scan.pdf", new byte[]{1,2,3})).with(csrf())).andExpect(status().isBadRequest());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
+            filePart("scan.pdf", pdf()), filePart("other.pdf", pdf())).with(csrf())).andExpect(status().isBadRequest());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
+            filePart("scan.pdf", pdf()), new MockPart("extra", new byte[]{1})).with(csrf()))
+            .andExpect(status().isBadRequest());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload().replace(
+            "\"relatedNoteIds\":[]", "\"relatedNoteIds\":[],\"createdBy\":\"fake\"")),
+            filePart("scan.pdf", pdf())).with(csrf())).andExpect(status().isBadRequest());
+        verifyNoInteractions(creator);
+    }
+
+    @Test void multipartCreateRequiresCsrfAndAuthorizedRole() throws Exception {
+        user("ADMIN", UUID.randomUUID());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
+            filePart("scan.pdf", pdf()))).andExpect(status().isForbidden());
+        user("VIEWER", UUID.randomUUID());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
+            filePart("scan.pdf", pdf())).with(csrf())).andExpect(status().isForbidden());
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()),
+            filePart("scan.pdf", pdf())).with(csrf())).andExpect(status().isUnauthorized());
+        verifyNoInteractions(creator);
     }
 
     @Test void rejectLegacyFlagsAndUnknownNestedFieldsWithoutWriting() throws Exception {
