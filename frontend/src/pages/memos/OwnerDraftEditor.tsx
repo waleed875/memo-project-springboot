@@ -23,6 +23,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const [definitions, setDefinitions] = useState<NoteTypeFieldModel[]>([])
   const [values, setValues] = useState<DraftFields>({})
   const [notes, setNotes] = useState('')
+  const [attachment, setAttachment] = useState<File | null>(null)
   const [dates, setDates] = useState<EditableMemoDates>({ noteNumber: '', writingDate: '', arrivalAt: '' })
   const [typeId, setTypeId] = useState('')
   const [typeOptions, setTypeOptions] = useState<NoteTypeModel[] | null>(null)
@@ -45,6 +46,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     const request = ++generation.current
     setLoading(true)
     setNote(null)
+    setAttachment(null)
     setDefinitions([])
     setValues({})
     setFacility(null)
@@ -154,6 +156,10 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
       !canEditOwnDraft(user?.role, user?.id, note)) return
     setError('')
     if (!validFacility) { setError('حدد منشأة فعالة من القوائم المحملة أو ألغ تغيير المنشأة.'); return }
+    if (attachment && (!attachment.size || attachment.size > 10 * 1024 * 1024 || !/\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(attachment.name))) {
+      setError('المرفق غير مدعوم أو فارغ أو يتجاوز 10 ميغابايت.')
+      return
+    }
     let command: ReturnType<typeof ownerDraftBody>
     try {
       command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft, dates, facility ?? undefined, typeId)
@@ -165,7 +171,8 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     setSaving(true)
     const request = generation.current
     try {
-      await api.editOwnerDraft(note.id, command)
+      if (attachment) await api.editOwnerDraft(note.id, command, attachment)
+      else await api.editOwnerDraft(note.id, command)
       if (request === generation.current) {
         onSaved()
         onClose()
@@ -204,7 +211,18 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
             </div>)}
           </div>}
         </div>}
-        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. تبقى المرفقات والروابط والمصادر دون تغيير.</p>
+        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. يمكن إضافة مرفق جديد مع حفظ التعديلات دون حذف المرفقات السابقة. تبقى الروابط والمصادر دون تغيير.</p>
+        <section className="space-y-2 rounded-xl border border-slate-800 p-3">
+          <label className="block text-xs font-semibold text-slate-200">إضافة مرفق للتصحيح
+            <input type="file" accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff" className="mt-2 block w-full text-xs"
+              onChange={event => { setAttachment(event.target.files?.[0] ?? null); event.target.value = '' }} />
+          </label>
+          <p className="text-xs text-slate-400">ملف واحد بحجم أقصاه 10 ميغابايت. يضاف عند الحفظ دون حذف الملفات السابقة.</p>
+          {attachment && <div className="flex items-center gap-2 text-xs">
+            <span className="break-all">{attachment.name}</span>
+            <button type="button" onClick={() => setAttachment(null)} className="text-rose-300">إلغاء المرفق</button>
+          </div>}
+        </section>
         <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 text-xs md:grid-cols-3">
           {[
             ['الشركة', note.companyName], ['نوع المذكرة', typeOptions?.find(item => item.id === typeId)?.nameAr ?? note.noteTypeName],
