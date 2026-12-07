@@ -101,9 +101,9 @@ export function DashboardRouter({ config, onEditConnection }: DashboardRouterPro
   if (current.view === 'incomplete') {
     return (
       <AppLayout currentView="incomplete" onNavigate={navigateTo}>
-        {import.meta.env.VITE_MEMO_BACKEND === 'spring' ? (
-          <p role="status" className="p-6 app-text" dir="rtl">قائمة المؤشرات غير المكتملة غير متاحة بعد في نسخة Spring Boot.</p>
-        ) : <IncompleteIndicatorsPage />}
+        {import.meta.env.VITE_MEMO_BACKEND !== 'spring' || isAdmin || isReviewer ? <IncompleteIndicatorsPage /> : isLoading ? null : (
+          <p role="alert" className="p-6 app-text" dir="rtl">قائمة المؤشرات غير المكتملة متاحة للمدير والمدقق فقط.</p>
+        )}
       </AppLayout>
     )
   }
