@@ -113,12 +113,13 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await view.goto('/?view=memos');
       await view.getByRole('button',{name:'إدخال مذكرة جديدة',exact:true}).click();
       await expect(view.getByRole('heading',{name:'إدخال مذكرة تدقيق جديدة'})).toBeVisible();
-      const companyOption=view.locator('select').filter({has:view.locator('option[value="'+company.id+'"]')});
-      const typeOption=view.locator('select').filter({has:view.locator('option[value="'+entry.id+'"]')});
+      const editor=view.locator('fieldset').filter({has:view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨')});
+      const companyOption=editor.locator('select').filter({has:view.locator('option[value="'+company.id+'"]')});
+      const typeOption=editor.locator('select').filter({has:view.locator('option[value="'+entry.id+'"]')});
       await companyOption.selectOption(company.id);
       await typeOption.selectOption(entry.id);
       await view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨').fill(number);
-      const dates=view.locator('input[type="date"]');
+      const dates=editor.locator('input[type="date"]');
       await dates.nth(0).fill('2026-11-20');
       await dates.nth(1).fill('2026-11-24');
       await expect(view.getByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')).toBeVisible();
