@@ -135,6 +135,56 @@ class LegacyFullSchemaNoteLinkSyncTest {
     }
 
     @Test
+    void candidateTransferGuardPreservesExitSourceAndRejectsWrongPairs() throws Exception {
+        // Only the disposable full-schema test applies the candidate; always roll
+        // it back so the legacy golden-master tests retain their original schema.
+        var path = java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Path.of("..").resolve(path);
+        String migration = java.nio.file.Files.readString(path);
+        UUID transferType = jdbc.queryForObject("select id from core.note_types where code='TRANSFER'", UUID.class);
+        UUID e=entry(), x=exit(), t=note(company,transferType,false), t2=note(company,transferType,false);
+        UUID anotherCompany=UUID.randomUUID();
+        jdbc.update("insert into core.companies(id,name) values (?,'Transfer foreign company')",anotherCompany);
+        UUID foreign=note(anotherCompany,transferType,false), deleted=note(company,transferType,false);
+        jdbc.update("update core.notes set is_deleted=true where id=?",deleted);
+        repository.sync(command(e,x),admin);
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        transaction.executeWithoutResult(status -> {
+            try {
+                jdbc.execute(migration);
+                jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",e,t,admin);
+                jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",t2,e,admin);
+                assertEquals(1,linkCount(e,t));
+                assertEquals(1,compatibleCount(e,t));
+                assertEquals(1,linkCount(e,t2));
+                assertEquals(0,sourceRefCount(e,t));
+                assertEquals(1,sourceRefCount(e,x));
+                for (UUID[] pair:List.of(new UUID[]{e,foreign},new UUID[]{x,t},new UUID[]{e,deleted},new UUID[]{t,t2})) {
+                    Object savepoint=status.createSavepoint();
+                    try {
+                        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->
+                            jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",pair[0],pair[1],admin));
+                    } finally {
+                        status.rollbackToSavepoint(savepoint);
+                        status.releaseSavepoint(savepoint);
+                    }
+                }
+                jdbc.update("delete from core.note_links where source_note_id=? and related_note_id=?",e,t);
+                assertEquals(0,linkCount(e,t));
+                assertEquals(1,sourceRefCount(e,x));
+                assertEquals(1,linkCount(e,t2));
+            } finally {
+                status.setRollbackOnly();
+            }
+        });
+        assertEquals(0,linkCount(e,t2));
+        assertEquals(1,sourceRefCount(e,x));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->
+            jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",e,t,admin));
+    }
+
+    @Test
     void javaLinkReplacementPropagatesThroughOriginal063And070Triggers() {
         UUID entry = entry(), a = exit(), b = exit(), c = exit();
         var first = repository.sync(command(entry, a, b), admin);
