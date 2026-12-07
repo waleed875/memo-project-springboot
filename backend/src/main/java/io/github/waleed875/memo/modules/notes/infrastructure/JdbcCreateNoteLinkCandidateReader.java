@@ -21,6 +21,18 @@ public class JdbcCreateNoteLinkCandidateReader implements CreateNoteLinkCandidat
     public JdbcCreateNoteLinkCandidateReader(NamedParameterJdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @Override
+    @Transactional(readOnly=true)
+    public boolean transferLinksEnabled(UUID actorId) {
+        Boolean allowed = jdbc.queryForObject("""
+            select exists(select 1 from auth.users u join auth.roles r on r.id=u.role_id
+            where u.id=:actor and u.is_active and not u.is_deleted and r.is_active
+              and r.code in ('ADMIN','DATA_ENTRY'))
+            """, Map.of("actor",actorId),Boolean.class);
+        if (!Boolean.TRUE.equals(allowed)) throw new MasterDataForbiddenException();
+        return TransferLinkCapability.enabled(jdbc.getJdbcOperations());
+    }
+
+    @Override
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public List<Candidate> search(UUID actorId, UUID companyId, UUID noteTypeId, String noteNumberSearch) {
         var allowed = jdbc.queryForObject("""
