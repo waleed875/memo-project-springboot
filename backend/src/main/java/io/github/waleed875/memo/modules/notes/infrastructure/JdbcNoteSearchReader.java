@@ -111,7 +111,14 @@ public class JdbcNoteSearchReader implements NoteSearchReader {
         if (criteria.isInvoice() != null) {
             filter(where, parameters, "n.is_invoice", "isInvoice", criteria.isInvoice());
         }
-        if (Boolean.TRUE.equals(criteria.unlinkedOnly())) {
+        if (Boolean.TRUE.equals(criteria.unlinkedOnly()) && TransferLinkCapability.enabled(jdbc.getJdbcOperations())) {
+            // Same predicate and counterpart arrival cutoff as the company KPI.
+            where.append("""
+                 and note_type_scope.code = 'ENTRY'
+                 and not reporting.fn_entry_mechanism_compliant(d.note_id, cast(:linkCutoff as date))
+                """);
+            parameters.addValue("linkCutoff", criteria.entryCutoffDate(), java.sql.Types.DATE);
+        } else if (Boolean.TRUE.equals(criteria.unlinkedOnly())) {
             where.append("""
                  and note_type_scope.code = 'ENTRY'
                  and not coalesce(n.is_loot, false)
