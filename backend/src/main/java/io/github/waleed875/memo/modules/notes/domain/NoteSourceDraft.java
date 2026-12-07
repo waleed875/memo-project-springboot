@@ -10,16 +10,26 @@ public record NoteSourceDraft(
     String otherDescription,
     String lootDescription,
     List<ExitReference> exitReferences,
-    List<Invoice> invoices
+    List<Invoice> invoices,
+    String expectedSourceVersion
 ) {
     public NoteSourceDraft {
         exitReferences = exitReferences == null ? List.of() : List.copyOf(exitReferences);
         invoices = invoices == null ? List.of() : List.copyOf(invoices);
     }
 
+    public NoteSourceDraft(NoteSourceType sourceType, String otherDescription, String lootDescription,
+        List<ExitReference> exitReferences, List<Invoice> invoices) {
+        this(sourceType, otherDescription, lootDescription, exitReferences, invoices, null);
+    }
+
     public record ExitReference(UUID exitNoteId, int referenceOrder) {}
     public record Invoice(
         String invoiceNumber, LocalDate invoiceDate, String destination,
-        NoteAttachment attachment
-    ) {}
+        NoteAttachment attachment, UUID id
+    ) {
+        public Invoice(String invoiceNumber, LocalDate invoiceDate, String destination, NoteAttachment attachment) {
+            this(invoiceNumber, invoiceDate, destination, attachment, null);
+        }
+    }
 }

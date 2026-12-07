@@ -41,6 +41,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
 }) => {
   const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
   const [preview, setPreview] = useState<{ noteId: string; invoiceId: string; fileName: string } | null>(null);
+  const [sourceVersion, setSourceVersion] = useState<{ noteId: string; token: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,11 +65,13 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   const fetchSource = useCallback(async () => {
     if (!noteId) return;
     setPreview(null);
+    setSourceVersion(null);
     setLoading(true);
     setError(null);
     try {
       const src = await api.getNoteSource(noteId);
       setLoadedSource(src);
+      setSourceVersion({ noteId, token: src ? `${src.id}:${src.updatedAt}` : 'absent' });
       if (src) {
         setSourceType(src.sourceType);
         setLootDescription(src.lootDescription || '');
@@ -161,6 +164,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   };
 
   const handleSave = async () => {
+    if (readOnly || loading || saving || (spring && sourceVersion?.noteId !== noteId)) return;
     setPreview(null);
     setSaving(true);
     setError(null);
@@ -169,6 +173,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
     try {
       const request: SaveNoteSourceRequest = {
         sourceType,
+        ...(spring ? { expectedSourceVersion: sourceVersion!.token } : {}),
         otherDescription: sourceType === 'Other' ? otherDescription.trim() : undefined,
         lootDescription: sourceType === 'Loot' ? lootDescription.trim() : undefined,
         exitReferences:
@@ -198,6 +203,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
       await fetchSource();
       onSourceChanged?.();
     } catch (err: unknown) {
+      if (spring) setSourceVersion(null);
       setError(err instanceof Error ? err.message : 'فشل حفظ مصدر المذكرة.');
     } finally {
       setSaving(false);
@@ -205,17 +211,20 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   };
 
   const handleRemoveSource = async () => {
+    if (readOnly || loading || saving || (spring && sourceVersion?.noteId !== noteId)) return;
     if (!window.confirm('سيتم إزالة مصدر المذكرة وبياناته التابعة بالكامل. هل تريد المتابعة؟')) return;
+    setPreview(null);
     setSaving(true);
     setError(null);
     setSuccessMessage(null);
 
     try {
-      const res = await api.removeNoteSource(noteId);
+      const res = await api.removeNoteSource(noteId, spring ? sourceVersion!.token : undefined);
       setSuccessMessage(res.message || 'تمت إزالة مصدر المذكرة بنجاح.');
       await fetchSource();
       onSourceChanged?.();
     } catch (err: unknown) {
+      if (spring) setSourceVersion(null);
       setError(err instanceof Error ? err.message : 'فشل إزالة مصدر المذكرة.');
     } finally {
       setSaving(false);
@@ -482,12 +491,13 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
           )}
         </div>
 
+        {spring && !loading && !saving && sourceVersion?.noteId !== noteId && <button type="button" onClick={() => { if (window.confirm("سيتم تحميل آخر نسخة وقد تفقد التعديلات غير المحفوظة. هل تريد المتابعة؟")) void fetchSource(); }} className="text-xs text-teal-300 underline">إعادة تحميل المصدر</button>}
         <div className="flex items-center justify-between pt-3 border-t border-slate-800">
           <div>
             {!readOnly && loadedSource && (
               <button
                 type="button"
-                disabled={saving || loading}
+                disabled={saving || loading || (spring && sourceVersion?.noteId !== noteId)}
                 onClick={handleRemoveSource}
                 className="rounded-lg bg-rose-600/20 border border-rose-500/30 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-600/30 disabled:opacity-40 transition-all cursor-pointer"
               >
@@ -507,7 +517,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
             {!readOnly && (
               <button
                 type="button"
-                disabled={saving || loading}
+                disabled={saving || loading || (spring && sourceVersion?.noteId !== noteId)}
                 onClick={handleSave}
                 className="rounded-lg bg-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-teal-500 disabled:opacity-40 transition-all cursor-pointer"
               >

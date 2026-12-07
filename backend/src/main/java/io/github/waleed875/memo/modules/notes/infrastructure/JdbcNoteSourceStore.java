@@ -1,6 +1,7 @@
 package io.github.waleed875.memo.modules.notes.infrastructure;
 
 import io.github.waleed875.memo.modules.notes.application.NoteAccessDenied;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException;
 import io.github.waleed875.memo.modules.notes.application.NoteCreateConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteSourceStore;
 import io.github.waleed875.memo.modules.notes.domain.NoteAttachment;
@@ -35,22 +36,35 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
         this.named = named;
     }
 
-    private record NoteScope(UUID companyId, String type, UUID owner) {}
+    private record NoteScope(UUID companyId, String type, UUID owner, String status) {}
 
     private NoteScope note(UUID id, UUID requester, boolean ownOnly, boolean lock) {
         String query = """
-            select n.company_id, nt.code, n.created_by
+            select n.company_id, nt.code, n.created_by, n.status
             from core.notes n join core.note_types nt on nt.id = n.note_type_id
             where n.id = ? and not n.is_deleted
             """ + (lock ? " for update of n" : "");
         List<NoteScope> rows = jdbc.query(query,
             (rs, row) -> new NoteScope(
                 rs.getObject(1, UUID.class), rs.getString(2),
-                rs.getObject(3, UUID.class)), id);
+                rs.getObject(3, UUID.class), rs.getString(4)), id);
         if (rows.isEmpty()) throw new NoteCreateConflict("المذكرة غير موجودة أو محذوفة.");
         NoteScope scope = rows.get(0);
         if (ownOnly && !requester.equals(scope.owner())) throw new NoteAccessDenied();
+        if (lock && ownOnly && !"DRAFT".equals(scope.status()) && !"RETURNED_FOR_CORRECTION".equals(scope.status()))
+            throw new NoteCreateConflict("لا يمكن تعديل مصدر المذكرة بعد إرسالها للتدقيق إلا بعد إعادتها للتصحيح.");
         return scope;
+    }
+
+    private void requireWriteRole(UUID actor, boolean ownOnly) {
+        var roles = jdbc.query("""
+            select r.code from auth.users u join auth.roles r on r.id=u.role_id
+            where u.id=? and u.is_active and not u.is_deleted and r.is_active
+            for share of u,r
+            """, (rs,row)->rs.getString(1), actor);
+        String expected = ownOnly ? "DATA_ENTRY" : "ADMIN";
+        if (roles.size()!=1 || !expected.equals(roles.getFirst()))
+            throw new MasterDataForbiddenException();
     }
 
     private UUID sourceId(UUID noteId) {
@@ -58,6 +72,26 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
             "select id from core.note_sources where note_id = ?",
             (rs, row) -> rs.getObject(1, UUID.class), noteId);
         return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    private void requireSourceVersion(UUID sourceId, String expected) {
+        // Legacy callers do not submit a precondition; the React Spring client does.
+        if (expected == null) return;
+        if (sourceId == null && "absent".equals(expected)) return;
+        if (sourceId != null && expected.length() > 37 && expected.length() <= 100
+            && expected.charAt(36) == ':') {
+            try {
+                UUID expectedId = UUID.fromString(expected.substring(0, 36));
+                LocalDateTime revision = LocalDateTime.parse(expected.substring(37));
+                LocalDateTime actual = jdbc.queryForObject(
+                    "select updated_at from core.note_sources where id=? for update",
+                    LocalDateTime.class, sourceId);
+                if (sourceId.equals(expectedId) && revision.equals(actual)) return;
+            } catch (IllegalArgumentException | java.time.format.DateTimeParseException invalid) {
+                // Treat malformed or stale tokens identically.
+            }
+        }
+        throw new NoteCreateConflict("تغير مصدر المذكرة. أعد تحميل المصدر قبل الحفظ أو الإزالة.");
     }
 
     /** Safe structured audit snapshot; never embeds invoice attachment bytes. */
@@ -152,6 +186,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Transactional
     public void save(UUID noteId, UUID actor, boolean ownOnly, NoteSourceDraft draft) {
         // Must precede note FOR UPDATE and source-trigger link writes.
+        requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
         NoteScope scope = note(noteId, actor, ownOnly, true);
         if (!"ENTRY".equals(scope.type())) {
@@ -175,7 +210,22 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
         }
 
         UUID oldId = sourceId(noteId);
+        requireSourceVersion(oldId, draft.expectedSourceVersion());
         String before = snapshot(oldId);
+        // Existing invoice IDs are scoped to this exact source. Reject stale,
+        // foreign or duplicate identities before changing any source rows.
+        if (draft.sourceType() == NoteSourceType.Invoice) {
+            var existingIds = oldId == null ? java.util.Set.<UUID>of() : new java.util.HashSet<>(
+                jdbc.query("select id from core.note_source_invoices where source_id=? for update",
+                    (rs, row) -> rs.getObject(1, UUID.class), oldId));
+            var submittedIds = new java.util.HashSet<UUID>();
+            for (var invoice : draft.invoices()) {
+                if (invoice.id() != null &&
+                    (!existingIds.contains(invoice.id()) || !submittedIds.add(invoice.id()))) {
+                    throw new NoteCreateConflict("الفاتورة غير تابعة لهذا المصدر أو تغيرت. أعد تحميل المصدر.");
+                }
+            }
+        }
         UUID source = jdbc.queryForObject("""
             insert into core.note_sources(
                 note_id, source_type, other_description, created_by)
@@ -183,7 +233,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
             on conflict (note_id) do update set
                 source_type = excluded.source_type,
                 other_description = excluded.other_description,
-                updated_at = now()
+                updated_at = greatest(clock_timestamp()::timestamp, core.note_sources.updated_at + interval '1 microsecond')
             returning id
             """, UUID.class, noteId, draft.sourceType().name().toUpperCase(
                 java.util.Locale.ROOT),
@@ -192,7 +242,18 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
             actor);
 
         jdbc.update("delete from core.note_source_exit_refs where source_id = ?", source);
-        jdbc.update("delete from core.note_source_invoices where source_id = ?", source);
+        if (draft.sourceType() != NoteSourceType.Invoice) {
+            jdbc.update("delete from core.note_source_invoices where source_id = ?", source);
+        } else {
+            var retainedIds = draft.invoices().stream().map(NoteSourceDraft.Invoice::id)
+                .filter(java.util.Objects::nonNull).toList();
+            if (retainedIds.isEmpty()) {
+                jdbc.update("delete from core.note_source_invoices where source_id = ?", source);
+            } else {
+                named.update("delete from core.note_source_invoices where source_id=:source and id not in (:ids)",
+                    new MapSqlParameterSource().addValue("source", source).addValue("ids", retainedIds));
+            }
+        }
         jdbc.update("delete from core.note_source_loot where source_id = ?", source);
 
         if (draft.sourceType() == NoteSourceType.Exit) {
@@ -207,15 +268,36 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
             for (var invoice : draft.invoices()) {
                 NoteAttachment attachment = invoice.attachment();
                 String type = NoteAttachmentPolicy.validate(attachment);
-                jdbc.update("""
-                    insert into core.note_source_invoices(
-                        source_id, invoice_number, invoice_date, destination,
-                        attachment_file_name, attachment_content_type, attachment_data)
-                    values (?, ?, ?, ?, ?, ?, ?)
-                    """, source, invoice.invoiceNumber().trim(), invoice.invoiceDate(),
-                    invoice.destination() == null ? null : invoice.destination().trim(),
-                    attachment == null ? null : attachment.fileName(),
-                    type, attachment == null ? null : attachment.bytes());
+                String destination = invoice.destination() == null ? null : invoice.destination().trim();
+                if (invoice.id() == null) {
+                    jdbc.update("""
+                        insert into core.note_source_invoices(
+                            source_id, invoice_number, invoice_date, destination,
+                            attachment_file_name, attachment_content_type, attachment_data)
+                        values (?, ?, ?, ?, ?, ?, ?)
+                        """, source, invoice.invoiceNumber().trim(), invoice.invoiceDate(), destination,
+                        attachment == null ? null : attachment.fileName(),
+                        type, attachment == null ? null : attachment.bytes());
+                } else {
+                    int changed;
+                    if (attachment == null) {
+                        changed = jdbc.update("""
+                            update core.note_source_invoices
+                            set invoice_number=?, invoice_date=?, destination=?
+                            where id=? and source_id=?
+                            """, invoice.invoiceNumber().trim(), invoice.invoiceDate(), destination,
+                            invoice.id(), source);
+                    } else {
+                        changed = jdbc.update("""
+                            update core.note_source_invoices
+                            set invoice_number=?, invoice_date=?, destination=?,
+                                attachment_file_name=?, attachment_content_type=?, attachment_data=?
+                            where id=? and source_id=?
+                            """, invoice.invoiceNumber().trim(), invoice.invoiceDate(), destination,
+                            attachment.fileName(), type, attachment.bytes(), invoice.id(), source);
+                    }
+                    if (changed != 1) throw new NoteCreateConflict("تغيرت الفاتورة أثناء الحفظ.");
+                }
             }
         } else if (draft.sourceType() == NoteSourceType.Loot) {
             jdbc.update("""
@@ -232,12 +314,20 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Override
     @Transactional
     public void remove(UUID noteId, UUID actor, boolean ownOnly) {
+        remove(noteId, actor, ownOnly, null);
+    }
+
+    @Override
+    @Transactional
+    public void remove(UUID noteId, UUID actor, boolean ownOnly, String expectedSourceVersion) {
+        requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
         NoteScope scope = note(noteId, actor, ownOnly, true);
         if (!"ENTRY".equals(scope.type())) {
             throw new NoteCreateConflict("يمكن إزالة مصادر مذكرات الإدخال فقط.");
         }
         UUID source = sourceId(noteId);
+        requireSourceVersion(source, expectedSourceVersion);
         if (source == null) throw new NoteCreateConflict("مصدر المذكرة غير موجود.");
         String before = snapshot(source);
         jdbc.update("delete from core.note_sources where id = ?", source);

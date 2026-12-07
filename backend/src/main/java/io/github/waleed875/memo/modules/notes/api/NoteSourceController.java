@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Source CRUD only, not invoice-attachment download or whole-note CRUD. */
@@ -46,10 +47,12 @@ public class NoteSourceController {
     }
 
     @GetMapping
-    public ResponseEntity<?> get(@PathVariable UUID id, HttpServletRequest request) {
+    public ResponseEntity<?> get(@PathVariable UUID id,
+        @RequestParam(name="versioned", defaultValue="false") boolean versioned,
+        HttpServletRequest request) {
         var source = service.read(actor(request), id);
         if (source.isEmpty()) {
-            return ResponseEntity.ok().build(); // legacy result: null
+            return versioned ? ResponseEntity.noContent().build() : ResponseEntity.ok().build(); // legacy result: null
         }
         return ResponseEntity.ok(source.get());
     }
@@ -61,7 +64,7 @@ public class NoteSourceController {
     ) {}
     public record SourceRequest(
         String sourceType, String otherDescription, String lootDescription,
-        List<ExitRefRequest> exitReferences, List<InvoiceRequest> invoices
+        List<ExitRefRequest> exitReferences, List<InvoiceRequest> invoices, String expectedSourceVersion
     ) {}
 
     @PostMapping
@@ -112,17 +115,20 @@ public class NoteSourceController {
                     }
                 }
                 invoices.add(new NoteSourceDraft.Invoice(
-                    invoice.invoiceNumber(), date, invoice.destination(), attachment));
+                    invoice.invoiceNumber(), date, invoice.destination(), attachment, invoice.id()));
             }
         }
         service.save(actor(request), id, new NoteSourceDraft(
-            type, body.otherDescription(), body.lootDescription(), refs, invoices));
+            type, body.otherDescription(), body.lootDescription(), refs, invoices, body.expectedSourceVersion()));
         return Map.of("message", "تم حفظ مصدر مذكرة الإدخال بنجاح.");
     }
 
     @DeleteMapping
-    public Map<String, String> remove(@PathVariable UUID id, HttpServletRequest request) {
-        service.remove(actor(request), id);
+    public Map<String, String> remove(@PathVariable UUID id,
+        @RequestParam(name="expectedSourceVersion", required=false) String expectedSourceVersion,
+        HttpServletRequest request) {
+        if (expectedSourceVersion == null) service.remove(actor(request), id);
+        else service.remove(actor(request), id, expectedSourceVersion);
         return Map.of("message", "تمت إزالة مصدر المذكرة بنجاح.");
     }
 

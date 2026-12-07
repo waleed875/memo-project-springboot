@@ -407,6 +407,7 @@ export interface NoteSourceModel {
 }
 
 export interface SaveNoteSourceRequest {
+  expectedSourceVersion?: string;
   sourceType: NoteSourceType;
   otherDescription?: string;
   lootDescription?: string;

@@ -41,6 +41,7 @@ public final class NoteSourcePolicy {
                     throw new NoteSaveValidationException(
                         "يجب تحديد فاتورة واحدة على الأقل كمصدر.");
                 }
+                HashSet<UUID> invoiceIds = new HashSet<>();
                 for (var invoice : draft.invoices()) {
                     if (invoice == null || invoice.invoiceNumber() == null
                         || invoice.invoiceNumber().isBlank()) {
@@ -49,6 +50,8 @@ public final class NoteSourcePolicy {
                     if (invoice.invoiceNumber().length() > 120) {
                         throw new NoteSaveValidationException("رقم الفاتورة طويل جدًا.");
                     }
+                    if (invoice.id() != null && (ZERO.equals(invoice.id()) || !invoiceIds.add(invoice.id())))
+                        throw new NoteSaveValidationException("معرّف الفاتورة غير صالح أو مكرر.");
                     NoteAttachmentPolicy.validate(invoice.attachment());
                 }
                 rejectOther(draft.exitReferences(), draft.lootDescription(), draft.otherDescription());
