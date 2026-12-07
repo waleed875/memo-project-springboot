@@ -602,6 +602,10 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   getLinkCandidates(id: string, includeUnlinked = false): Promise<NoteLinkCandidateModel[]> {
     return requestJson<NoteLinkCandidateModel[]>(`/api/notes/${id}/link-candidates?includeUnlinked=${includeUnlinked}`)
   },
+  searchCreateLinkCandidates(companyId: string, noteTypeId: string, noteNumberSearch: string): Promise<NoteLinkCandidateModel[]> {
+    const q = new URLSearchParams({ companyId, noteTypeId, noteNumberSearch })
+    return requestJson<NoteLinkCandidateModel[]>(`/api/internal/notes/create-link-candidates?${q}`, { cache: 'no-store' })
+  },
   getAvailableLinkCandidates(companyId: string, noteTypeId: string, currentNoteId?: string): Promise<NoteLinkCandidateModel[]> {
     const q = new URLSearchParams({ companyId, noteTypeId })
     if (currentNoteId) q.set('currentNoteId', currentNoteId)
