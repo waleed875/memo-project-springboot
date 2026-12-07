@@ -74,7 +74,9 @@ class NoteSearchControllerTest {
     @Test void requiresReadOnlyGetAndKeepsUnportedRoutesClosed() throws Exception {
         when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.of(
             new UserProfile(UUID.randomUUID(), "admin", "Admin", "ADMIN")));
-        mvc.perform(get("/api/notes/incomplete-indicators"))
+        // The incomplete indicator collection has a dedicated controller now.
+        // The still-unported legacy candidate collection must remain closed.
+        mvc.perform(get("/api/notes/link-candidates"))
             .andExpect(status().isForbidden());
     }
 }
