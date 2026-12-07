@@ -1,4 +1,4 @@
-import type { CompanyMetrics, CompanyMonthlyRow, DashboardFilters, DashboardLookups, DashboardSnapshot, ReviewQueueResult } from '../types/dashboard'
+import type { DashboardLineErrors, CompanyMetrics, CompanyMonthlyRow, DashboardFilters, DashboardLookups, DashboardSnapshot, ReviewQueueResult } from '../types/dashboard'
 import type {
   CompanyModel,
   FactoryModel,
@@ -238,6 +238,11 @@ export interface UpdateHealth {
   publicBaseUrlValid?: boolean
 }
 export const api = {
+  getLineErrors(filters: DashboardFilters, minSample = 1, signal?: AbortSignal): Promise<DashboardLineErrors> {
+    const params = new URLSearchParams(buildFilterQuery(filters).replace(/^\\?/, ''))
+    params.set('minSample', String(minSample))
+    return requestJson<DashboardLineErrors>(`/api/internal/dashboard/line-errors?${params}`, { signal })
+  },
   getSnapshot(filters: DashboardFilters, signal?: AbortSignal): Promise<DashboardSnapshot> {
     return requestJson<DashboardSnapshot>(`/api/dashboard/snapshot${buildFilterQuery(filters)}`, { signal })
   },
