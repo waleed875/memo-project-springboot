@@ -5,7 +5,7 @@ import type { DuplicateClassification, NoteDuplicateModel } from '../../types/me
 
 interface DuplicateResolutionModalProps {
   isOpen: boolean;
-  noCreateOnly?: boolean;
+  springMode?: boolean;
   busy?: boolean;
   onClose: () => void;
   currentNote: {
@@ -30,7 +30,7 @@ interface DuplicateResolutionModalProps {
 
 export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> = ({
   isOpen,
-  noCreateOnly = false,
+  springMode = false,
   busy = false,
   onClose,
   currentNote,
@@ -41,14 +41,14 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
     duplicates[0]?.noteId || ''
   );
   const [classification, setClassification] = useState<DuplicateClassification>(
-    noCreateOnly ? 'COMPANY_RESEND' : 'COMPANY_DUPLICATE_NUMBER'
+    springMode ? 'COMPANY_RESEND' : 'COMPANY_DUPLICATE_NUMBER'
   );
   const [reason, setReason] = useState<string>(currentNote.duplicateReason || '');
 
   const selectedDuplicate = duplicates.find((d) => d.noteId === selectedDuplicateId) || duplicates[0];
 
   const handleApply = () => {
-    if (!selectedDuplicate || busy || (noCreateOnly && classification === 'COMPANY_DUPLICATE_NUMBER')) return;
+    if (!selectedDuplicate || busy) return;
     onApplyDecision(classification, selectedDuplicate.noteId, reason);
   };
 
@@ -239,13 +239,12 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
           <div className="text-xs font-bold text-slate-200">حدد الإجراء والسبب المعتمد لهذا التكرار:</div>
 
-          {noCreateOnly && <p className="text-xs text-amber-300">يمكن الآن تسجيل إعادة الإرسال أو محاولة الإدخال دون إنشاء مذكرة. حفظ مذكرة مستقلة برقم مكرر سيُتاح بعد استكمال مسار الإنشاء.</p>}
+          {springMode && <p className="text-xs text-amber-300">اختر حفظ مذكرة مستقلة لتثبيت التصنيف ثم احفظ المسودة أو أرسلها للمراجعة. الخياران الآخران يسجلان القرار دون إنشاء مذكرة.</p>}
           <fieldset disabled={busy} className="space-y-2.5">
             <label className="flex items-start gap-2.5 cursor-pointer p-2.5 rounded-xl border border-slate-800 hover:bg-slate-800/40">
               <input
                 type="radio"
                 name="decisionClassification"
-                disabled={noCreateOnly}
                 checked={classification === 'COMPANY_DUPLICATE_NUMBER'}
                 onChange={() => setClassification('COMPANY_DUPLICATE_NUMBER')}
                 className="mt-0.5 accent-teal-500"
@@ -298,7 +297,7 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
           </fieldset>
 
           {/* Reason Input */}
-          {!noCreateOnly && <div className="pt-2 border-t border-slate-800">
+          {!springMode && <div className="pt-2 border-t border-slate-800">
             <label className="block text-xs font-semibold text-slate-300 mb-1">
               ملاحظة أو تبرير مدخل البيانات للقرار:
             </label>
@@ -324,7 +323,7 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
           </button>
           <button
             type="button"
-            disabled={!selectedDuplicate || busy || (noCreateOnly && classification === 'COMPANY_DUPLICATE_NUMBER')}
+            disabled={!selectedDuplicate || busy}
             onClick={handleApply}
             className="rounded-lg bg-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-teal-500 disabled:opacity-40 transition-all cursor-pointer"
           >

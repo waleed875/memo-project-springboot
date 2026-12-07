@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api, ApiRequestError } from '../../services/api';
-import { prepareBasicCreate, type BasicCreateAttempt } from '../../services/basicNoteCreate';
+import { prepareBasicCreate, type BasicCreateAttempt, type CompanyDuplicateResolution } from '../../services/basicNoteCreate';
 import { calculateNoteDelay } from '../../utils/noteDelay';
 import {
   IndicatorValue,
@@ -108,7 +108,11 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   // Duplicates Warning & Detailed Matches
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [duplicatesList, setDuplicatesList] = useState<NoteDuplicateModel[]>([]);
+  const [duplicateLookupRetry, setDuplicateLookupRetry] = useState(0);
   const [showDuplicateResolution, setShowDuplicateResolution] = useState(false);
+  const duplicateKey = JSON.stringify([noteNumber.trim(), companyId, noteTypeId, writingDate, isInvoice]);
+  const [duplicateChoice, setDuplicateChoice] = useState<{key: string; resolution: CompanyDuplicateResolution} | null>(null);
+  const selectedResolution = duplicateChoice?.key === duplicateKey ? duplicateChoice.resolution : null;
 
   // Modals for Links and Note Source
   const [showLinksModal, setShowLinksModal] = useState(false);
@@ -197,6 +201,12 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     }
   }, [companyId, noteTypeId, noteTypes, noteId, basicCreate]);
 
+  // Invalidate prior decisions and the comparison dialog on any key change.
+  useEffect(() => {
+    setDuplicateChoice(null);
+    setShowDuplicateResolution(false);
+  }, [duplicateKey]);
+
   // Check duplicates
   useEffect(() => {
     let active = true;
@@ -231,7 +241,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       }
     }, 400);
     return () => { active = false; clearTimeout(timer); };
-  }, [isOpen, noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes, basicCreate]);
+  }, [isOpen, noteNumber, companyId, noteTypeId, writingDate, noteId, isInvoice, noteTypes, basicCreate, duplicateLookupRetry]);
 
   const handleResolveDuplicateDecision = async (
     classification: DuplicateClassification,
@@ -240,8 +250,14 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   ) => {
     if (basicCreate) {
       if (createInFlight.current || createAttempt.current || decisionUncertain || saving) return;
-      if (classification === 'COMPANY_DUPLICATE_NUMBER' || !duplicatesList.some(d => d.noteId === matchedNoteId)) {
+      if (!duplicatesList.some(d => d.noteId === matchedNoteId && d.companyId === companyId && d.noteTypeId === noteTypeId)) {
         setError('يجب اختيار تصنيف مدعوم ومذكرة مطابقة من القائمة الحالية.');
+        return;
+      }
+      if (classification === 'COMPANY_DUPLICATE_NUMBER') {
+        setDuplicateChoice({key: duplicateKey, resolution: {classification, matchedNoteId}});
+        setShowDuplicateResolution(false);
+        setError(null);
         return;
       }
       createInFlight.current = true;
@@ -312,6 +328,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     if (!isOpen || !noteId) {
       createAttempt.current = null;
       setDecisionUncertain(false);
+      setDuplicateChoice(null);
       if (!retainForNext) {
         const defs = getDefaultDates();
         setNoteNumber('');
@@ -531,6 +548,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           note: notePayload, saveAsDraft,
           selectedFileCount: selectedFiles.length,
           duplicateDetected: Boolean(duplicateWarning),
+          duplicateResolution: selectedResolution,
         }, previous);
         createAttempt.current = attempt;
         try {
@@ -543,6 +561,12 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           // later rejected retry; never silently create a different operation.
           if (!previous && err instanceof ApiRequestError && err.kind === 'http' && [400, 401, 403, 409].includes(err.status ?? 0)) {
             createAttempt.current = null;
+            if (err.status === 409) {
+              setDuplicateChoice(null);
+              setDuplicateWarning(null);
+              setDuplicatesList([]);
+              setDuplicateLookupRetry(n => n + 1);
+            }
           }
           throw err;
         }
@@ -579,6 +603,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         setIsInvoice(false);
         setRelatedNoteIds([]);
         setDuplicateWarning(null);
+        setDuplicateChoice(null);
         // Reset indicators to Correct
         setFieldValues((prev) => {
           const next = { ...prev };
@@ -642,6 +667,9 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
             </div>
           )}
 
+          {basicCreate && selectedResolution && (
+            <p role="status" className="rounded-lg border border-amber-500/40 p-3 text-sm app-text">تم اختيار حفظ مذكرة مستقلة برقم مكرر من الشركة. احفظ المذكرة أو أرسلها للمراجعة لتسجيل المخالفة.</p>
+          )}
           {duplicateWarning && (
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1319,7 +1347,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     {showDuplicateResolution && (
       <DuplicateResolutionModal
         isOpen={showDuplicateResolution}
-        noCreateOnly={basicCreate}
+        springMode={basicCreate}
         busy={saving}
         onClose={() => setShowDuplicateResolution(false)}
         currentNote={{

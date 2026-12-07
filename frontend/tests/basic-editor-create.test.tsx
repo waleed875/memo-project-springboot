@@ -84,6 +84,52 @@ describe('basic Spring editor creation', () => {
     expect(callbacks.onClose).toHaveBeenCalledTimes(1)
   })
 
+  async function chooseCompanyDuplicate() {
+    vi.mocked(api.checkDuplicates).mockResolvedValue([{
+      noteId: 'existing', noteNumber: '12345', companyId: 'company', companyName: 'شركة تجريبية',
+      noteTypeId: 'entry', noteTypeName: 'إدخال تجريبي', arrivalAt: '2026-11-24',
+      createdAt: '2026-11-24T10:00:00',
+    }])
+    const callbacks = await openEditor()
+    await screen.findByText(/اختر مقارنة المذكرات لتسجيل قرار التكرار/)
+    fireEvent.click(screen.getByRole('button', { name: /مقارنة المذكرات المتطابقة/ }))
+    fireEvent.click(screen.getByText('مذكرتان مختلفتان برقم واحد (خطأ تكرار من الشركة)', { exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'اعتماد القرار المختار' }))
+    await screen.findByText(/تم اختيار حفظ مذكرة مستقلة/)
+    return callbacks
+  }
+
+  it('creates a distinct memo only after explicit selection and save', async () => {
+    const callbacks = await chooseCompanyDuplicate()
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({
+      duplicateResolution: { classification: 'COMPANY_DUPLICATE_NUMBER', matchedNoteId: 'existing' },
+      candidate: expect.objectContaining({ noteNumber: '12345', saveAsDraft: true }),
+    }))
+  })
+
+  it('invalidates the decision when the memo number changes', async () => {
+    await chooseCompanyDuplicate()
+    fireEvent.change(screen.getByPlaceholderText('أرقام فقط مثال: 1234 أو ٥٦٧٨'), {target: {value: '54321'}})
+    expect(screen.queryByText(/تم اختيار حفظ مذكرة مستقلة/)).not.toBeInTheDocument()
+    await screen.findByText(/اختر مقارنة المذكرات لتسجيل قرار التكرار/)
+    fireEvent.click(draftButton())
+    await screen.findByText(/اختر تصنيف التكرار والمذكرة المطابقة/)
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+  })
+
+  it('keeps the exact duplicate decision and command on uncertain retry', async () => {
+    vi.mocked(api.createBasicNote).mockRejectedValueOnce(new ApiRequestError('network', null, 'network_error', null, 'network'))
+    const callbacks = await chooseCompanyDuplicate()
+    fireEvent.click(draftButton())
+    await screen.findByText(/نتيجة العملية غير مؤكدة/)
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.createBasicNote).mock.calls[1][0]).toEqual(vi.mocked(api.createBasicNote).mock.calls[0][0])
+  })
+
   it('reuses exactly the same command after an ambiguous network failure', async () => {
     vi.mocked(api.createBasicNote).mockRejectedValueOnce(new ApiRequestError('network', null, 'network_error', null, 'network'))
     const callbacks = await openEditor()

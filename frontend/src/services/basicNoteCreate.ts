@@ -1,11 +1,14 @@
 import type { NoteModel } from '../types/memo'
 import { encodeIndicatorValue } from './indicatorValues'
 
+export type CompanyDuplicateResolution = { classification: 'COMPANY_DUPLICATE_NUMBER'; matchedNoteId: string }
+
 export type BasicCreateInput = {
   note: NoteModel
   saveAsDraft: boolean
   selectedFileCount: number
   duplicateDetected: boolean
+  duplicateResolution?: CompanyDuplicateResolution | null
 }
 
 // The supported subset is intentionally explicit. No legacy metadata,
@@ -16,10 +19,14 @@ export function basicCreateBody(input: BasicCreateInput) {
     throw new Error('حفظ المرفقات غير متاح بعد في هذا المسار. أزل المرفقات قبل الحفظ أو احتفظ بالبيانات حتى يكتمل دعمها.')
   }
   if (note.relatedNoteIds?.length || note.duplicateReason) {
-    throw new Error('حفظ الربط وتصنيف التكرار أثناء الإنشاء غير متاح بعد في هذا المسار.')
+    throw new Error('حفظ الربط أو ملاحظة التكرار أثناء الإنشاء غير متاح بعد في هذا المسار.')
   }
   if (note.isLoot && note.isInvoice) throw new Error('لا يمكن جمع تصنيفي الغنائم والفواتير في مذكرة واحدة.')
-  if (input.duplicateDetected) throw new Error('يوجد رقم مكرر. معالجة التكرار من الواجهة غير متاحة بعد.')
+  const resolution = input.duplicateResolution ?? null
+  if (resolution && (resolution.classification !== 'COMPANY_DUPLICATE_NUMBER' || !resolution.matchedNoteId.trim())) {
+    throw new Error('قرار التكرار غير صالح.')
+  }
+  if (input.duplicateDetected && !resolution) throw new Error('يوجد رقم مكرر. اختر تصنيف التكرار والمذكرة المطابقة قبل الحفظ.')
   return {
     candidate: {
       noteNumber: note.noteNumber,
@@ -39,7 +46,7 @@ export function basicCreateBody(input: BasicCreateInput) {
     },
     notes: note.notes ?? null,
     relatedNoteIds: [] as string[],
-    duplicateResolution: null,
+    duplicateResolution: resolution,
     ...(note.isLoot ? { isLoot: true } : {}),
     ...(note.isInvoice ? { isInvoice: true } : {}),
   }
