@@ -32,7 +32,7 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.POST, "/api/admin/users", "/api/admin/users/{id}/reset-password").permitAll()
             .requestMatchers(HttpMethod.PUT, "/api/admin/users/{id}").permitAll()
             // The controller enforces a DB-validated ADMIN session before any SQL.
-            .requestMatchers(HttpMethod.GET, "/api/system/health", "/api/admin/system-status").permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/system/health", "/api/admin/system-status", "/api/admin/audit-logs", "/api/admin/audit-actions").permitAll()
             // Public at the filter boundary only: MasterDataQueryService
             // performs application-level session authorization before any SQL.
             .requestMatchers(HttpMethod.GET,
