@@ -70,7 +70,9 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       expect(monthly).toHaveLength(1);
       expect(monthly[0]).toMatchObject({totalNotes:2,itemQualityPercentage:null,cleanReviewedNotePercent:null});
       await tabs.getByRole('tab').nth(3).click();
-      await expect(page.getByText('طابور التدقيق التحليلي غير متاح بعد في نسخة Spring Boot. استخدم طابور التدقيق من القائمة الرئيسية.')).toBeVisible();
+      const queue=await json(page,'/api/internal/dashboard/review-queue?companyId='+catalog.company.id);
+      expect(queue.total).toBe(0); // both ownership fixtures are drafts
+      await expect(page.getByRole('table',{name:'طابور التدقيق التحليلي'})).toBeVisible();
       expect(unexpected).toEqual([]);
       expect(errors).toEqual([]);
     } catch (error) {
@@ -92,7 +94,7 @@ export async function verifyAnalyticsDenied(ownerPage, role) {
       if (path === snapshotPath || path === lookupsPath) requests.push(path);
     });
     try {
-      for (const path of [snapshotPath, lookupsPath, '/api/internal/dashboard/company-monthly']) {
+      for (const path of [snapshotPath, lookupsPath, '/api/internal/dashboard/company-monthly', '/api/internal/dashboard/review-queue']) {
         expect((await page.request.get(path)).status(), path).toBe(role === 'GUEST' ? 401 : 403);
       }
       for (const view of ['analytics', 'central']) {

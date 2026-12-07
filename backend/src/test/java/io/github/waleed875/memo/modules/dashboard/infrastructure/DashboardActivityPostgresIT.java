@@ -182,6 +182,30 @@ class DashboardActivityPostgresIT {
             ()->reader.read(admin,f(null,null,null,null),DAY));
     }
 
+    @Test void analyticalQueueRetainsOriginalStatusesPagingAndArrivalCutoff() {
+        jdbc.update("update core.notes set status='NEEDS_REVIEW' where id=?",deleted);
+        var criteria=new DashboardSummaryCriteria(null,null,"ArrivalDate",company,factory,line,type,"APPROVED",null);
+        var first=reader.reviewQueue(admin,criteria,DAY,1,0);
+        assertEquals(2,first.total());
+        assertEquals(a,first.items().getFirst().id());
+        assertEquals(0L,first.items().getFirst().daysInQueue());
+        assertTrue(first.items().getFirst().isLate());
+        var second=reader.reviewQueue(admin,criteria,DAY,1,1);
+        assertEquals(2,second.total());
+        assertEquals(b,second.items().getFirst().id());
+        assertEquals(1L,second.items().getFirst().daysInQueue());
+        assertFalse(second.items().getFirst().isLate());
+        assertTrue(reader.reviewQueue(admin,criteria,DAY,1,2).items().isEmpty());
+        var cutoff=new DashboardSummaryCriteria(null,null,"ArrivalDate",company,null,null,null,null,DAY.minusDays(1));
+        assertEquals(b,reader.reviewQueue(admin,cutoff,DAY,50,0).items().getFirst().id());
+        var writing=f("WritingDate",LocalDate.of(2026,10,1),LocalDate.of(2026,10,31),null);
+        assertEquals(a,reader.reviewQueue(admin,writing,DAY,50,0).items().getFirst().id());
+        assertEquals(200,reader.reviewQueue(admin,criteria,DAY,999,-1).limit());
+        assertThrows(MasterDataForbiddenException.class,()->reader.reviewQueue(entry,criteria,DAY,20,0));
+        jdbc.update("update auth.users set is_active=false where id=?",admin);
+        assertThrows(MasterDataForbiddenException.class,()->reader.reviewQueue(admin,criteria,DAY,20,0));
+    }
+
     @Test void emptyWindowReturnsZeroFilledTrendAndEmptyCollections() {
         var r=reader.read(admin,f("ArrivalDate",
             LocalDate.of(2027,1,1),LocalDate.of(2027,2,28),null),DAY);

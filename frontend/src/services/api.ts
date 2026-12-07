@@ -267,7 +267,8 @@ export const api = {
     params.delete('status')
     params.set('limit', String(Math.min(Math.max(limit, 1), 200)))
     params.set('offset', String(Math.max(0, offset)))
-    return requestJson<ReviewQueueResult>(`/api/dashboard/review-queue?${params}`, { signal })
+    const base = import.meta.env.VITE_MEMO_BACKEND === 'spring' ? '/api/internal/dashboard/review-queue' : '/api/dashboard/review-queue'
+    return requestJson<ReviewQueueResult>(`${base}?${params}`, { signal })
   },
   getCompanyMonthly(
     companyId: string,
