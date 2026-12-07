@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
 import { seedMasterCatalog, verifyMasterCatalog, verifyGuestCatalog } from './master-catalog.mjs';
+import { verifyMasterCrud } from './master-crud.mjs';
 import { verifyAnalyticsAdmin, verifyAnalyticsDenied } from './analytics.mjs';
 import { seedReviewNotes, verifyReviewHome, verifyGuestReviewHome } from './review-home.mjs';
 
@@ -176,6 +177,7 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyGuestOwnership(browser, fixtures);
     const catalog = await seedMasterCatalog(page, fixtures.company);
     await verifyMasterCatalog(page, 'ADMIN', catalog);
+    await verifyMasterCrud(page);
     await verifyMasterCatalog(entry, 'DATA_ENTRY', catalog);
     await verifyGuestCatalog(browser, catalog);
     await verifyAnalyticsAdmin(page, catalog);
