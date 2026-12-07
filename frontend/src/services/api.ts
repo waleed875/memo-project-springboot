@@ -708,6 +708,19 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   deleteAdminAttachment(id: string, attachmentId: string, expectedUpdatedAt: string): Promise<{ id: string; updatedAt: string; message: string }> {
     return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/attachments/${encodeURIComponent(attachmentId)}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`, { method: 'DELETE' })
   },
+  async replaceOwnerAttachment(id: string, attachmentId: string, expectedUpdatedAt: string, file: File): Promise<{ id: string; updatedAt: string; contentType: string; fileSize: number; message: string }> {
+    const form = new FormData()
+    form.append('expectedUpdatedAt', expectedUpdatedAt)
+    form.append('file', file)
+    const result = await requestJson<{ id: string; updatedAt: string; contentType: string; fileSize: number; message: string }>(`/api/internal/notes/${encodeURIComponent(id)}/owner/attachments/${encodeURIComponent(attachmentId)}/replace`, { method: 'POST', body: form })
+    if (!result?.id || result.id === attachmentId || typeof result.updatedAt !== 'string' || !result.updatedAt) {
+      throw new ApiRequestError('تعذر تأكيد نتيجة الاستبدال. تحقق من المرفقات قبل إعادة المحاولة.', 200, 'invalid_replace_result', null, 'invalid-response')
+    }
+    return result
+  },
+  deleteOwnerAttachment(id: string, attachmentId: string, expectedUpdatedAt: string): Promise<{ id: string; updatedAt: string; message: string }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/owner/attachments/${encodeURIComponent(attachmentId)}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`, { method: 'DELETE' })
+  },
   async uploadAttachment(id: string, file: File): Promise<{ fileName: string; contentType: string; size: number; message: string }> {
     const form = new FormData()
     form.append('file', file)
