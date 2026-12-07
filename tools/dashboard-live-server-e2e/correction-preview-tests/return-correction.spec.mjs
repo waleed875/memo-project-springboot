@@ -130,7 +130,8 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
         expect((await reviewer.page.request.get(route+scope)).status()).toBe(403);
         await queuePage.goto('/?view=central&centralTab=review&'+scope.slice(1));
         const table=queuePage.getByRole('table',{name:'طابور التدقيق التحليلي'});
-        const row=table.getByRole('row').filter({has:table.getByRole('rowheader',{name:number,exact:true})});
+        // Playwright evaluates the inner locator relative to each candidate row, not the page.
+        const row=table.getByRole('row').filter({has:queuePage.getByRole('rowheader',{name:number,exact:true})});
         await expect(row).toBeVisible();
         await expect(row.getByRole('link',{name:'فتح تقرير الشركة'})).toHaveAttribute('href',new RegExp('companyId='+company.id));
       } finally { await queuePage.close(); }
