@@ -473,12 +473,12 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   getNoteById(id: string): Promise<NoteModel> {
     return this.getNote(id)
   },
-  async createBasicNote(command: BasicCreateAttempt['command'], attachment?: File): Promise<{ id: string; message: string }> {
+  async createBasicNote(command: BasicCreateAttempt['command'], attachments: readonly File[] = []): Promise<{ id: string; message: string }> {
     let init: RequestInit
-    if (attachment) {
+    if (attachments.length) {
       const form = new FormData()
       form.append('command', new Blob([JSON.stringify(command)], { type: 'application/json' }))
-      form.append('file', attachment)
+      for (const file of attachments) form.append('file', file)
       init = { method: 'POST', body: form }
     } else {
       init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) }
