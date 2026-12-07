@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useState, useCallback } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
+import { ProtectedPdfPreview } from './ProtectedPdfPreview';
 import type {
   NoteSourceType,
   NoteSourceExitReferenceModel,
@@ -38,6 +39,8 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   onOpenLinksModal,
   onSourceChanged,
 }) => {
+  const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
+  const [preview, setPreview] = useState<{ noteId: string; invoiceId: string; fileName: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +63,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
 
   const fetchSource = useCallback(async () => {
     if (!noteId) return;
+    setPreview(null);
     setLoading(true);
     setError(null);
     try {
@@ -78,7 +82,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
             destination: inv.destination || '',
             attachmentFileName: inv.attachmentFileName || '',
             attachmentContentType: inv.attachmentContentType || '',
-            hasExistingAttachment: !!inv.attachmentFileName,
+            hasExistingAttachment: inv.hasAttachment ?? !!inv.attachmentFileName,
           }))
         );
       } else {
@@ -152,10 +156,12 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   };
 
   const handleRemoveInvoice = (index: number) => {
+    setPreview(null);
     setInvoices((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSave = async () => {
+    setPreview(null);
     setSaving(true);
     setError(null);
     setSuccessMessage(null);
@@ -403,15 +409,18 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                           <td className="px-3 py-2 text-slate-300">{inv.destination || '-'}</td>
                           <td className="px-3 py-2">
                             {inv.id && inv.hasExistingAttachment ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                              {spring && /\.pdf$/i.test(inv.attachmentFileName || '') && <button type="button" disabled={saving || loading} onClick={() => setPreview({ noteId, invoiceId: inv.id!, fileName: inv.attachmentFileName! })} className="text-xs text-teal-300 underline">معاينة PDF</button>}
                               <a
-                                href={api.getNoteSourceInvoiceAttachmentUrl(noteId, inv.id)}
+                                href={api.getNoteSourceInvoiceAttachmentUrl(noteId, inv.id, spring)}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-1 text-[11px] text-teal-400 hover:text-teal-300 underline"
                               >
                                 <span>📎</span>
-                                <span>{inv.attachmentFileName || 'عرض المرفق'}</span>
+                                <span>{spring ? 'تنزيل ' + (inv.attachmentFileName || 'المرفق') : inv.attachmentFileName || 'عرض المرفق'}</span>
                               </a>
+                              </div>
                             ) : inv.attachmentFileName ? (
                               <span className="text-[11px] text-amber-300">
                                 📎 {inv.attachmentFileName} (جديد)
@@ -440,6 +449,10 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
             </div>
           )}
 
+          {isOpen && spring && sourceType === 'Invoice' && preview?.noteId === noteId && <section className="space-y-2 rounded-xl border border-slate-700 p-3">
+            <button type="button" onClick={() => setPreview(null)} className="text-xs text-teal-300 underline">إغلاق المعاينة</button>
+            <ProtectedPdfPreview noteId={noteId} attachmentId={preview.invoiceId} fileName={preview.fileName} invoice />
+          </section>}
           {sourceType === 'Loot' && (
             <div className="space-y-2 pt-2 border-t border-slate-800">
               <label className="block text-xs font-semibold text-slate-300">بيانات ووصف الغنائم / المضبوطات:</label>
