@@ -636,8 +636,9 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   unlinkNotes(id: string, relatedNoteId: string): Promise<void> {
     return requestJson<void>(`/api/notes/${id}/unlink/${relatedNoteId}`, { method: 'DELETE' })
   },
-  getNoteSource(id: string): Promise<NoteSourceModel | null> {
-    return requestJson<NoteSourceModel | null>(`/api/notes/${id}/source`)
+  async getNoteSource(id: string): Promise<NoteSourceModel | null> {
+    const query = import.meta.env.VITE_MEMO_BACKEND === 'spring' ? '?versioned=true' : ''
+    return (await requestJson<NoteSourceModel | null>(`/api/notes/${id}/source${query}`)) ?? null
   },
   saveNoteSource(id: string, request: SaveNoteSourceRequest): Promise<{ message: string }> {
     return requestJson<{ message: string }>(`/api/notes/${id}/source`, {
