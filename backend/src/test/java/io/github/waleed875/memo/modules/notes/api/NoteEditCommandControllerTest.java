@@ -148,6 +148,23 @@ class NoteEditCommandControllerTest {
         assertArrayEquals(pdf, capture.getValue().attachment().bytes());
     }
 
+    @Test void multipartOwnerEditMapsOrderedBatch() throws Exception {
+        UUID actor = UUID.randomUUID();
+        byte[] pdf = "%PDF-1.7\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        user("DATA_ENTRY", actor);
+        when(drafts.edit(any(NoteDraftEditCommand.class), eq(actor), any(LocalDate.class)))
+            .thenReturn(new NoteDraftEditRepository.EditResult(note, NoteStatus.RETURNED_FOR_CORRECTION, REVISION.plusMinutes(1)));
+        var last = new MockPart("file", "last.pdf", pdf);
+        last.getHeaders().setContentType(MediaType.APPLICATION_PDF);
+        mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
+            .part(editPart(), filePart(pdf), last).with(csrf())).andExpect(status().isOk());
+        var capture = ArgumentCaptor.forClass(NoteDraftEditCommand.class);
+        verify(drafts).edit(capture.capture(), eq(actor), any(LocalDate.class));
+        assertEquals(List.of("correction.pdf", "last.pdf"),
+            capture.getValue().attachments().stream().map(a -> a.fileName()).toList());
+        assertEquals("last.pdf", capture.getValue().attachment().fileName());
+    }
+
     @Test void multipartOwnerEditRejectsInvalidFilesExtraPartsOtherRolesAndMissingCsrf() throws Exception {
         byte[] pdf = "%PDF-1.7\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         user("DATA_ENTRY", UUID.randomUUID());
@@ -156,7 +173,7 @@ class NoteEditCommandControllerTest {
         mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
             .part(editPart(), filePart(new byte[]{1})).with(csrf())).andExpect(status().isBadRequest());
         mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
-            .part(editPart(), filePart(pdf), filePart(pdf)).with(csrf())).andExpect(status().isBadRequest());
+            .part(editPart(), filePart(pdf), filePart(new byte[]{1})).with(csrf())).andExpect(status().isBadRequest());
         user("ADMIN", UUID.randomUUID());
         mvc.perform(multipart(HttpMethod.PUT, "/api/internal/notes/{id}/draft", note)
             .part(editPart(), filePart(pdf)).with(csrf())).andExpect(status().isForbidden());
