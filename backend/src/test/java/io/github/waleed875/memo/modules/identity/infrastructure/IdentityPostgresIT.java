@@ -312,4 +312,40 @@ class IdentityPostgresIT {
         jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
         assertTrue(writer.replaceHashIfCurrent(USER_ID, before.passwordHash(), bcrypt.hash("new-password")));
     }
+
+    @Test
+    void modeTransitionWaitsForGuardedAccountTransaction() throws Exception {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var writerTx = pool.submit(() -> {
+                new TransactionTemplate(manager).executeWithoutResult(status -> {
+                    adminStore.create(USER_ID, "before-switch", "Before switch", ROLE_ID, true, "test-hash");
+                    entered.countDown();
+                    awaitLatch(release);
+                });
+            });
+            awaitLatch(entered);
+            var switchTx = pool.submit(() -> {
+                started.countDown();
+                return jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+            });
+            awaitLatch(started);
+            assertThrows(TimeoutException.class, () -> switchTx.get(300, TimeUnit.MILLISECONDS));
+            release.countDown();
+            writerTx.get(15, TimeUnit.SECONDS);
+            assertEquals(1, switchTx.get(15, TimeUnit.SECONDS));
+            assertThrows(io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class,
+                () -> adminStore.create(USER_ID, "after-switch", "After switch", ROLE_ID, true, "test-hash"));
+            assertEquals(1L, jdbc.queryForObject("select count(*) from auth.users where username='before-switch'", Long.class));
+            assertEquals(0L, jdbc.queryForObject("select count(*) from auth.users where username='after-switch'", Long.class));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS));
+        }
+    }
 }
