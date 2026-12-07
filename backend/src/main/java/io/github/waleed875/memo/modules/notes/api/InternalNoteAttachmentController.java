@@ -106,6 +106,20 @@ public final class InternalNoteAttachmentController {
             "updatedAt", results.getLast().updatedAt(), "message", "تم رفع جميع المرفقات بنجاح.");
     }
 
+    @PostMapping(path = "/admin/attachments/{attachmentId}/replace", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Map<String,Object> replace(@PathVariable UUID id, @PathVariable UUID attachmentId,
+        @RequestParam("expectedUpdatedAt") String expectedUpdatedAt,
+        @RequestPart("file") MultipartFile file, HttpServletRequest request) throws IOException {
+        var actor=sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        if (!"ADMIN".equals(actor.role())) throw new MasterDataForbiddenException();
+        if (file.isEmpty() || file.getSize()>NoteAttachmentPolicy.MAX_BYTES)
+            throw invalid("الملف فارغ أو يتجاوز 10 ميغابايت.");
+        var result=uploads.replace(actor,id,attachmentId,revision(expectedUpdatedAt),
+            new NoteAttachment(file.getOriginalFilename(),file.getBytes()));
+        return Map.of("id",result.attachmentId(),"updatedAt",result.updatedAt(),
+            "contentType",result.contentType(),"fileSize",result.fileSize(),"message","تم استبدال المرفق بنجاح.");
+    }
+
     @DeleteMapping("/admin/attachments/{attachmentId}")
     public Map<String, Object> delete(
         @PathVariable UUID id, @PathVariable UUID attachmentId,
