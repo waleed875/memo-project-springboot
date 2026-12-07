@@ -20,6 +20,10 @@ public record NoteSourceDraft(
     public record ExitReference(UUID exitNoteId, int referenceOrder) {}
     public record Invoice(
         String invoiceNumber, LocalDate invoiceDate, String destination,
-        NoteAttachment attachment
-    ) {}
+        NoteAttachment attachment, UUID id
+    ) {
+        public Invoice(String invoiceNumber, LocalDate invoiceDate, String destination, NoteAttachment attachment) {
+            this(invoiceNumber, invoiceDate, destination, attachment, null);
+        }
+    }
 }
