@@ -28,6 +28,18 @@ public final class AdminNoteAttachmentDeleteService {
     public AdminNoteAttachmentDeleteRepository.DeleteResult delete(
         UserProfile actor, AdminNoteAttachmentDeleteCommand command
     ) {
+        return deleteForRole(actor, command, MemoRole.ADMIN);
+    }
+
+    public AdminNoteAttachmentDeleteRepository.DeleteResult deleteOwned(
+        UserProfile actor, AdminNoteAttachmentDeleteCommand command
+    ) {
+        return deleteForRole(actor, command, MemoRole.DATA_ENTRY);
+    }
+
+    private AdminNoteAttachmentDeleteRepository.DeleteResult deleteForRole(
+        UserProfile actor, AdminNoteAttachmentDeleteCommand command, MemoRole required
+    ) {
         if (actor == null || actor.id() == null || EMPTY.equals(actor.id())
             || actor.role() == null) {
             throw new UnauthenticatedMasterDataAccess();
@@ -38,7 +50,7 @@ public final class AdminNoteAttachmentDeleteService {
         } catch (IllegalArgumentException invalid) {
             throw new MasterDataForbiddenException();
         }
-        if (role != MemoRole.ADMIN) throw new MasterDataForbiddenException();
+        if (role != required) throw new MasterDataForbiddenException();
         writeGate.requireWritable();
         if (command == null || command.noteId() == null
             || command.attachmentId() == null
@@ -47,6 +59,8 @@ public final class AdminNoteAttachmentDeleteService {
             throw new NoteSaveValidationException(
                 "معرّف المذكرة والمرفق ونسخة التعديل مطلوبة.");
         }
+        if (required == MemoRole.DATA_ENTRY)
+            return repository.deleteOwned(command.noteId(), command.attachmentId(), command.expectedUpdatedAt(), actor.id());
         return repository.delete(
             command.noteId(), command.attachmentId(), command.expectedUpdatedAt(), actor.id());
     }
