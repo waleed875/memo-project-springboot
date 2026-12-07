@@ -26,6 +26,7 @@ class ReportCenterControllerTest {
     @MockitoBean io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate gate;
     @MockitoBean ReportTableReader reader;
     @MockitoBean CompanyDetailedReportReader companyReader;
+    @MockitoBean MemoLogDatasetReader memoLogReader;
     private final UUID id=UUID.randomUUID();
     private static final String PATH="/api/reports/identity-settings";
     private void actor(String role) {
@@ -74,6 +75,28 @@ class ReportCenterControllerTest {
             .andExpect(jsonPath("$.companyId").value(company.toString()))
             .andExpect(jsonPath("$.issue.formEfficiencyIndex").value(0))
             .andExpect(jsonPath("$.identity.republicNameArabic").value("الجمهورية العربية السورية"));
+    }
+
+    @Test void memoLogExcelRequiresSessionAndCsrfAndReturnsTenSheets() throws Exception {
+        String path="/api/reports/MemoLogExport/export/excel";
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
+        actor("DATA_ENTRY");
+        mvc.perform(post(path).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+        verifyNoInteractions(memoLogReader);
+        when(memoLogReader.read(eq(id),any(ReportFilter.class))).thenAnswer(inv->
+            new MemoLogDataset(inv.getArgument(1),java.util.List.of(),java.util.List.of(),java.util.List.of()));
+        byte[] bytes=mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("Content-Disposition","attachment; filename=\"MemoLogExport.xlsx\""))
+            .andExpect(content().contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .andReturn().getResponse().getContentAsByteArray();
+        int sheets=0;
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes))){
+            for(var part=zip.getNextEntry();part!=null;part=zip.getNextEntry())
+                if(part.getName().startsWith("xl/worksheets/sheet"))sheets++;
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(10,sheets);
     }
 
     @Test void duplicateExcelReusesAuthorizedPreviewAndReturnsActualWorkbook() throws Exception {

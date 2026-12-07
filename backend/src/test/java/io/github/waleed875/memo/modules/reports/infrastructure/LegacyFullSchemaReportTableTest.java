@@ -23,6 +23,7 @@ import org.springframework.transaction.interceptor.TransactionProxyFactoryBean;
 class LegacyFullSchemaReportTableTest {
     private JdbcTemplate jdbc;
     private ReportTableReader reader;
+    private MemoLogDatasetReader memoLog;
     private CompanyDetailedReportService companyReports;
     private io.github.waleed875.memo.modules.dashboard.application.DashboardCompanyMetricsReader metrics;
     private UUID admin,owner,other,company,foreignCompany,type,factory,line;
@@ -40,6 +41,13 @@ class LegacyFullSchemaReportTableTest {
         proxy.afterPropertiesSet();
         reader=(ReportTableReader)proxy.getObject();
         var named=new NamedParameterJdbcTemplate(ds);
+        var logProxy=new TransactionProxyFactoryBean();
+        logProxy.setTarget(new JdbcMemoLogDatasetReader(named));
+        logProxy.setTransactionManager(new JdbcTransactionManager(ds));
+        logProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        logProxy.setProxyInterfaces(new Class<?>[]{MemoLogDatasetReader.class});
+        logProxy.afterPropertiesSet();
+        memoLog=(MemoLogDatasetReader)logProxy.getObject();
         metrics=new io.github.waleed875.memo.modules.dashboard.infrastructure.JdbcDashboardCompanyMetricsReader(named);
         var companyProxy=new TransactionProxyFactoryBean();
         companyProxy.setTarget(new JdbcCompanyDetailedReportReader(named,metrics,new JdbcReportIdentityStore(jdbc)));
@@ -115,6 +123,35 @@ class LegacyFullSchemaReportTableTest {
         jdbc.update("update auth.users set is_active=false where id=?",owner);
         assertThrows(MasterDataForbiddenException.class,()->read(owner,"MemoLogExport",scope));
     }
+    @Test void fullMemoLogWorkbookMatchesPersistedValuesAndOwnerScope() {
+        var activeFields=jdbc.queryForList("""
+            select ntf.field_id from core.note_type_fields ntf join core.note_fields nf on nf.id=ntf.field_id
+            where ntf.note_type_id=? and ntf.is_active and not ntf.is_deleted and nf.is_active and not nf.is_deleted
+            order by ntf.sort_order,ntf.field_id
+            """,UUID.class,type);
+        assertFalse(activeFields.isEmpty());
+        jdbc.update("insert into core.note_field_values(note_id,field_id,field_value) values (?,?,1)",created,activeFields.getFirst());
+        var filter=scope(other,"ArrivalDate",today,today,null).normalized(today);
+        var data=memoLog.read(owner,filter);
+        assertEquals(2,data.notes().size());
+        assertEquals(2,data.companies().getFirst().noteCount());
+        assertEquals(java.util.Set.of(created,resend),data.notes().stream().map(MemoLogDataset.Note::id).collect(java.util.stream.Collectors.toSet()));
+        var sheets=MemoLogExportService.sheets(data);
+        assertEquals(java.util.List.of("ملخص عام","الشركات","المذكرات","بنود المذكرات","نتائج التدقيق","الإحصاءات","الإدخال","الإخراج","المناقلة","التسليم"),
+            sheets.stream().map(ReportWorkbook.Sheet::name).toList());
+        assertEquals(3,sheets.get(2).rows().size());
+        assertEquals(1+2*activeFields.size(),sheets.get(3).rows().size());
+        assertEquals(1L,sheets.get(3).rows().stream().skip(1).filter(r->r.cells().get(5).equals(0)).count());
+        assertEquals(3,sheets.get(6).rows().size());
+        assertEquals(1,sheets.get(7).rows().size());
+        var empty=memoLog.read(owner,scope(null,"ArrivalDate",today,today,today.minusDays(1)).normalized(today));
+        assertEquals(0,empty.notes().size());
+        assertEquals(0,empty.companies().getFirst().noteCount());
+        assertNull(MemoLogExportService.sheets(empty).getFirst().rows().stream().filter(r->r.cells().getFirst().equals("نسبة الصحة")).findFirst().orElseThrow().cells().get(1));
+        jdbc.update("update auth.users set is_active=false where id=?",owner);
+        assertThrows(MasterDataForbiddenException.class,()->memoLog.read(owner,filter));
+    }
+
     @Test void companyDocumentReusesCanonicalMetricsIdentityAndSixMonthScope() {
         var actor=new UserProfile(admin,"admin","Administrator","ADMIN");
         var filter=new ReportFilter(today,today,"ArrivalDate",company,null,null,null,null,null,null,null,null);
