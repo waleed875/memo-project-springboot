@@ -105,4 +105,20 @@ class SystemStatusControllerTest {
             .andExpect(content().string(org.hamcrest.Matchers.not(
                 org.hamcrest.Matchers.containsString("secret connection info"))));
     }
+
+    @Test void configuredModeRequiresLiveAdminAndCannotBeChangedYet() throws Exception {
+        mvc.perform(get("/api/admin/system-mode")).andExpect(status().isUnauthorized());
+        var viewer = sessionFor(MemoRole.VIEWER);
+        mvc.perform(get("/api/admin/system-mode").session(viewer)).andExpect(status().isForbidden());
+        var admin = sessionFor(MemoRole.ADMIN);
+        mvc.perform(get("/api/admin/system-mode").session(admin))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+            .andExpect(jsonPath("$.mode").value("LOCAL_READONLY"));
+        mvc.perform(post("/api/admin/system-mode").session(admin).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}"))
+            .andExpect(status().isForbidden());
+        when(accounts.findActiveById(ID)).thenReturn(Optional.empty());
+        mvc.perform(get("/api/admin/system-mode").session(admin)).andExpect(status().isUnauthorized());
+    }
 }
