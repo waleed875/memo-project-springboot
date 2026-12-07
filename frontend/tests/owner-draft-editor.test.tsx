@@ -82,6 +82,46 @@ describe('owner correction editor', () => {
     renderEditor()
     expect(await screen.findByText('يرجى تصحيح الوزن')).toBeVisible()
   })
+  it('shows current reviewer guidance after temporary save without mixing older cycles or entry comments', async () => {
+    const original = { ...note('RETURNED_FOR_CORRECTION'), reviewHistory: [
+      { action: 'SAVE_DRAFT', createdAt: '2026-11-24T11:00:00' },
+      { action: 'RETURN_FOR_CORRECTION', reason: 'يرجى تصحيح الوزن', createdAt: '2026-11-24T10:30:00',
+        fieldCorrections: [
+          { fieldId: 'f1', fieldName: 'الوزن', remark: 'ملاحظة المدقق الحالية' },
+          { fieldId: 'removed', fieldName: 'بند تاريخي', remark: 'ملاحظة بند غير متاح' },
+        ] },
+      { action: 'RETURN_FOR_CORRECTION', createdAt: '2026-11-23T10:00:00',
+        fieldCorrections: [{ fieldId: 'f2', fieldName: 'العدد', remark: 'ملاحظة دورة سابقة' }] },
+    ] }
+    vi.mocked(api.getNote).mockResolvedValue(original)
+    renderEditor()
+    expect(await screen.findByText('ملاحظة المدقق الحالية')).toBeVisible()
+    expect(screen.getByText('ملاحظة بند غير متاح')).toBeVisible()
+    expect(screen.queryByText('ملاحظة دورة سابقة')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('ملاحظة البند — الوزن')).toHaveValue('ملاحظة البند السابقة')
+    fireEvent.change(screen.getByLabelText(/الوزن \*/), { target: { value: '1' } })
+    expect(screen.getByText('ملاحظة المدقق الحالية')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ التصحيحات مؤقتاً' }))
+    await waitFor(() => expect(api.editOwnerDraft).toHaveBeenCalledWith('memo',
+      expect.objectContaining({ saveAsDraft: true, fieldValues: [
+        { fieldId: 'f1', value: 'Correct', inactiveReason: 'ملاحظة البند السابقة' },
+        { fieldId: 'f2', value: 'Unreviewed', inactiveReason: null },
+      ] })))
+    cleanup()
+    renderEditor()
+    expect(await screen.findByText('ملاحظة المدقق الحالية')).toBeVisible()
+  })
+  it('does not revive prior corrections when the latest return has only a general reason', async () => {
+    vi.mocked(api.getNote).mockResolvedValue({ ...note('RETURNED_FOR_CORRECTION'), reviewHistory: [
+      { action: 'RETURN_FOR_CORRECTION', createdAt: '2026-11-24T11:00:00', fieldCorrections: [] },
+      { action: 'RETURN_FOR_CORRECTION', createdAt: '2026-11-23T11:00:00',
+        fieldCorrections: [{ fieldId: 'f1', fieldName: 'الوزن', remark: 'ملاحظة قديمة' }] },
+    ] })
+    renderEditor()
+    await screen.findByText('يرجى تصحيح الوزن')
+    expect(screen.queryByText('ملاحظة قديمة')).not.toBeInTheDocument()
+    expect(screen.queryByText('مطلوب التصحيح — ملاحظة المدقق')).not.toBeInTheDocument()
+  })
   it('submits changed number and dates with an unchanged catalog snapshot', async () => {
     const original = { ...note(), factoryId: 'factory', productionLineId: 'line', writingDate: '2026-11-20' }
     vi.mocked(api.getNote).mockResolvedValue(original)

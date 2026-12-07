@@ -159,6 +159,18 @@ jobs:
           echo 'Writable CI preview failed to become ready' >&2
           exit 1
 
+      - name: Apply additive correction schema to disposable CI database
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          test "$("${db[@]}" -c "select database_version from system.database_settings where singleton is true")" = '070'
+          "${db[@]}" --single-transaction -f - < database/spring-migrations/001_review_field_corrections.sql
+          test "$("${db[@]}" -c "select to_regclass('core.note_review_field_corrections') is not null")" = t
+
       - name: Setup Node for real preview browser acceptance
         uses: actions/setup-node@v4
         with:
@@ -175,6 +187,18 @@ jobs:
         with:
           name: preview-account-browser-results
           path: tools/dashboard-live-server-e2e/account-results/
+          if-no-files-found: warn
+
+      - name: Test reviewer correction workflow in real React Docker preview
+        env:
+          MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
+        run: ./tools/dashboard-live-server-e2e/node_modules/.bin/playwright test --config tools/dashboard-live-server-e2e/correction-preview.config.mjs
+      - name: Upload correction browser acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-correction-browser-results
+          path: tools/dashboard-live-server-e2e/correction-results/
           if-no-files-found: warn
 
       - name: Verify frontend proxy recovery after API recreation

@@ -1,12 +1,13 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { calculateNoteDelay } from '../../utils/noteDelay';
 import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
-import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel } from '../../types/memo';
+import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel, type NoteTypeFieldModel } from '../../types/memo';
 import { canEditOwnDraft } from '../../services/ownerDraftEdit';
+import { currentReviewCorrections } from '../../services/reviewCorrections';
 
 interface MemoViewModalProps {
   isOpen: boolean;
@@ -56,6 +57,54 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
   // Return reason dialog state
   const [showReturnDialog, setShowReturnDialog] = useState(false);
   const [returnReason, setReturnReason] = useState('');
+  const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
+  const [returnFields, setReturnFields] = useState<NoteTypeFieldModel[]>([]);
+  const [returnRemarks, setReturnRemarks] = useState<Record<string, string>>({});
+  const [returnCatalogState, setReturnCatalogState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [returnError, setReturnError] = useState('');
+  const returnBusy = useRef(false);
+  const catalogGeneration = useRef(0);
+
+  const loadReturnFields = async (typeId: string) => {
+    const generation = ++catalogGeneration.current;
+    setReturnCatalogState('loading');
+    try {
+      const fields = (await api.getNoteTypeFields(typeId)).filter(field => field.isActive);
+      if (fields.some(field => field.noteTypeId !== typeId || !field.fieldId) ||
+          new Set(fields.map(field => field.fieldId)).size !== fields.length) {
+        throw new Error('Invalid field definitions');
+      }
+      if (generation !== catalogGeneration.current) return;
+      setReturnFields(fields);
+      setReturnCatalogState('ready');
+    } catch {
+      if (generation === catalogGeneration.current) setReturnCatalogState('error');
+    }
+  };
+
+  const closeReturn = () => {
+    if (returnBusy.current) return;
+    ++catalogGeneration.current;
+    setShowReturnDialog(false);
+    setReturnReason('');
+    setReturnFields([]);
+    setReturnRemarks({});
+    setReturnCatalogState('idle');
+    setReturnError('');
+  };
+
+  const openReturn = () => {
+    if (!note || returnBusy.current) return;
+    setReturnError('');
+    setReturnReason('');
+    setReturnRemarks({});
+    setReturnFields([]);
+    setShowReturnDialog(true);
+    if (spring) void loadReturnFields(note.noteTypeId);
+  };
+
+  const invalidReturnFields = Object.entries(returnRemarks).some(([id, remark]) =>
+    !remark.trim() || !returnFields.some(field => field.fieldId === id));
 
   // Release review dialog state
   const [showReleaseDialog, setShowReleaseDialog] = useState(false);
@@ -134,22 +183,27 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
 
   const handleReturnForCorrection = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!note) return;
-    if (!returnReason.trim()) {
-      alert('سبب الإعادة للتصحيح مطلوب إلزامياً.');
+    if (!note || returnBusy.current || !canActOnReview || (spring && !isReviewerOwner)) return;
+    if (!returnReason.trim() || invalidReturnFields || (spring && returnCatalogState !== 'ready')) {
+      setReturnError('تحقق من سبب الإرجاع وملاحظات جميع البنود المحددة.');
       return;
     }
+    returnBusy.current = true;
     setActionLoading(true);
+    setReturnError('');
     setError(null);
     try {
-      await api.returnNote(note.id, returnReason.trim(), note.updatedAt);
-      setShowReturnDialog(false);
-      setReturnReason('');
+      const fields = Object.entries(returnRemarks).map(([fieldId, remark]) => ({ fieldId, remark: remark.trim() }));
+      if (spring && fields.length) await api.returnNote(note.id, returnReason.trim(), note.updatedAt, fields);
+      else await api.returnNote(note.id, returnReason.trim(), note.updatedAt);
+      returnBusy.current = false;
+      closeReturn();
       await fetchNote();
       onStatusChanged?.();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'فشل إعادة المذكرة للتصحيح.');
+      setReturnError(err instanceof Error ? err.message : 'فشل إعادة المذكرة للتصحيح.');
     } finally {
+      returnBusy.current = false;
       setActionLoading(false);
     }
   };
@@ -231,6 +285,8 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
     }
   };
 
+  const reviewCorrections = currentReviewCorrections(note);
+  const remarksByField = new Map(reviewCorrections.map(item => [item.fieldId, item]));
   const delay = note ? calculateNoteDelay(note.writingDate, note.arrivalAt) : null;
   const isReviewerOwner = note?.reviewerId && user?.id && note.reviewerId.toLowerCase() === user.id.toLowerCase();
   const canActOnReview = canReview && note?.status === 'UNDER_REVIEW' && (isReviewerOwner || hasRole('ADMIN'));
@@ -269,6 +325,13 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                   <p className="text-xs text-rose-300 leading-relaxed font-semibold pr-6">
                     {note.returnReason || 'لا يوجد سبب مفصل مسجل.'}
                   </p>
+                  {reviewCorrections.length > 0 && <section aria-label="بنود التصحيح الحالية" className="mt-3 space-y-2 border-t border-rose-500/30 pt-3">
+                    <h3 className="text-xs font-bold">بنود التصحيح الحالية ({reviewCorrections.length})</h3>
+                    {reviewCorrections.map(item => <div key={item.fieldId} className="rounded-lg border border-rose-500/30 p-2 text-xs">
+                      <p className="font-bold">{item.fieldName}</p>
+                      <p className="mt-1 whitespace-pre-wrap">{item.remark}</p>
+                    </div>)}
+                  </section>}
                 </div>
               )}
 
@@ -436,9 +499,11 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                         </tr>
                       ) : (
                         note.fieldValues.map((fv, idx) => (
-                          <tr key={fv.id || fv.fieldId} className={`${getIndicatorRowClass(fv.fieldValue)} transition-colors`}>
+                          <tr key={fv.id || fv.fieldId} className={`${remarksByField.has(fv.fieldId) ? 'bg-rose-950/40' : getIndicatorRowClass(fv.fieldValue)} transition-colors`}>
                             <td className="px-3 py-2.5 text-center text-slate-400">{idx + 1}</td>
-                            <td className="px-3 py-2.5 font-medium text-slate-200">{fv.fieldName}</td>
+                            <td className="px-3 py-2.5 font-medium text-slate-200">{fv.fieldName}
+                              {remarksByField.has(fv.fieldId) && <span className="mt-1 block text-xs font-bold text-rose-300">مطلوب التصحيح</span>}
+                            </td>
                             <td className="px-3 py-2.5 text-center">{getIndicatorBadge(fv.fieldValue)}</td>
                             <td className="px-3 py-2.5 text-slate-300">
                               {fv.inactiveReason || <span className="text-slate-600">-</span>}
@@ -475,7 +540,13 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                         {note.reviewHistory.map((h, i) => (
                           <tr key={i} className="hover:bg-slate-800/30 transition-colors">
                             <td className="px-3 py-2 font-semibold text-teal-300">{h.action}</td>
-                            <td className="px-3 py-2 text-slate-300">{h.reason || '-'}</td>
+                            <td className="px-3 py-2 text-slate-300">
+                              <p className="whitespace-pre-wrap">{h.reason || '-'}</p>
+                              {h.fieldCorrections?.length ? <div className="mt-2 space-y-1 border-t border-slate-700 pt-2">
+                                <p className="text-xs font-semibold text-slate-400">ملاحظات بنود هذا الإرجاع</p>
+                                {h.fieldCorrections.map(item => <p key={item.fieldId} className="whitespace-pre-wrap text-xs"><span className="font-semibold text-rose-300">{item.fieldName}: </span>{item.remark}</p>)}
+                              </div> : null}
+                            </td>
                             <td className="px-3 py-2 font-medium">{h.userName || '-'}</td>
                             <td className="px-3 py-2 text-slate-400">{h.userRoleName || '-'}</td>
                             <td className="px-3 py-2 text-slate-400">{formatDate(h.createdAt)}</td>
@@ -616,8 +687,8 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={actionLoading}
-                        onClick={() => setShowReturnDialog(true)}
+                        disabled={actionLoading || (spring && !isReviewerOwner)}
+                        onClick={openReturn}
                         className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-rose-600/20 border border-rose-500/30 text-rose-300 hover:bg-rose-600/30 shadow-sm disabled:opacity-50"
                       >
                         إعادة للتصحيح
@@ -651,7 +722,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
       {showReturnDialog && (
         <Modal
           isOpen={showReturnDialog}
-          onClose={() => setShowReturnDialog(false)}
+          onClose={closeReturn}
           title="إعادة المذكرة للتصحيح"
           maxWidth="md"
         >
@@ -660,9 +731,11 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
               يرجى كتابة سبب إعادة المذكرة لمدخل البيانات مع توضيح النقاط الواجب تعديلها بدقة (حقل إلزامي).
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">سبب الإعادة *</label>
+              <label htmlFor="memo-return-reason" className="block text-xs font-semibold text-slate-300 mb-1">سبب الإعادة *</label>
               <textarea
+                id="memo-return-reason"
                 required
+                disabled={actionLoading}
                 rows={4}
                 value={returnReason}
                 onChange={(e) => setReturnReason(e.target.value)}
@@ -670,17 +743,54 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-xs text-slate-100 placeholder-slate-500 focus:border-teal-500 focus:outline-none"
               />
             </div>
+            {spring && <section className="space-y-2" aria-label="بنود التصحيح">
+              <h3 className="text-xs font-bold text-slate-200">تحديد بنود التصحيح (اختياري)</h3>
+              {returnCatalogState === 'loading' && <p role="status" className="text-xs text-slate-400">جارٍ تحميل بنود الفحص...</p>}
+              {returnCatalogState === 'error' && <div className="text-xs text-rose-300" role="alert">
+                تعذر تحميل بنود الفحص.
+                <button type="button" disabled={actionLoading} onClick={() => note && void loadReturnFields(note.noteTypeId)} className="mr-2 underline">إعادة المحاولة</button>
+              </div>}
+              {returnCatalogState === 'ready' && returnFields.length === 0 && <p className="text-xs text-slate-400">لا توجد بنود فعالة لهذا النوع.</p>}
+              <div className="max-h-64 overflow-y-auto space-y-2">
+                {returnFields.map(field => {
+                  const selected = Object.prototype.hasOwnProperty.call(returnRemarks, field.fieldId);
+                  return <div key={field.fieldId} className={`rounded-lg border p-2.5 ${selected ? 'border-rose-500/40 bg-rose-500/10' : 'border-slate-700 bg-slate-800/50'}`}>
+                    <label className="flex items-center gap-2 text-xs text-slate-200">
+                      <input type="checkbox" checked={selected} disabled={actionLoading}
+                        onChange={event => {
+                          const checked = event.target.checked;
+                          setReturnRemarks(previous => {
+                            const next = { ...previous };
+                            if (checked) next[field.fieldId] = '';
+                            else delete next[field.fieldId];
+                            return next;
+                          });
+                        }} />
+                      {field.fieldNameAr}
+                    </label>
+                    {selected && <label className="mt-2 block text-xs text-rose-200">
+                      ملاحظة التصحيح — {field.fieldNameAr}
+                      <textarea required rows={2} disabled={actionLoading} value={returnRemarks[field.fieldId]}
+                        onChange={event => setReturnRemarks(previous => ({ ...previous, [field.fieldId]: event.target.value }))}
+                        className="mt-1 w-full rounded-lg border border-rose-500/30 bg-slate-900 p-2 text-xs text-slate-100" />
+                    </label>}
+                  </div>;
+                })}
+              </div>
+            </section>}
+            {returnError && <p role="alert" className="text-xs text-rose-300">{returnError}</p>}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={() => setShowReturnDialog(false)}
+                disabled={actionLoading}
+                onClick={closeReturn}
                 className="px-3 py-1.5 text-xs rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
-                disabled={actionLoading || !returnReason.trim()}
+                disabled={actionLoading || !returnReason.trim() || invalidReturnFields || (spring && returnCatalogState !== 'ready')}
                 className="px-4 py-1.5 text-xs font-bold rounded-lg bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50"
               >
                 {actionLoading ? 'جارٍ الحفظ...' : 'تأكيد الإعادة'}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../../components/common/Modal'
 import { useAuth } from '../../context/AuthContext'
 import { api, ApiRequestError } from '../../services/api'
+import { currentReviewCorrections } from '../../services/reviewCorrections'
 import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, initialFacility, canChangeDraftType, compatibleDraftFields, type EditableFacility, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
 import { IndicatorValue, type NoteModel, type NoteTypeFieldModel, type CompanyModel, type FactoryModel, type ProductionLineModel, type NoteTypeModel } from '../../types/memo'
 
@@ -180,6 +181,10 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     }
   }
 
+  const reviewCorrections = currentReviewCorrections(note)
+  const remarksByField = new Map(reviewCorrections.map(item => [item.fieldId, item]))
+  const unavailableCorrections = reviewCorrections.filter(item => !definitions.some(field => field.fieldId === item.fieldId))
+
   return <Modal isOpen onClose={close} title={note ? 'تعديل مذكرة التدقيق (' + note.noteNumber + ')' : 'تعديل مذكرة التدقيق'} maxWidth="4xl">
     <div className="space-y-4" dir="rtl">
       {loading && <p role="status" className="text-sm text-slate-400">جارٍ تحميل بيانات المذكرة...</p>}
@@ -190,6 +195,14 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
           <h3 className="text-sm font-bold">المذكرة معادة للتصحيح بواسطة المراجع:</h3>
           <p className="mt-2 whitespace-pre-wrap text-sm">{note.returnReason || 'لا يوجد سبب مفصل مسجل.'}</p>
           <p className="mt-2 text-xs">يمكنك حفظ التصحيحات مؤقتاً مع بقاء حالة الإرجاع وملاحظة المدقق، ثم إعادة إرسال المذكرة بعد إتمام التصحيح.</p>
+          {reviewCorrections.length > 0 && <p className="mt-2 text-xs font-bold">عدد البنود المطلوب تصحيحها: {reviewCorrections.length}</p>}
+          {unavailableCorrections.length > 0 && <div className="mt-3 space-y-2 border-t border-rose-500/30 pt-3">
+            <p className="text-xs font-bold">بنود طلب المدقق تصحيحها ولم تعد متاحة في التعريفات الحالية:</p>
+            {unavailableCorrections.map(item => <div key={item.fieldId} className="text-xs">
+              <p className="font-semibold">{item.fieldName}</p>
+              <p className="whitespace-pre-wrap">{item.remark}</p>
+            </div>)}
+          </div>}
         </div>}
         <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. تبقى المرفقات والروابط والمصادر دون تغيير.</p>
         <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-800/40 p-4 text-xs md:grid-cols-3">
@@ -252,7 +265,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
         </label>
         <h3 className="text-sm font-bold text-slate-200">بنود الفحص</h3>
         {definitions.length === 0 && <p className="text-xs text-slate-400">لا توجد بنود فحص فعالة لهذا النوع.</p>}
-        {definitions.map(field => <div key={field.fieldId} className="space-y-2 rounded-lg border border-slate-700 bg-slate-800/60 p-3">
+        {definitions.map(field => <div key={field.fieldId} className={`space-y-2 rounded-lg border p-3 ${remarksByField.has(field.fieldId) ? 'border-rose-500/60 bg-rose-950/30' : 'border-slate-700 bg-slate-800/60'}`}>
           <label className="block text-xs font-semibold text-slate-200">{field.fieldNameAr}{field.isRequired ? ' *' : ''}
             <select value={values[field.fieldId].value} onChange={event => setValues(previous => ({
               ...previous, [field.fieldId]: { ...previous[field.fieldId], value: Number(event.target.value) as IndicatorValue },
@@ -260,6 +273,10 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
               {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
+          {remarksByField.has(field.fieldId) && <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-xs text-rose-200">
+            <p className="font-bold">مطلوب التصحيح — ملاحظة المدقق</p>
+            <p className="mt-1 whitespace-pre-wrap">{remarksByField.get(field.fieldId)?.remark}</p>
+          </div>}
           <label className="block text-xs text-slate-400">ملاحظة البند — {field.fieldNameAr}
             <input value={values[field.fieldId].reason ?? ''} onChange={event => setValues(previous => ({
               ...previous, [field.fieldId]: { ...previous[field.fieldId], reason: event.target.value || null },

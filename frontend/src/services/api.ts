@@ -524,11 +524,12 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify({ expectedUpdatedAt }),
     })
   },
-  returnNote(id: string, reason: string, expectedUpdatedAt?: string): Promise<void> {
+  returnNote(id: string, reason: string, expectedUpdatedAt?: string,
+    fields?: { fieldId: string; remark: string }[]): Promise<void> {
     return requestJson<void>(`/api/notes/${id}/return`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason, expectedUpdatedAt }),
+      body: JSON.stringify({ reason, expectedUpdatedAt, ...(fields?.length ? { fields } : {}) }),
     })
   },
   releaseReview(id: string, reason: string): Promise<void> {

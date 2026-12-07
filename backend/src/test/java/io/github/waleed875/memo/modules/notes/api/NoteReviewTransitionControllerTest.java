@@ -12,8 +12,10 @@ import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGa
 import io.github.waleed875.memo.modules.notes.application.NoteReviewConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteReviewTransitionRepository;
 import io.github.waleed875.memo.platform.security.SessionUserResolver;
+import io.github.waleed875.memo.modules.notes.domain.ReviewCorrectionRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -77,6 +79,56 @@ class NoteReviewTransitionControllerTest {
                 .contentType("application/json").content("{\"reason\":\"release\"}"))
             .andExpect(status().isForbidden());
         verify(repo, never()).release(any(), any(), any());
+    }
+
+    @Test void structuredReturnUsesSessionActorAndExactRevision() throws Exception {
+        var reviewer = user("REVIEWER");
+        UUID id = UUID.randomUUID();
+        UUID field = UUID.randomUUID();
+        String payload = """
+            {"reason":"  تصحيح  ","expectedUpdatedAt":"%s",
+             "fields":[{"fieldId":"%s","remark":"  الوزن غير مطابق  "}]}
+            """.formatted(STAMP, field);
+        mvc.perform(post("/api/notes/{id}/return", id).with(csrf())
+                .contentType("application/json").content(payload))
+            .andExpect(status().isOk());
+        verify(repo).returnWithFieldCorrections(id, reviewer.id(),
+            new ReviewCorrectionRequest("تصحيح", List.of(
+                new ReviewCorrectionRequest.FieldCorrection(field, "الوزن غير مطابق"))),
+            LocalDateTime.parse(STAMP));
+        verify(repo, never()).returnForCorrection(any(), any(), any(), any());
+    }
+
+    @Test void structuredReturnRejectsUnauthorizedMissingRevisionAndDuplicateFields() throws Exception {
+        UUID id = UUID.randomUUID();
+        UUID field = UUID.randomUUID();
+        String item = """
+            {"fieldId":"%s","remark":"تصحيح"}
+            """.formatted(field).trim();
+        String fields = """
+            {"reason":"تصحيح","expectedUpdatedAt":"%s","fields":[%s]}
+            """.formatted(STAMP, item);
+        user("DATA_ENTRY");
+        mvc.perform(post("/api/notes/{id}/return", id).with(csrf())
+                .contentType("application/json").content(fields))
+            .andExpect(status().isForbidden());
+        user("REVIEWER");
+        mvc.perform(post("/api/notes/{id}/return", id)
+                .contentType("application/json").content(fields))
+            .andExpect(status().isForbidden());
+        mvc.perform(post("/api/notes/{id}/return", id).with(csrf())
+                .contentType("application/json")
+                .content("""
+                    {"reason":"تصحيح","fields":[%s]}
+                    """.formatted(item)))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/notes/{id}/return", id).with(csrf())
+                .contentType("application/json")
+                .content("""
+                    {"reason":"تصحيح","expectedUpdatedAt":"%s","fields":[%s,%s]}
+                    """.formatted(STAMP, item, item)))
+            .andExpect(status().isConflict());
+        verifyNoInteractions(repo);
     }
 
     @Test void adminCanReleaseButReasonRequired() throws Exception {

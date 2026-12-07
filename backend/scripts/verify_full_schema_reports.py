@@ -8,7 +8,7 @@ EXPECTED = {
     "LegacyFullSchemaSharedLockProtocolTest": 2,
     "LegacyFullSchemaNoteCreateParityTest": 10,
     "LegacyFullSchemaNoteLinkSyncTest": 8,
-    "LegacyFullSchemaReviewAuditParityTest": 7,
+    "LegacyFullSchemaReviewAuditParityTest": 9,
     "LegacyFullSchemaOwnerDraftMediaLinksIT": 7,
     "LegacyFullSchemaAdminApprovedMetadataEditIT": 4,
 }

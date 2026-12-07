@@ -4,9 +4,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.waleed875.memo.modules.identity.application.UserProfile;
 import io.github.waleed875.memo.modules.notes.application.NoteReviewConflict;
+import io.github.waleed875.memo.modules.notes.application.NoteDraftEditCommand;
+import io.github.waleed875.memo.modules.notes.application.NoteDraftEditRepository;
+import io.github.waleed875.memo.modules.notes.application.NoteDraftEditService;
+import io.github.waleed875.memo.modules.notes.domain.IndicatorValue;
 import io.github.waleed875.memo.modules.notes.application.NoteReviewTransitionRepository;
 import io.github.waleed875.memo.modules.notes.application.NoteReviewTransitionService;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
+import io.github.waleed875.memo.modules.notes.domain.ReviewCorrectionRequest;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -35,6 +40,7 @@ import org.springframework.transaction.interceptor.TransactionProxyFactoryBean;
 class LegacyFullSchemaReviewAuditParityTest {
     private JdbcTemplate jdbc;
     private NoteReviewTransitionService service;
+    private NoteReviewTransitionRepository repository;
     private UUID creator;
     private UUID reviewer;
     private UUID reviewer2;
@@ -56,8 +62,8 @@ class LegacyFullSchemaReviewAuditParityTest {
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteReviewTransitionRepository.class});
         proxy.afterPropertiesSet();
-        service = new NoteReviewTransitionService(
-            (NoteReviewTransitionRepository) proxy.getObject(), () -> {});
+        repository = (NoteReviewTransitionRepository) proxy.getObject();
+        service = new NoteReviewTransitionService(repository, () -> {});
 
         var adminRole = role("ADMIN");
         var reviewerRole = role("REVIEWER");
@@ -179,6 +185,170 @@ class LegacyFullSchemaReviewAuditParityTest {
             """, String.class, id));
         assertEquals(2, history(id));
         assertEquals(2, audits(id));
+    }
+
+    @Test
+    void structuredReturnPreservesFieldRemarksAndRejectsForeignFieldsAtomically() throws Exception {
+        var migration = java.nio.file.Path.of("database/spring-migrations/001_review_field_corrections.sql");
+        if (!java.nio.file.Files.exists(migration)) migration = java.nio.file.Path.of("..").resolve(migration);
+        // Only in the explicitly enabled, disposable full-schema CI database.
+        jdbc.execute(java.nio.file.Files.readString(migration));
+
+        UUID id = note("COMPLETE", (short) 1);
+        service.start(actor(reviewer, "REVIEWER"), id, version(id));
+        LocalDateTime before = version(id);
+        var invalid = new ReviewCorrectionRequest("تصحيح", List.of(
+            new ReviewCorrectionRequest.FieldCorrection(UUID.randomUUID(), "بند غير تابع")));
+        assertThrows(NoteSaveValidationException.class, () ->
+            service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, invalid.reason(), invalid.fields(), before));
+        assertEquals("UNDER_REVIEW", status(id));
+        assertEquals(1, history(id));
+        assertEquals(1, audits(id));
+        assertEquals(before, version(id));
+
+        var valid = new ReviewCorrectionRequest("تصحيح البيانات", List.of(
+            new ReviewCorrectionRequest.FieldCorrection(requiredField, "يرجى تصحيح الوزن")));
+        assertThrows(NoteReviewConflict.class, () ->
+            service.returnWithFieldCorrections(actor(reviewer2, "REVIEWER"), id, valid.reason(), valid.fields(), before));
+        assertThrows(NoteReviewConflict.class, () ->
+            service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, valid.reason(), valid.fields(), before.minusDays(1)));
+
+        jdbc.execute("""
+            alter table core.note_review_field_corrections add constraint ck_test_reject_correction
+            check (remark <> 'يرجى تصحيح الوزن') not valid
+            """);
+        try {
+            assertThrows(Exception.class, () ->
+                service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, valid.reason(), valid.fields(), before));
+            assertEquals("UNDER_REVIEW", status(id));
+            assertEquals(1, history(id));
+            assertEquals(1, audits(id));
+            assertEquals(before, version(id));
+        } finally {
+            jdbc.execute("""
+                alter table core.note_review_field_corrections drop constraint if exists ck_test_reject_correction
+                """);
+        }
+
+        service.returnWithFieldCorrections(actor(reviewer, "REVIEWER"), id, valid.reason(), valid.fields(), before);
+        assertEquals("RETURNED_FOR_CORRECTION", status(id));
+        assertEquals(2, history(id));
+        assertEquals(2, audits(id));
+        assertEquals("يرجى تصحيح الوزن", jdbc.queryForObject("""
+            select c.remark from core.note_review_field_corrections c
+              join core.note_review_history h on h.id = c.review_history_id
+             where h.note_id = ? and h.action = 'RETURN_FOR_CORRECTION'
+               and h.user_id = ? and c.field_id = ?
+            """, String.class, id, reviewer, requiredField));
+        assertEquals("Required parity field", jdbc.queryForObject("""
+            select c.field_name_snapshot from core.note_review_field_corrections c
+              join core.note_review_history h on h.id = c.review_history_id
+             where h.note_id = ? and c.field_id = ?
+            """, String.class, id, requiredField));
+        assertEquals((short) 1, jdbc.queryForObject("""
+            select field_value from core.note_field_values where note_id = ? and field_id = ?
+            """, Short.class, id, requiredField));
+
+        var reader = new JdbcNoteDetailsReader(jdbc);
+        var details = reader.find(id, creator, true).orElseThrow();
+        assertEquals("تصحيح البيانات", details.returnReason());
+        var event = details.reviewHistory().stream()
+            .filter(h -> h.action().equals("RETURN_FOR_CORRECTION")).findFirst().orElseThrow();
+        assertEquals(1, event.fieldCorrections().size());
+        var remark = event.fieldCorrections().getFirst();
+        assertEquals(requiredField, remark.fieldId());
+        assertEquals("Required parity field", remark.fieldName());
+        assertEquals("يرجى تصحيح الوزن", remark.remark());
+        assertTrue(details.reviewHistory().stream()
+            .filter(h -> h.action().equals("START_REVIEW"))
+            .allMatch(h -> h.fieldCorrections().isEmpty()));
+        assertTrue(reader.find(id, reviewer2, true).isEmpty());
+
+        // Historical guidance retains its original label after catalog rename.
+        jdbc.update("update core.note_fields set name_ar = 'Renamed parity field' where id = ?", requiredField);
+        assertEquals("Required parity field", reader.find(id, creator, true).orElseThrow()
+            .reviewHistory().stream().filter(h -> h.action().equals("RETURN_FOR_CORRECTION"))
+            .findFirst().orElseThrow().fieldCorrections().getFirst().fieldName());
+
+        UUID another = note("COMPLETE", (short) 1);
+        service.start(actor(reviewer, "REVIEWER"), another, version(another));
+        service.returnForCorrection(actor(reviewer, "REVIEWER"), another, "سبب عام فقط", version(another));
+        assertTrue(reader.find(another, creator, true).orElseThrow().reviewHistory()
+            .stream().allMatch(h -> h.fieldCorrections().isEmpty()));
+    }
+
+    @Test
+    void twoReturnCyclesPreserveGuidanceThroughOwnerSaveResubmitAndApproval() throws Exception {
+        var migration = java.nio.file.Path.of("database/spring-migrations/001_review_field_corrections.sql");
+        if (!java.nio.file.Files.exists(migration)) migration = java.nio.file.Path.of("..").resolve(migration);
+        String sql = java.nio.file.Files.readString(migration);
+        // Exercise repeatable upgrade on the disposable original schema.
+        jdbc.execute(sql);
+        jdbc.execute(sql);
+
+        var ds = jdbc.getDataSource();
+        var proxy = new TransactionProxyFactoryBean();
+        proxy.setTarget(new JdbcNoteDraftEditRepository(jdbc,
+            new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(ds)));
+        proxy.setTransactionManager(new JdbcTransactionManager(ds));
+        proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        proxy.setProxyInterfaces(new Class<?>[]{NoteDraftEditRepository.class});
+        proxy.afterPropertiesSet();
+        var edits = new NoteDraftEditService((NoteDraftEditRepository) proxy.getObject(),
+            () -> {}, java.time.Clock.systemUTC());
+        var owner = actor(creator, "DATA_ENTRY");
+        var reviewerActor = actor(reviewer, "REVIEWER");
+        var secondReviewer = actor(reviewer2, "REVIEWER");
+        var reader = new JdbcNoteDetailsReader(jdbc);
+        var indicators = List.of(new NoteDraftEditCommand.IndicatorInput(
+            requiredField, IndicatorValue.Correct, "ملاحظة المدخل"));
+        UUID id = note("COMPLETE", (short) 1);
+
+        service.start(reviewerActor, id, version(id));
+        service.returnWithFieldCorrections(reviewerActor, id, "الإرجاع الأول",
+            List.of(new ReviewCorrectionRequest.FieldCorrection(requiredField, "ملاحظة أولى")), version(id));
+
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException.class,
+            () -> edits.edit(actor(reviewer2, "DATA_ENTRY"),
+                new NoteDraftEditCommand(id, version(id), "unauthorized", true, false, indicators)));
+        assertEquals("RETURNED_FOR_CORRECTION", status(id));
+        UUID otherEntry = user(role("DATA_ENTRY"), "foreign-entry");
+        assertThrows(io.github.waleed875.memo.modules.notes.application.NoteAccessDenied.class,
+            () -> edits.edit(actor(otherEntry, "DATA_ENTRY"),
+                new NoteDraftEditCommand(id, version(id), "foreign edit", true, false, indicators)));
+        assertEquals("RETURNED_FOR_CORRECTION", status(id));
+
+        assertEquals("RETURNED_FOR_CORRECTION", edits.edit(owner,
+            new NoteDraftEditCommand(id, version(id), "progress", true, false, indicators)).status().name());
+        var progress = reader.find(id, creator, true).orElseThrow();
+        assertEquals("الإرجاع الأول", progress.returnReason());
+        assertEquals("ملاحظة أولى", progress.reviewHistory().stream()
+            .filter(h -> h.action().equals("RETURN_FOR_CORRECTION"))
+            .findFirst().orElseThrow().fieldCorrections().getFirst().remark());
+        assertEquals("ملاحظة المدخل", progress.fieldValues().getFirst().inactiveReason());
+
+        assertEquals("COMPLETE", edits.edit(owner,
+            new NoteDraftEditCommand(id, version(id), "resubmit", false, false, indicators)).status().name());
+        assertNull(reader.find(id, creator, true).orElseThrow().returnReason());
+        service.start(secondReviewer, id, version(id));
+        service.returnWithFieldCorrections(secondReviewer, id, "الإرجاع الثاني",
+            List.of(new ReviewCorrectionRequest.FieldCorrection(requiredField, "ملاحظة ثانية")), version(id));
+        var returned = reader.find(id, creator, true).orElseThrow();
+        assertEquals("الإرجاع الثاني", returned.returnReason());
+        var events = returned.reviewHistory().stream()
+            .filter(h -> h.action().equals("RETURN_FOR_CORRECTION")).toList();
+        assertEquals(2, events.size());
+        assertEquals("ملاحظة ثانية", events.get(0).fieldCorrections().getFirst().remark());
+        assertEquals("ملاحظة أولى", events.get(1).fieldCorrections().getFirst().remark());
+
+        edits.edit(owner, new NoteDraftEditCommand(id, version(id), "final", false, false, indicators));
+        service.start(reviewerActor, id, version(id));
+        service.approve(reviewerActor, id, version(id));
+        var approved = reader.find(id, creator, true).orElseThrow();
+        assertEquals("APPROVED", approved.status().name());
+        assertNull(approved.returnReason());
+        assertEquals(2, approved.reviewHistory().stream()
+            .flatMap(h -> h.fieldCorrections().stream()).count());
     }
 
     @Test

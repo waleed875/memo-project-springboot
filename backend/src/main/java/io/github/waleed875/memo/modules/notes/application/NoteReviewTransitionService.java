@@ -6,7 +6,9 @@ import io.github.waleed875.memo.modules.masterdata.application.MasterDataOperati
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import io.github.waleed875.memo.modules.masterdata.application.UnauthenticatedMasterDataAccess;
 import io.github.waleed875.memo.sharedkernel.identity.MemoRole;
+import io.github.waleed875.memo.modules.notes.domain.ReviewCorrectionRequest;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -38,6 +40,19 @@ public final class NoteReviewTransitionService {
         gate.requireWritable();
         validateNoteId(noteId);
         repository.returnForCorrection(noteId, actor.id(), requiredReason(reason), expectedUpdatedAt);
+    }
+
+    public void returnWithFieldCorrections(UserProfile actor, UUID noteId,
+        String reason, List<ReviewCorrectionRequest.FieldCorrection> fields,
+        LocalDateTime expectedUpdatedAt) {
+        authorize(actor, false);
+        gate.requireWritable();
+        validateNoteId(noteId);
+        if (expectedUpdatedAt == null) {
+            throw new MasterDataOperationException("نسخة المذكرة مطلوبة عند تحديد بنود التصحيح.");
+        }
+        var correction = new ReviewCorrectionRequest(requiredReason(reason), fields);
+        repository.returnWithFieldCorrections(noteId, actor.id(), correction, expectedUpdatedAt);
     }
 
     public void approve(UserProfile actor, UUID noteId, LocalDateTime expectedUpdatedAt) {
