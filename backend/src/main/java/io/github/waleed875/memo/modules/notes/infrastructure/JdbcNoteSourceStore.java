@@ -1,6 +1,7 @@
 package io.github.waleed875.memo.modules.notes.infrastructure;
 
 import io.github.waleed875.memo.modules.notes.application.NoteAccessDenied;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException;
 import io.github.waleed875.memo.modules.notes.application.NoteCreateConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteSourceStore;
 import io.github.waleed875.memo.modules.notes.domain.NoteAttachment;
@@ -35,22 +36,35 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
         this.named = named;
     }
 
-    private record NoteScope(UUID companyId, String type, UUID owner) {}
+    private record NoteScope(UUID companyId, String type, UUID owner, String status) {}
 
     private NoteScope note(UUID id, UUID requester, boolean ownOnly, boolean lock) {
         String query = """
-            select n.company_id, nt.code, n.created_by
+            select n.company_id, nt.code, n.created_by, n.status
             from core.notes n join core.note_types nt on nt.id = n.note_type_id
             where n.id = ? and not n.is_deleted
             """ + (lock ? " for update of n" : "");
         List<NoteScope> rows = jdbc.query(query,
             (rs, row) -> new NoteScope(
                 rs.getObject(1, UUID.class), rs.getString(2),
-                rs.getObject(3, UUID.class)), id);
+                rs.getObject(3, UUID.class), rs.getString(4)), id);
         if (rows.isEmpty()) throw new NoteCreateConflict("المذكرة غير موجودة أو محذوفة.");
         NoteScope scope = rows.get(0);
         if (ownOnly && !requester.equals(scope.owner())) throw new NoteAccessDenied();
+        if (lock && ownOnly && !"DRAFT".equals(scope.status()) && !"RETURNED_FOR_CORRECTION".equals(scope.status()))
+            throw new NoteCreateConflict("لا يمكن تعديل مصدر المذكرة بعد إرسالها للتدقيق إلا بعد إعادتها للتصحيح.");
         return scope;
+    }
+
+    private void requireWriteRole(UUID actor, boolean ownOnly) {
+        var roles = jdbc.query("""
+            select r.code from auth.users u join auth.roles r on r.id=u.role_id
+            where u.id=? and u.is_active and not u.is_deleted and r.is_active
+            for share of u,r
+            """, (rs,row)->rs.getString(1), actor);
+        String expected = ownOnly ? "DATA_ENTRY" : "ADMIN";
+        if (roles.size()!=1 || !expected.equals(roles.getFirst()))
+            throw new MasterDataForbiddenException();
     }
 
     private UUID sourceId(UUID noteId) {
@@ -152,6 +166,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Transactional
     public void save(UUID noteId, UUID actor, boolean ownOnly, NoteSourceDraft draft) {
         // Must precede note FOR UPDATE and source-trigger link writes.
+        requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
         NoteScope scope = note(noteId, actor, ownOnly, true);
         if (!"ENTRY".equals(scope.type())) {
@@ -278,6 +293,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Override
     @Transactional
     public void remove(UUID noteId, UUID actor, boolean ownOnly) {
+        requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
         NoteScope scope = note(noteId, actor, ownOnly, true);
         if (!"ENTRY".equals(scope.type())) {
