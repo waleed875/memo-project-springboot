@@ -111,9 +111,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pg_dump --format=custom --no-owner --no-acl --file="$RUNNER_TEMP/memo-before-transfer.dump"
+          # Use PostgreSQL 16 tools from the service container, not runner PG17/18.
+          docker exec "${{ job.services.postgres.id }}" pg_dump -U postgres -d memo_legacy_parity --format=custom --no-owner --no-acl > "$RUNNER_TEMP/memo-before-transfer.dump"
           createdb memo_transfer_upgrade
-          pg_restore --exit-on-error --no-owner --no-acl --dbname=memo_transfer_upgrade "$RUNNER_TEMP/memo-before-transfer.dump"
+          docker exec -i "${{ job.services.postgres.id }}" pg_restore -U postgres --exit-on-error --no-owner --no-acl --dbname=memo_transfer_upgrade < "$RUNNER_TEMP/memo-before-transfer.dump"
           test "$(psql -X -At -d memo_transfer_upgrade -c "select to_regprocedure('core.entry_transfer_links_enabled()') is null")" = t
       - name: Commit transfer upgrade and race independent Spring writer transactions
         env:
@@ -135,7 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           createdb memo_transfer_recovery
-          pg_restore --exit-on-error --no-owner --no-acl --dbname=memo_transfer_recovery "$RUNNER_TEMP/memo-before-transfer.dump"
+          docker exec -i "${{ job.services.postgres.id }}" pg_restore -U postgres --exit-on-error --no-owner --no-acl --dbname=memo_transfer_recovery < "$RUNNER_TEMP/memo-before-transfer.dump"
           for db in memo_legacy_parity memo_transfer_recovery; do
             test "$(psql -X -At -d "$db" -c "select to_regprocedure('core.entry_transfer_links_enabled()') is null")" = t
           done
