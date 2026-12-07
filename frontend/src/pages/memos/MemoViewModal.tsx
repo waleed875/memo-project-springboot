@@ -6,6 +6,7 @@ import { calculateNoteDelay } from '../../utils/noteDelay';
 import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
 import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel } from '../../types/memo';
+import { canEditOwnDraft } from '../../services/ownerDraftEdit';
 
 interface MemoViewModalProps {
   isOpen: boolean;
@@ -15,7 +16,14 @@ interface MemoViewModalProps {
   onStatusChanged?: () => void;
 }
 
-export const MemoViewModal: React.FC<MemoViewModalProps> = ({
+// Each opening owns its detail, review-dialog and attachment state.
+// A slow response from a previously opened memo must never replace the next memo.
+export const MemoViewModal: React.FC<MemoViewModalProps> = (props) => {
+  if (!props.isOpen || !props.noteId) return null;
+  return <MemoViewContent key={props.noteId} {...props} />;
+};
+
+const MemoViewContent: React.FC<MemoViewModalProps> = ({
   isOpen,
   onClose,
   noteId,
@@ -569,7 +577,7 @@ export const MemoViewModal: React.FC<MemoViewModalProps> = ({
                     </button>
                   )}
 
-                  {canEdit && note.status !== 'APPROVED' && onEditNote && (
+                  {(import.meta.env.VITE_MEMO_BACKEND === 'spring' ? canEditOwnDraft(user?.role, user?.id, note) : canEdit && note.status !== 'APPROVED') && onEditNote && (
                     <button
                       type="button"
                       onClick={() => {

@@ -82,6 +82,31 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
                 "تغيرت الروابط منذ آخر تحميل؛ أعد تحميل المذكرة قبل حفظها.");
         }
         NoteDraftMetadata submittedMeta = command.metadata();
+        if (submittedMeta != null && submittedMeta.preserveCatalogIdentity()
+            && (!java.util.Objects.equals(submittedMeta.companyId(), existing.companyId())
+                || !java.util.Objects.equals(submittedMeta.noteTypeId(), existing.typeId())
+                || !java.util.Objects.equals(submittedMeta.factoryId(), existing.factoryId())
+                || !java.util.Objects.equals(submittedMeta.productionLineId(), existing.lineId()))) {
+            throw new NoteSaveValidationException(
+                "تغيير الشركة أو النوع أو المعمل أو الخط غير متاح في تعديل الرقم والتواريخ.");
+        }
+        if (submittedMeta != null && submittedMeta.preserveNoteType()
+            && !java.util.Objects.equals(submittedMeta.noteTypeId(), existing.typeId())) {
+            throw new NoteSaveValidationException(
+                "تغيير نوع المذكرة يتطلب معالجة تعريفات المؤشرات أولاً.");
+        }
+        if (submittedMeta != null && submittedMeta.compatibleTypeChangeOnly()) {
+            if (existing.status() != NoteStatus.DRAFT
+                || !java.util.Objects.equals(submittedMeta.companyId(), existing.companyId())
+                || !java.util.Objects.equals(submittedMeta.factoryId(), existing.factoryId())
+                || !java.util.Objects.equals(submittedMeta.productionLineId(), existing.lineId())
+                || Boolean.TRUE.equals(jdbc.queryForObject("""
+                    select is_loot or is_invoice from core.notes where id=?
+                    """, Boolean.class, command.noteId()))) {
+                throw new NoteSaveValidationException(
+                    "تغيير النوع متاح لمسودة غير مصنفة فقط دون تغيير المنشأة.");
+            }
+        }
         boolean changingIdentity = submittedMeta != null
             && (!submittedMeta.companyId().equals(existing.companyId())
                 || !submittedMeta.noteTypeId().equals(existing.typeId()));
@@ -136,6 +161,21 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
         for (var definition : definitions) {
             if (definition.isActive()) active.add(definition.fieldId());
         }
+        // Facility/type edits must not implicitly discard historical indicator
+        // values or accept a catalog that changed since the editor loaded.
+        if (submittedMeta != null && (submittedMeta.compatibleTypeChangeOnly()
+            || (submittedMeta.preserveNoteType() && !submittedMeta.preserveCatalogIdentity()))) {
+            Set<UUID> supplied = new HashSet<>();
+            for (var value : command.fieldValues()) supplied.add(value.fieldId());
+            List<UUID> historical = jdbc.query("""
+                select field_id from core.note_field_values
+                where note_id = ? order by field_id for update
+                """, (rs, row) -> rs.getObject(1, UUID.class), command.noteId());
+            if (!supplied.equals(active) || !active.containsAll(historical)) {
+                throw new NoteDraftEditConflict(
+                    "تعذر تغيير البيانات دون فقد بنود الفحص؛ تحقق من التعريفات الحالية.");
+            }
+        }
         // C# SaveNote filters incoming indicators by currently effective fields.
         List<NoteDraftEditCommand.IndicatorInput> values = command.fieldValues().stream()
             .filter(v -> v != null && active.contains(v.fieldId())).toList();
@@ -151,8 +191,13 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
             submittedMeta == null ? existing.arrivalAt() : submittedMeta.arrivalAt(),
             command.saveAsDraft(), command.markAllIndicatorsCorrect(), baseIndicators);
         NoteSavePolicy.validate(candidate, definitions, today);
-        NoteStatus status = NoteSavePolicy.calculateStatus(
-            definitions, baseIndicators, command.saveAsDraft());
+        // Saving correction progress must not hide the reviewer's reason or
+        // put the note back into the review queue. Only explicit resubmission
+        // clears the current return state (the original history is retained).
+        boolean preserveReturn = command.saveAsDraft()
+            && existing.status() == NoteStatus.RETURNED_FOR_CORRECTION;
+        NoteStatus status = preserveReturn ? NoteStatus.RETURNED_FOR_CORRECTION
+            : NoteSavePolicy.calculateStatus(definitions, baseIndicators, command.saveAsDraft());
         if (!command.saveAsDraft() && status == NoteStatus.DRAFT) {
             throw new NoteSaveValidationException(
                 "لا يمكن إرسال المذكرة قبل مراجعة جميع البنود الإلزامية.");
@@ -169,11 +214,13 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
         int updated = jdbc.update("""
             update core.notes
                set notes = ?, status = ?, reviewer_id = null,
-                   review_started_at = null, return_reason = null, updated_by = ?
+                   review_started_at = null,
+                   return_reason = case when ? then return_reason else null end,
+                   updated_by = ?
              where id = ? and not is_deleted and created_by = ?
                and updated_at = ?
                and status in ('DRAFT', 'RETURNED_FOR_CORRECTION')
-            """, command.notes(), status.name(), actor, command.noteId(), actor,
+            """, command.notes(), status.name(), preserveReturn, actor, command.noteId(), actor,
             command.expectedUpdatedAt());
         if (updated != 1) {
             throw new NoteDraftEditConflict("تغيرت حالة المذكرة أثناء الحفظ.");

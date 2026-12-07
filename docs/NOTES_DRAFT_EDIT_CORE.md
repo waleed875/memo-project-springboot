@@ -40,3 +40,7 @@ attachment metadata and rollback. Further gates: full migrations 001–070,
 original C# golden-master, concurrent updates vs note field admin changes,
 and actual React E2E. No merge to main, no production deploy and no edits to
 the original repository.
+
+## Correction progress refinement (MEMO-69C candidate)
+
+Saving an already returned note with `saveAsDraft=true` retains its `RETURNED_FOR_CORRECTION` status and `return_reason`; this deliberately refines the previous transition to DRAFT so reviewer guidance is not lost. Ordinary drafts are unchanged. Explicit resubmission clears the current reason, not its historical event. The owner, role, write gate, timestamp, transaction and audit checks remain mandatory. New PostgreSQL and full-schema regression tests accompany the candidate. See #73 and #74 for live acceptance; not yet merged.
