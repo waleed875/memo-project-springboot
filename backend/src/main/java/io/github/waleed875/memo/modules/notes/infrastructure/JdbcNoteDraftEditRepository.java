@@ -354,6 +354,7 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
             }
             for (UUID target : new TreeSet<>(desired)) {
                 if (previous.contains(target)) continue;
+                TransferLinkSourceGuard.requireCompatible(jdbc, command.noteId(), target);
                 int inserted = jdbc.update("""
                     insert into core.note_links(
                         source_note_id, related_note_id, created_by)
