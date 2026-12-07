@@ -498,6 +498,7 @@ export const ReportsHubPage: React.FC = () => {
                 الشركة {selectedReportKey === 'CompanyDetailed' ? '(مطلوبة)' : ''}
               </label>
               <select
+                aria-label="الشركة"
                 value={companyId}
                 onChange={(e) => setCompanyId(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -534,6 +535,7 @@ export const ReportsHubPage: React.FC = () => {
             <div>
               <label className="block font-semibold app-text-muted mb-1">أساس التاريخ</label>
               <select
+                aria-label="أساس التاريخ"
                 value={dateBasis}
                 onChange={(e) => setDateBasis(e.target.value as 'WritingDate' | 'ArrivalDate')}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -548,6 +550,7 @@ export const ReportsHubPage: React.FC = () => {
               <label className="block font-semibold app-text-muted mb-1">من تاريخ</label>
               <input
                 type="date"
+                aria-label="من تاريخ"
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -559,6 +562,7 @@ export const ReportsHubPage: React.FC = () => {
               <label className="block font-semibold app-text-muted mb-1">إلى تاريخ</label>
               <input
                 type="date"
+                aria-label="إلى تاريخ"
                 value={to}
                 onChange={(e) => setTo(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -570,6 +574,7 @@ export const ReportsHubPage: React.FC = () => {
               <label className="block font-semibold app-text-muted mb-1">تاريخ قطع الإدخال (اختياري)</label>
               <input
                 type="date"
+                aria-label="تاريخ قطع الإدخال"
                 value={entryCutoffDate}
                 onChange={(e) => setEntryCutoffDate(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
