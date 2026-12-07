@@ -55,6 +55,26 @@ public final class InternalDashboardQualityController {
             .body(service.read(actor,criteria,minSample));
     }
 
+    @GetMapping("/api/internal/dashboard/line-errors")
+    public ResponseEntity<io.github.waleed875.memo.modules.dashboard.application.DashboardLineErrors> lineErrors(
+        @RequestParam(required=false) String from,
+        @RequestParam(required=false) String to,
+        @RequestParam(required=false) String dateBasis,
+        @RequestParam(required=false) UUID companyId,
+        @RequestParam(required=false) UUID factoryId,
+        @RequestParam(required=false) UUID productionLineId,
+        @RequestParam(required=false) UUID noteTypeId,
+        @RequestParam(required=false) String status,
+        @RequestParam(required=false) String entryCutoffDate,
+        @RequestParam(defaultValue="1") int minSample,
+        HttpServletRequest request
+    ) {
+        var actor=sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        var criteria=new DashboardSummaryCriteria(date(from),date(to),dateBasis,companyId,factoryId,
+            productionLineId,noteTypeId,status,date(entryCutoffDate));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.lineErrors(actor,criteria,minSample));
+    }
+
     private static LocalDate date(String value) {
         if (value == null || value.isBlank()) return null;
         try { return LocalDate.parse(value); }
