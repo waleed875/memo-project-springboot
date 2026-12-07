@@ -421,7 +421,7 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
             <button
               type="button"
               onClick={() => void onDownload('xlsx')}
-              disabled={import.meta.env.VITE_MEMO_BACKEND === 'spring' || downloadBusy !== null}
+              disabled={downloadBusy !== null || (import.meta.env.VITE_MEMO_BACKEND === 'spring' && !reportDocData)}
               className="rounded-lg border app-border px-4 py-2 text-sm font-semibold app-text app-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {downloadBusy === 'xlsx' ? t('report.downloading') : t('report.downloadExcel')}

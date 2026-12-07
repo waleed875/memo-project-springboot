@@ -443,7 +443,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => window.print()}
-                disabled={spring || loadingData}
+                disabled={loadingData || (spring && !(companySpring && isAdmin && companyReportData))}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>🖨️</span>
@@ -452,7 +452,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportExcel}
-                disabled={spring || exporting !== null || loadingData}
+                disabled={exporting !== null || loadingData || (spring && !(selectedReportKey==='Duplicates' && currentPreview?.data || selectedReportKey==='CompanyDetailed' && isAdmin && companyReportData))}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>📊</span>

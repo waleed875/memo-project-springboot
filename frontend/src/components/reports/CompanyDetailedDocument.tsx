@@ -24,7 +24,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
 }) => {
   const { identity, issue, metrics, monthly, fieldErrors, factories } = data;
 
-  const formEfficiency = parseFormEfficiency(issue?.formEfficiencyIndex?.toString() ?? '100');
+  const formEfficiency = parseFormEfficiency(issue?.formEfficiencyIndex?.toString() ?? '');
   const mechanismEfficiency = metrics.linkEfficiencyPercentage ?? mechanismEfficiencyPercent(
     metrics.entryNotes ?? 0,
     metrics.unlinkedEntryNotes ?? 0
@@ -40,9 +40,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
     mechanismEfficiency
   );
 
-  const cleanReviewedRate = metrics.totalNotes > 0
-    ? ((metrics.cleanReviewedNotes ?? 0) / metrics.totalNotes) * 100
-    : null;
+  const cleanReviewedRate = metrics.cleanReviewedNotePercent;
 
   // Build Arabic institution lines
   const arLines = [
