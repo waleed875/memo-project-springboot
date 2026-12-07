@@ -217,6 +217,72 @@ class LegacyFullSchemaNoteCreateParityTest {
     }
 
     @Test
+    void lootCreateStoresLegacySourceAndReplaysWithoutDuplicatingIt() {
+        var base = command(true, false, List.of(), List.of());
+        var loot = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
+            base.notes(), null, List.of(), null, true, false);
+        assertEquals(loot.noteId(), service.create(actor, loot));
+        assertTrue(jdbc.queryForObject("select is_loot from core.notes where id=?", Boolean.class, loot.noteId()));
+        assertEquals("LOOT", jdbc.queryForObject("select source_type from core.note_sources where note_id=?", String.class, loot.noteId()));
+        assertEquals("غنائم ومستوردات", jdbc.queryForObject("""
+            select l.description from core.note_source_loot l
+            join core.note_sources s on s.id=l.source_id where s.note_id=?
+            """, String.class, loot.noteId()));
+        assertEquals(0, physicalLinks(loot.noteId()));
+        assertEquals(loot.noteId(), service.create(actor, loot));
+        assertEquals(1, count("core.note_sources", "note_id", loot.noteId()));
+        assertThrows(NoteCreateConflict.class, () -> service.create(actor, base));
+    }
+
+    @Test
+    void lootWithLinksAndInvoiceOnEntryAreRejectedAtomically() {
+        var base = command(true, false, List.of(exitTarget()), List.of());
+        var invalidLoot = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
+            base.notes(), null, base.relatedNoteIds(), null, true, false);
+        assertThrows(NoteSaveValidationException.class, () -> service.create(actor, invalidLoot));
+        assertNoCreatedSideEffects(invalidLoot);
+        var invalidInvoice = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
+            base.notes(), null, List.of(), null, false, true);
+        assertThrows(NoteSaveValidationException.class, () -> service.create(actor, invalidInvoice));
+        assertNoCreatedSideEffects(invalidInvoice);
+    }
+
+    private NoteCreateCommand invoice(String number, LocalDate date) {
+        var c = new NoteSaveCandidate(number, company, exitType, null, null, date, ARRIVAL,
+            true, false, List.of());
+        return new NoteCreateCommand(UUID.randomUUID(), UUID.randomUUID(), c,
+            "Invoice parity", null, List.of(), null, false, true);
+    }
+
+    @Test
+    void invoiceDuplicatesUseExactWritingDateAndPersistInvoiceFlag() {
+        var first = invoice("813001", WRITING);
+        var second = invoice("813001", WRITING.plusDays(1));
+        var duplicate = invoice("813001", WRITING);
+        assertEquals(first.noteId(), service.create(actor, first));
+        assertEquals(second.noteId(), service.create(actor, second));
+        assertTrue(jdbc.queryForObject("select is_invoice from core.notes where id=?", Boolean.class, first.noteId()));
+        assertTrue(jdbc.queryForObject("select is_invoice from core.notes where id=?", Boolean.class, second.noteId()));
+        assertThrows(NoteCreateConflict.class, () -> service.create(actor, duplicate));
+        assertNoCreatedSideEffects(duplicate);
+    }
+
+    @Test
+    void lootSourceAndReservationRollBackWhenAuditFails() {
+        var base = command(true, false, List.of(), List.of());
+        var loot = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
+            base.notes(), null, List.of(), null, true, false);
+        jdbc.execute("alter table audit.logs add constraint ck_loot_audit_reject check (action_type <> 'SAVE_INDICATORS') not valid");
+        try {
+            assertThrows(Exception.class, () -> service.create(actor, loot));
+            assertNoCreatedSideEffects(loot);
+            assertEquals(0, count("core.note_sources", "note_id", loot.noteId()));
+        } finally {
+            jdbc.execute("alter table audit.logs drop constraint if exists ck_loot_audit_reject");
+        }
+    }
+
+    @Test
     void fullSchemaRetainsIndicatorReasonAndReplayIdentity() {
         var original = allCorrect().getFirst();
         var c = command(true, false, List.of(), List.of(

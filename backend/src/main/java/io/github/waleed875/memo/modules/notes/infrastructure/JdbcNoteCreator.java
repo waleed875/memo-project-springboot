@@ -165,6 +165,12 @@ public class JdbcNoteCreator implements NoteCreator {
                     }
                 }
             }
+            // Preserve every existing reasonless/flagless fingerprint.
+            if (command.isLoot() || command.isInvoice()) {
+                put(data, "create-classification-v1");
+                data.writeBoolean(command.isLoot());
+                data.writeBoolean(command.isInvoice());
+            }
             data.flush();
             return HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray()));
@@ -291,13 +297,23 @@ public class JdbcNoteCreator implements NoteCreator {
             + "|" + candidate.noteTypeId().toString().replace("-", "")
             + "|" + datePart + "|" + numericValue;
         lock(key, 127);
+        if (command.isInvoice()) {
+            // Retain the annual lock as a common guard for ordinary notes,
+            // and acquire the original C# invoice-specific date lock.
+            String invoiceDate = candidate.writingDate() == null ? "invoicedate_none"
+                : candidate.writingDate().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            lock(candidate.companyId().toString().replace("-", "") + "|"
+                + candidate.noteTypeId().toString().replace("-", "") + "|" + invoiceDate + "|" + numericValue, 127);
+        }
 
         var params = new MapSqlParameterSource()
             .addValue("company", candidate.companyId())
             .addValue("type", candidate.noteTypeId())
             .addValue("numeric", numericValue, Types.BIGINT)
             .addValue("normalized", normalized)
-            .addValue("year", year, Types.INTEGER);
+            .addValue("year", year, Types.INTEGER)
+            .addValue("invoice", command.isInvoice())
+            .addValue("writing", candidate.writingDate(), Types.DATE);
         List<UUID> duplicateIds = named.query("""
             select id from core.notes
             where not is_deleted and company_id = :company and note_type_id = :type
@@ -305,6 +321,7 @@ public class JdbcNoteCreator implements NoteCreator {
                    and (:year is null or note_year = :year))
                 or (note_number_value is null and note_number_normalized = :normalized
                    and (:year is null or extract(year from writing_date)::int = :year)))
+              and (:invoice = false or writing_date is not distinct from :writing)
             order by created_at desc, id
             """, params, (rs, row) -> rs.getObject(1, UUID.class));
         if (resolution == null && !duplicateIds.isEmpty()) {
@@ -395,6 +412,12 @@ public class JdbcNoteCreator implements NoteCreator {
         // validation set; no stale preflight metadata is trusted.
         lock("note-type-fields:" + c.noteTypeId().toString().replace("-", ""), 712);
         requireActiveCatalog(c);
+        String type = jdbc.queryForObject("select code from core.note_types where id = ?", String.class, c.noteTypeId());
+        if ((command.isLoot() && !"ENTRY".equals(type))
+            || (command.isInvoice() && !"EXIT".equals(type))
+            || (command.isLoot() && !command.relatedNoteIds().isEmpty())) {
+            throw new NoteSaveValidationException("الغنائم لمذكرات الإدخال دون روابط، والفاتورة لمذكرات الإخراج فقط.");
+        }
         List<RequiredNoteField> definitions = definitions(c.noteTypeId());
         HashSet<UUID> activeIds = new HashSet<>();
         definitions.stream().filter(RequiredNoteField::isActive)
@@ -437,14 +460,27 @@ public class JdbcNoteCreator implements NoteCreator {
                 notes, status, created_by, updated_by,
                 attachment_file_name, attachment_content_type, attachment_data,
                 is_loot, is_invoice)
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, false)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, noteId, c.noteNumber(), c.noteTypeId(), c.companyId(),
             c.factoryId(), c.productionLineId(), c.writingDate(), c.arrivalAt(),
             normalized, numeric.getAsLong(),
             c.writingDate() == null ? null : c.writingDate().getYear(),
             command.notes(), status.name(), actor, actor,
             command.attachment() == null ? null : command.attachment().fileName(),
-            attachmentType, command.attachment() == null ? null : command.attachment().bytes());
+            attachmentType, command.attachment() == null ? null : command.attachment().bytes(),
+            command.isLoot(), command.isInvoice());
+
+        // Same atomic source record as legacy SaveNoteAsync for new loot notes.
+        if (command.isLoot()) {
+            UUID sourceId = jdbc.queryForObject("""
+                insert into core.note_sources(note_id, source_type, other_description, created_by)
+                values (?, 'LOOT', 'غنائم ومستوردات', ?) returning id
+                """, UUID.class, noteId, actor);
+            jdbc.update("""
+                insert into core.note_source_loot(source_id, description)
+                values (?, 'غنائم ومستوردات')
+                """, sourceId);
+        }
 
         for (var value : filtered.fieldValues()) {
             jdbc.update("""
@@ -495,9 +531,9 @@ public class JdbcNoteCreator implements NoteCreator {
             values (?, 'CREATE_NOTE', 'core', 'notes', ?, 'إنشاء مذكرة',
                     'null'::jsonb,
                     jsonb_build_object('noteNumber', ?, 'normalizedNumber', ?,
-                        'status', ?, 'operationId', cast(? as text)))
+                        'status', ?, 'operationId', cast(? as text), 'isLoot', ?, 'isInvoice', ?))
             """, actor, noteId, c.noteNumber(), normalized, status.name(),
-            operationId.toString());
+            operationId.toString(), command.isLoot(), command.isInvoice());
         jdbc.update("""
             insert into audit.logs(
                 user_id, action_type, schema_name, table_name, record_id,

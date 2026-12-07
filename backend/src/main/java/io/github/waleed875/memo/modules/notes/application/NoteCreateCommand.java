@@ -16,10 +16,18 @@ public record NoteCreateCommand(
     String notes,
     NoteAttachment attachment,
     List<UUID> relatedNoteIds,
-    NoteDuplicateResolution resolution
+    NoteDuplicateResolution resolution,
+    boolean isLoot,
+    boolean isInvoice
 ) {
     public NoteCreateCommand {
         relatedNoteIds = relatedNoteIds == null ? List.of() : List.copyOf(relatedNoteIds);
+    }
+
+    /** Existing seven-argument commands retain their original fingerprint and behavior. */
+    public NoteCreateCommand(UUID operationId, UUID noteId, NoteSaveCandidate candidate,
+        String notes, NoteAttachment attachment, List<UUID> relatedNoteIds, NoteDuplicateResolution resolution) {
+        this(operationId, noteId, candidate, notes, attachment, relatedNoteIds, resolution, false, false);
     }
 
     /** Existing six-argument commands keep identical default semantics. */
