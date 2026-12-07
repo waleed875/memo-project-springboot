@@ -47,6 +47,30 @@ class ReportCenterControllerTest {
                 .andExpect(jsonPath("$.republicNameArabic").value("الجمهورية العربية السورية"));
         }
     }
+    @Test void tabularPreviewUsesExactCatalogKeysAndValidatedScope() throws Exception {
+        String path="/api/reports/MemoLogExport/data";
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
+        actor("DATA_ENTRY");
+        mvc.perform(post(path).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/reports/unknown/data").with(csrf()).contentType("application/json").content("{}")).andExpect(status().isNotFound());
+        mvc.perform(post("/api/reports/CompanyDetailed/data").with(csrf()).contentType("application/json").content("{}")).andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content("{\"from\":\"2026-12-01\",\"to\":\"2026-11-01\"}"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(reader);
+        when(reader.read(eq(id),any(ReportMeta.class),any(ReportFilter.class))).thenAnswer(inv->{
+            ReportMeta report=inv.getArgument(1);
+            return new ReportTable(report.key(),report.title(),java.util.List.of(new ReportTable.Column("note_number","note_number","رقم المذكرة","String")),
+                java.util.List.of(java.util.Map.of("note_number","0012")),1);
+        });
+        mvc.perform(post(path).with(csrf()).contentType("application/json").content("{\"from\":\"2026-11-01\",\"to\":\"2026-11-30\",\"dateBasis\":\"ArrivalDate\"}"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.reportKey").value("MemoLogExport"))
+            .andExpect(jsonPath("$.rows[0].note_number").value("0012")).andExpect(jsonPath("$.rowCount").value(1));
+        verify(reader).read(eq(id),argThat(meta->meta.key().equals("MemoLogExport")),
+            argThat(filter->"ArrivalDate".equals(filter.dateBasis())&&java.time.LocalDate.of(2026,11,30).equals(filter.to())));
+    }
+    
     @Test void writesRequireCsrfAdminAndRejectOversizedFieldsOrStaleRevision() throws Exception {
         actor("DATA_ENTRY");
         mvc.perform(put(PATH).with(csrf()).contentType("application/json").content("{}")).andExpect(status().isForbidden());
