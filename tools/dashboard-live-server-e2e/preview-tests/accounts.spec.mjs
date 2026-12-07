@@ -1,3 +1,4 @@
+import { verifyReportIdentity } from './report-identity.mjs';
 import { test, expect } from '@playwright/test';
 import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
 import { seedMasterCatalog, verifyMasterCatalog, verifyGuestCatalog } from './master-catalog.mjs';
@@ -180,6 +181,7 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyGuestCatalog(browser, catalog);
     await verifyAnalyticsAdmin(page, catalog);
     await verifyAnalyticsDenied(entry, 'DATA_ENTRY');
+    await verifyReportIdentity(page, entry, browser);
     const reviewNotes = await seedReviewNotes(page, entry, catalog);
     await verifyReviewHome(page, 'ADMIN', reviewNotes);
     await verifyReviewHome(entry, 'DATA_ENTRY', reviewNotes);
