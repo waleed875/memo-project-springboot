@@ -5,6 +5,8 @@ import type { DuplicateClassification, NoteDuplicateModel } from '../../types/me
 
 interface DuplicateResolutionModalProps {
   isOpen: boolean;
+  noCreateOnly?: boolean;
+  busy?: boolean;
   onClose: () => void;
   currentNote: {
     noteNumber: string;
@@ -28,6 +30,8 @@ interface DuplicateResolutionModalProps {
 
 export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> = ({
   isOpen,
+  noCreateOnly = false,
+  busy = false,
   onClose,
   currentNote,
   duplicates,
@@ -37,21 +41,21 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
     duplicates[0]?.noteId || ''
   );
   const [classification, setClassification] = useState<DuplicateClassification>(
-    'COMPANY_DUPLICATE_NUMBER'
+    noCreateOnly ? 'COMPANY_RESEND' : 'COMPANY_DUPLICATE_NUMBER'
   );
   const [reason, setReason] = useState<string>(currentNote.duplicateReason || '');
 
   const selectedDuplicate = duplicates.find((d) => d.noteId === selectedDuplicateId) || duplicates[0];
 
   const handleApply = () => {
-    if (!selectedDuplicate) return;
+    if (!selectedDuplicate || busy || (noCreateOnly && classification === 'COMPANY_DUPLICATE_NUMBER')) return;
     onApplyDecision(classification, selectedDuplicate.noteId, reason);
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => { if (!busy) onClose(); }}
       title="معالجة المذكرة المكررة (مطابقة السجلات)"
       maxWidth="6xl"
     >
@@ -235,11 +239,13 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
           <div className="text-xs font-bold text-slate-200">حدد الإجراء والسبب المعتمد لهذا التكرار:</div>
 
-          <div className="space-y-2.5">
+          {noCreateOnly && <p className="text-xs text-amber-300">يمكن الآن تسجيل إعادة الإرسال أو محاولة الإدخال دون إنشاء مذكرة. حفظ مذكرة مستقلة برقم مكرر سيُتاح بعد استكمال مسار الإنشاء.</p>}
+          <fieldset disabled={busy} className="space-y-2.5">
             <label className="flex items-start gap-2.5 cursor-pointer p-2.5 rounded-xl border border-slate-800 hover:bg-slate-800/40">
               <input
                 type="radio"
                 name="decisionClassification"
+                disabled={noCreateOnly}
                 checked={classification === 'COMPANY_DUPLICATE_NUMBER'}
                 onChange={() => setClassification('COMPANY_DUPLICATE_NUMBER')}
                 className="mt-0.5 accent-teal-500"
@@ -289,10 +295,10 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
                 </span>
               </div>
             </label>
-          </div>
+          </fieldset>
 
           {/* Reason Input */}
-          <div className="pt-2 border-t border-slate-800">
+          {!noCreateOnly && <div className="pt-2 border-t border-slate-800">
             <label className="block text-xs font-semibold text-slate-300 mb-1">
               ملاحظة أو تبرير مدخل البيانات للقرار:
             </label>
@@ -303,13 +309,14 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
               placeholder="اكتب توضيحاً موجزاً..."
               className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
             />
-          </div>
+          </div>}
         </div>
 
         {/* Footer */}
         <div className="flex items-center justify-between pt-3 border-t border-slate-800">
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
           >
@@ -317,7 +324,7 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
           </button>
           <button
             type="button"
-            disabled={!selectedDuplicate}
+            disabled={!selectedDuplicate || busy || (noCreateOnly && classification === 'COMPANY_DUPLICATE_NUMBER')}
             onClick={handleApply}
             className="rounded-lg bg-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-teal-500 disabled:opacity-40 transition-all cursor-pointer"
           >

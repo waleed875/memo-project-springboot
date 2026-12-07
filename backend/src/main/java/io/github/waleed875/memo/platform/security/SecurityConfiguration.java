@@ -83,6 +83,7 @@ public class SecurityConfiguration {
             // Explicit stable-ID create command; NOT legacy POST /api/notes.
             // CSRF still applies and the application service checks live role.
             .requestMatchers(HttpMethod.POST, "/api/internal/notes").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/internal/notes/duplicates/decision").permitAll()
             // Narrow edit commands. Legacy PUT /api/notes/{id} remains denied.
             .requestMatchers(HttpMethod.PUT,
                 "/api/internal/notes/{id}/draft",

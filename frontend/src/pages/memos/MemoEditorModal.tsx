@@ -57,12 +57,13 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const basicCreate = import.meta.env.VITE_MEMO_BACKEND === 'spring' && !noteId;
   const createAttempt = useRef<BasicCreateAttempt | null>(null);
   const createInFlight = useRef(false);
+  const [decisionUncertain, setDecisionUncertain] = useState(false);
   const [loadedFieldType, setLoadedFieldType] = useState<string | null>(null);
   const [fieldLoadFailed, setFieldLoadFailed] = useState(false);
   const [lookupRetry, setLookupRetry] = useState(0);
   const requestClose = () => {
     if (createInFlight.current || saving) return;
-    if (basicCreate && createAttempt.current && !window.confirm('نتيجة الحفظ غير مؤكدة. تحقق من سجل المذكرات قبل إعادة الإدخال. هل تريد الإغلاق؟')) return;
+    if (basicCreate && (createAttempt.current || decisionUncertain) && !window.confirm('نتيجة الحفظ غير مؤكدة. تحقق من سجل المذكرات قبل إعادة الإدخال. هل تريد الإغلاق؟')) return;
     onClose();
   };
 
@@ -221,7 +222,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         if (!active) return;
         setDuplicatesList(dups || []);
         if (dups && dups.length > 0) {
-          setDuplicateWarning(basicCreate ? `تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة. معالجة التكرار غير متاحة بعد.` : `تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة في النظام. يرجى تدوين سبب الاستمرار أدناه.`);
+          setDuplicateWarning(basicCreate ? `تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة. اختر مقارنة المذكرات لتسجيل قرار التكرار.` : `تنبيه: يوجد ${dups.length} مذكرة بنفس الرقم والشركة في النظام. يرجى تدوين سبب الاستمرار أدناه.`);
         } else {
           setDuplicateWarning(null);
         }
@@ -238,7 +239,34 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     customReason?: string
   ) => {
     if (basicCreate) {
-      setError('معالجة التكرار غير متاحة بعد في مسار الإنشاء الأساسي.');
+      if (createInFlight.current || createAttempt.current || decisionUncertain || saving) return;
+      if (classification === 'COMPANY_DUPLICATE_NUMBER' || !duplicatesList.some(d => d.noteId === matchedNoteId)) {
+        setError('يجب اختيار تصنيف مدعوم ومذكرة مطابقة من القائمة الحالية.');
+        return;
+      }
+      createInFlight.current = true;
+      setSaving(true);
+      setError(null);
+      try {
+        const result = await api.recordDuplicateDecision({
+          classification, matchedNoteId, noteNumber: noteNumber.trim(), companyId, noteTypeId,
+          factoryId: factoryId || null, productionLineId: productionLineId || null,
+          writingDate: writingDate || null,
+          isInvoice: noteTypes.find(t => t.id === noteTypeId)?.code === 'EXIT' && isInvoice,
+        });
+        setShowDuplicateResolution(false);
+        alert(result.message);
+        onSaved();
+        onClose();
+      } catch (err: unknown) {
+        const explicitRejection = err instanceof ApiRequestError && err.kind === 'http' && [400,401,403,409].includes(err.status ?? 0);
+        if (!explicitRejection) setDecisionUncertain(true);
+        setShowDuplicateResolution(false);
+        setError(explicitRejection ? err.message : 'نتيجة تسجيل القرار غير مؤكدة. تحقق من سجل العمليات قبل إعادة الإدخال. لن تُعاد المحاولة تلقائياً.');
+      } finally {
+        createInFlight.current = false;
+        setSaving(false);
+      }
       return;
     }
     if (customReason) {
@@ -283,6 +311,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   useEffect(() => {
     if (!isOpen || !noteId) {
       createAttempt.current = null;
+      setDecisionUncertain(false);
       if (!retainForNext) {
         const defs = getDefaultDates();
         setNoteNumber('');
@@ -426,6 +455,11 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
 
     if (writingDate && arrivalAt < writingDate) {
       setError('تاريخ كتابة المذكرة لا يمكن أن يكون أحدث من تاريخ الورود.');
+      return;
+    }
+
+    if (basicCreate && decisionUncertain) {
+      setError('تحقق من سجل العمليات قبل بدء عملية حفظ جديدة.');
       return;
     }
 
@@ -616,7 +650,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                 </svg>
                 <span>{duplicateWarning}</span>
               </div>
-              {!basicCreate && duplicatesList.length > 0 && (
+              {duplicatesList.length > 0 && !decisionUncertain && !createAttempt.current && (
                 <button
                   type="button"
                   onClick={() => setShowDuplicateResolution(true)}
@@ -968,13 +1002,13 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
             </div>
 
             {/* Duplicate Reason input if duplicate is detected or already has value */}
-            {(duplicateWarning || duplicateReason) && (
+            {!basicCreate && (duplicateWarning || duplicateReason) && (
               <div className="md:col-span-3 rounded-xl border border-amber-500/40 bg-amber-950/20 p-3.5 space-y-2">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label className="block text-xs font-bold text-amber-300">
                     سبب الاستمرار رغم تكرار رقم المذكرة مع نفس الشركة *
                   </label>
-                  {!basicCreate && duplicatesList.length > 0 && (
+                  {duplicatesList.length > 0 && !decisionUncertain && !createAttempt.current && (
                     <button
                       type="button"
                       onClick={() => setShowDuplicateResolution(true)}
@@ -1285,6 +1319,8 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     {showDuplicateResolution && (
       <DuplicateResolutionModal
         isOpen={showDuplicateResolution}
+        noCreateOnly={basicCreate}
+        busy={saving}
         onClose={() => setShowDuplicateResolution(false)}
         currentNote={{
           noteNumber: noteNumber.trim(),
