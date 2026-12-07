@@ -112,7 +112,7 @@ public class NoteSourceController {
                     }
                 }
                 invoices.add(new NoteSourceDraft.Invoice(
-                    invoice.invoiceNumber(), date, invoice.destination(), attachment));
+                    invoice.invoiceNumber(), date, invoice.destination(), attachment, invoice.id()));
             }
         }
         service.save(actor(request), id, new NoteSourceDraft(
