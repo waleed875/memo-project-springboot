@@ -94,7 +94,8 @@ public class SecurityConfiguration {
             // These exact routes enforce session and current DB ownership in the attachment service.
             .requestMatchers(HttpMethod.GET,
                 "/api/internal/notes/{id}/attachments",
-                "/api/internal/notes/{id}/attachments/{attachmentId}").permitAll()
+                "/api/internal/notes/{id}/attachments/{attachmentId}",
+                "/api/internal/notes/{id}/source/invoices/{invoiceId}/attachment").permitAll()
             .requestMatchers(HttpMethod.POST,
                 "/api/internal/notes/{id}/admin/attachments",
                 "/api/internal/notes/{id}/admin/attachments/batch",

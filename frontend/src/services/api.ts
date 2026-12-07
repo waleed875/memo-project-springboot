@@ -652,6 +652,7 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     return requestJson<{ message: string }>(`/api/notes/${id}/source${query}`, { method: 'DELETE' })
   },
   getNoteSourceInvoiceAttachmentUrl(id: string, invoiceId: string, download = false): string {
+    if (import.meta.env.VITE_MEMO_BACKEND === 'spring') return `/api/internal/notes/${encodeURIComponent(id)}/source/invoices/${encodeURIComponent(invoiceId)}/attachment`
     return `/api/notes/${id}/source/invoices/${invoiceId}/attachment${download ? '?download=true' : ''}`
   },
   getAttachmentUrl(id: string, attachmentId?: string, download = false): string {
@@ -667,8 +668,10 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     const base = import.meta.env.VITE_MEMO_BACKEND === 'spring' ? '/api/internal/notes' : '/api/notes'
     return requestJson<NoteAttachmentModel[]>(`${base}/${encodeURIComponent(id)}/attachments`)
   },
-  async getPdfPreview(id: string, attachmentId: string, signal: AbortSignal): Promise<Blob> {
-    const url = `/api/internal/notes/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}?preview=true`
+  async getPdfPreview(id: string, attachmentId: string, signal: AbortSignal, invoice = false): Promise<Blob> {
+    const url = invoice
+      ? `/api/internal/notes/${encodeURIComponent(id)}/source/invoices/${encodeURIComponent(attachmentId)}/attachment?preview=true`
+      : `/api/internal/notes/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}?preview=true`
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal })
     if (!response.ok) {
       if (response.status === 401 || response.status === 403 || response.status === 404) {
