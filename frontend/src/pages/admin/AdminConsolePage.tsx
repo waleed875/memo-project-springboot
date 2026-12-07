@@ -74,7 +74,7 @@ export const AdminConsolePage: React.FC = () => {
   const loadingLogs=activeTab==='audit'&&!currentAudit;
 
   // System Mode state
-  const [systemMode, setSystemMode] = useState<string>('SERVER');
+  const [systemMode, setSystemMode] = useState<string>('');
   const [loadingMode, setLoadingMode] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
 
@@ -97,8 +97,9 @@ export const AdminConsolePage: React.FC = () => {
     setLoadingMode(true);
     try {
       const res = await api.getSystemMode();
-      setSystemMode(res.mode);
+      setSystemMode(res.mode === 'SERVER' || res.mode === 'LOCAL_READONLY' ? res.mode : '');
     } catch (err) {
+      setSystemMode('');
       console.error('Failed to load system mode', err);
     } finally {
       setLoadingMode(false);
@@ -208,6 +209,7 @@ export const AdminConsolePage: React.FC = () => {
 
   // Change System Mode
   const handleChangeSystemMode = async (targetMode: 'SERVER' | 'LOCAL_READONLY') => {
+    if (isSpringBackend || !systemMode || loadingMode) return;
     if (!window.confirm(`هل أنت متأكد من تحويل وضع تشغيل النظام إلى: ${targetMode === 'SERVER' ? 'الوضع الكامل (خادم)' : 'وضع القراءة فقط'}؟`)) return;
     setChangingMode(true);
     try {
@@ -548,12 +550,14 @@ export const AdminConsolePage: React.FC = () => {
                   {loadingMode
                     ? 'جارٍ التحقق...'
                     : systemMode === 'SERVER'
-                    ? 'خادم رئيسي (كامل الصلاحيات)'
-                    : 'قراءة فقط (Read-Only)'}
+                    ? (isSpringBackend ? 'خادم (الوضع المضبوط)' : 'خادم رئيسي (كامل الصلاحيات)')
+                    : systemMode === 'LOCAL_READONLY' ? 'قراءة فقط (Read-Only)' : 'تعذر تحديد الوضع'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                {systemMode === 'SERVER' ? (
+                {isSpringBackend ? (
+                  <button type="button" onClick={loadSystemMode} disabled={loadingMode} className="central-btn">تحديث الحالة</button>
+                ) : !systemMode || loadingMode ? null : systemMode === 'SERVER' ? (
                   <button
                     type="button"
                     onClick={() => handleChangeSystemMode('LOCAL_READONLY')}
@@ -576,8 +580,10 @@ export const AdminConsolePage: React.FC = () => {
             </div>
 
             <div className="text-xs space-y-2 text-slate-500 dark:text-slate-400 pt-2">
+              {isSpringBackend ? <p role="status">يعرض هذا القسم الوضع المضبوط وفق حارس البيانات الأساسية. التبديل من الواجهة غير متاح حتى اكتمال إنفاذ القراءة فقط على جميع عمليات الكتابة.</p> : <>
               <p>• <strong>الوضع الكامل (SERVER):</strong> يسمح لكافة المستخدمين بإدخال المذكرات، رفع المرفقات، المراجعة والاعتماد وفق صلاحياتهم.</p>
               <p>• <strong>وضع القراءة فقط (LOCAL_READONLY):</strong> يمنع أي عمليات كتابة أو تعديل ويحمي البيانات من أي تغيير، ومناسب لفترات الجرد أو الترحيل.</p>
+              </>}
             </div>
           </div>
         </div>
