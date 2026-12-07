@@ -76,6 +76,23 @@ class ReportCenterControllerTest {
             .andExpect(jsonPath("$.identity.republicNameArabic").value("الجمهورية العربية السورية"));
     }
 
+    @Test void duplicateExcelReusesAuthorizedPreviewAndReturnsActualWorkbook() throws Exception {
+        String path="/api/reports/Duplicates/export/excel";
+        actor("DATA_ENTRY");
+        mvc.perform(post(path).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+        verifyNoInteractions(reader);
+        when(reader.read(eq(id),any(ReportMeta.class),any(ReportFilter.class))).thenReturn(
+            new ReportTable("Duplicates","Test",java.util.List.of(new ReportTable.Column("affected_note_number","affected_note_number","رقم المذكرة","String")),
+                java.util.List.of(java.util.Map.of("affected_note_number","0012")),1));
+        var response=mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("Content-Disposition","attachment; filename=\"Duplicates.xlsx\""))
+            .andExpect(content().contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .andReturn().getResponse().getContentAsByteArray();
+        org.junit.jupiter.api.Assertions.assertTrue(response.length>2 && response[0]=='P' && response[1]=='K');
+        verify(reader).read(eq(id),argThat(meta->meta.key().equals("Duplicates")),any(ReportFilter.class));
+    }
+
     @Test void tabularPreviewUsesExactCatalogKeysAndValidatedScope() throws Exception {
         String path="/api/reports/MemoLogExport/data";
         when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
