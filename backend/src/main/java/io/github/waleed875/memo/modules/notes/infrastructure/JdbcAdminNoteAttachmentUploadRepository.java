@@ -121,6 +121,23 @@ public class JdbcAdminNoteAttachmentUploadRepository
         return new UploadResult(attachmentId, nextVersion, contentType, bytes.length);
     }
 
+    @Override
+    @Transactional
+    public List<UploadResult> uploadBatch(UUID noteId, LocalDateTime expectedUpdatedAt,
+            List<NoteAttachment> attachments, UUID actorId) {
+        // Outer transaction covers ALL appends, primary updates and audit events.
+        // The note row remains locked through the whole batch; no partial commit.
+        io.github.waleed875.memo.modules.notes.application.AdminNoteAttachmentUploadService.validateBatch(attachments);
+        var results = new java.util.ArrayList<UploadResult>();
+        LocalDateTime revision = expectedUpdatedAt;
+        for (NoteAttachment attachment : attachments) {
+            UploadResult result = upload(noteId, revision, attachment, actorId);
+            results.add(result);
+            revision = result.updatedAt();
+        }
+        return List.copyOf(results);
+    }
+
     private void requireActiveAdmin(UUID actorId) {
         List<String> roles = jdbc.query("""
             select r.code from auth.users u
