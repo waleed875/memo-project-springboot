@@ -64,7 +64,11 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       // Select the populated company using the shared filter bar.
       const selected = page.locator('select').filter({ has: page.locator('option[value="' + catalog.company.id + '"]') }).first();
       await selected.selectOption(catalog.company.id);
-      await expect(page.getByText('يعرض الرسم حجم المذكرات من اللقطة الحالية؛ تفاصيل الجودة الشهرية غير متاحة بعد في نسخة Spring Boot.')).toBeVisible();
+      const monthlyTable=page.getByRole('table',{name:'الجودة الشهرية حسب الفترة'});
+      await expect(monthlyTable.getByRole('rowheader',{name:'2026/11',exact:true})).toBeVisible();
+      const monthly=await json(page,'/api/internal/dashboard/company-monthly?companyId='+catalog.company.id+'&dateBasis=WritingDate');
+      expect(monthly).toHaveLength(1);
+      expect(monthly[0]).toMatchObject({totalNotes:2,itemQualityPercentage:null,cleanReviewedNotePercent:null});
       await tabs.getByRole('tab').nth(3).click();
       await expect(page.getByText('طابور التدقيق التحليلي غير متاح بعد في نسخة Spring Boot. استخدم طابور التدقيق من القائمة الرئيسية.')).toBeVisible();
       expect(unexpected).toEqual([]);
@@ -88,7 +92,7 @@ export async function verifyAnalyticsDenied(ownerPage, role) {
       if (path === snapshotPath || path === lookupsPath) requests.push(path);
     });
     try {
-      for (const path of [snapshotPath, lookupsPath]) {
+      for (const path of [snapshotPath, lookupsPath, '/api/internal/dashboard/company-monthly']) {
         expect((await page.request.get(path)).status(), path).toBe(role === 'GUEST' ? 401 : 403);
       }
       for (const view of ['analytics', 'central']) {
