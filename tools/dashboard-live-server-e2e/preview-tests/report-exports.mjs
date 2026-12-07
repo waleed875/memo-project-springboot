@@ -63,6 +63,28 @@ export async function verifyReportExports(admin, entry, browser, fixtures) {
       const pdfBytes=await readFile(await downloadedPdf.path());
       expect(pdfBytes.subarray(0,5).toString()).toBe('%PDF-');
       expect(pdfBytes.length).toBeGreaterThan(1000);
+      const wordPath='/api/dashboard/company-report.docx?'+query+'&formEfficiency=0';
+      expect((await guest.request.get(wordPath)).status()).toBe(401);
+      expect((await entry.request.get(wordPath)).status()).toBe(403);
+      const officialWord=await page.request.get(wordPath);
+      expect(officialWord.status()).toBe(200);
+      expect(officialWord.headers()['content-type']).toContain('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      const wordBytes=await officialWord.body();
+      expect(wordBytes.subarray(0,2).toString()).toBe('PK');
+      expect(wordBytes.includes(Buffer.from('word/document.xml'))).toBe(true);
+      const companyReport=catalog.find(r=>r.key==='CompanyDetailed');
+      await page.getByRole('button').filter({has:page.getByRole('heading',{name:companyReport.title,exact:true})}).click();
+      await page.getByLabel('الشركة',{exact:true}).selectOption(company.id);
+      const wordButton=page.getByRole('button',{name:/تصدير Word/});
+      await expect(wordButton).toBeEnabled();
+      const wordDownload=page.waitForEvent('download');
+      await wordButton.click();
+      const downloadedWord=await wordDownload;
+      expect(downloadedWord.suggestedFilename()).toMatch(/company-report\.docx$/);
+      const actualWord=await readFile(await downloadedWord.path());
+      expect(actualWord.subarray(0,2).toString()).toBe('PK');
+      expect(actualWord.includes(Buffer.from('word/footer1.xml'))).toBe(true);
+
     } finally {
       if(popup)await popup.close();
       await page.close();

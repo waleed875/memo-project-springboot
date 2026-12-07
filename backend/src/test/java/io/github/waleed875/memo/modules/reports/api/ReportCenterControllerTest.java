@@ -28,6 +28,7 @@ class ReportCenterControllerTest {
     @MockitoBean CompanyDetailedReportReader companyReader;
     @MockitoBean MemoLogDatasetReader memoLogReader;
     @MockitoBean ReportPdfRenderer pdfRenderer;
+    @MockitoBean ReportWordRenderer wordRenderer;
     private final UUID id=UUID.randomUUID();
     private static final String PATH="/api/reports/identity-settings";
     private void actor(String role) {
@@ -76,6 +77,31 @@ class ReportCenterControllerTest {
             .andExpect(jsonPath("$.companyId").value(company.toString()))
             .andExpect(jsonPath("$.issue.formEfficiencyIndex").value(0))
             .andExpect(jsonPath("$.identity.republicNameArabic").value("الجمهورية العربية السورية"));
+    }
+
+    @Test void wordDownloadRequiresAdminAndUsesSameOfficialReport() throws Exception {
+        String path="/api/dashboard/company-report.docx";
+        UUID company=UUID.randomUUID();
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(path).param("companyId",company.toString())).andExpect(status().isUnauthorized());
+        actor("DATA_ENTRY");
+        mvc.perform(get(path).param("companyId",company.toString())).andExpect(status().isForbidden());
+        actor("ADMIN");
+        mvc.perform(get(path)).andExpect(status().isBadRequest());
+        verifyNoInteractions(companyReader,wordRenderer);
+        when(companyReader.read(eq(id),any(ReportFilter.class),any(CompanyDetailedReport.Issue.class)))
+            .thenAnswer(inv->{
+                ReportFilter filter=inv.getArgument(1);
+                CompanyDetailedReport.Issue issue=inv.getArgument(2);
+                return new CompanyDetailedReport(company,"Test","Memo","Scope",null,0,filter.from(),filter.to(),
+                    filter.dateBasis(),filter.entryCutoffDate(),null,issue,ReportIdentity.defaults(),java.util.List.of(),java.util.List.of(),java.util.List.of());
+            });
+        when(wordRenderer.render(any(CompanyDetailedReport.class))).thenReturn(new byte[]{'P','K',3,4});
+        mvc.perform(get(path).param("companyId",company.toString()).param("from","2026-11-01").param("to","2026-11-30").param("formEfficiency","0"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("Content-Disposition","attachment; filename=\"CompanyDetailed-2026-11-01-2026-11-30.docx\""))
+            .andExpect(content().contentType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
+        verify(wordRenderer).render(argThat(report->company.equals(report.companyId())&&java.math.BigDecimal.ZERO.equals(report.issue().formEfficiencyIndex())));
     }
 
     @Test void pdfDownloadUsesAuthorizedScopeCsrfAndCorrectMime() throws Exception {

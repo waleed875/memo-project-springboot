@@ -170,6 +170,27 @@ class LegacyFullSchemaReportTableTest {
         assertEquals(report.identity().defaultCity(),report.issue().city());
         assertEquals(report.identity().issuingEntityName(),report.issue().issuerName());
         assertEquals("10",report.issue().letterNumber());
+        var wordBytes=new OoxmlReportWordRenderer().render(report);
+        var parts=new java.util.HashMap<String,String>();
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(wordBytes))){
+            for(var entry=zip.getNextEntry();entry!=null;entry=zip.getNextEntry()){
+                var xml=zip.readAllBytes();
+                javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new java.io.ByteArrayInputStream(xml));
+                parts.put(entry.getName(),new String(xml,java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }catch(Exception ex){throw new AssertionError("Invalid DOCX package",ex);}
+        assertEquals(6,parts.size());
+        String document=parts.get("word/document.xml");
+        assertTrue(document.contains("w:orient=\"landscape\""));
+        assertTrue(document.contains("<w:bidiVisual/>"));
+        assertTrue(document.contains("كفاءة النموذج (يدوي)"));
+        assertTrue(document.contains(">0</w:t>"));
+        assertTrue(document.contains(report.identity().republicNameArabic()));
+        assertTrue(document.contains("التطور الشهري"));
+        assertTrue(document.contains("أداء المصانع"));
+        assertTrue(parts.get("word/footer1.xml").contains("NUMPAGES"));
+        assertFalse(parts.get("word/_rels/document.xml.rels").contains("TargetMode=\"External\""));
+
         var html=new ReportHtmlService().company(report);
         assertTrue(html.contains("dir=\"rtl\""));
         assertTrue(html.contains("مؤشر كفاءة الآليات"));
