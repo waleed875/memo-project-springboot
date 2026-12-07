@@ -152,8 +152,8 @@ class LegacyFullSchemaNoteLinkSyncTest {
         UUID unlinked=entry(), lostCounterpart=entry();
         UUID x1=exit(), x2=exit(), t1=note(company,transferType,false),
             late=note(company,transferType,false), deleted=note(company,transferType,false);
-        java.time.LocalDate today=jdbc.queryForObject("select current_date",java.time.LocalDate.class);
-        jdbc.update("update core.notes set arrival_at=? where id=?",today.plusDays(1),late);
+        java.time.LocalDate today=jdbc.queryForObject("select current_date - 1",java.time.LocalDate.class);
+        jdbc.update("update core.notes set arrival_at=?, writing_date=? where company_id=? and id<>?",today,today,company,late);
         repository.sync(command(exitOnly,x1),admin);
         repository.sync(command(mixed,x2),admin);
         String v2="select * from reporting.fn_company_metrics_v2(?,?,?)";
