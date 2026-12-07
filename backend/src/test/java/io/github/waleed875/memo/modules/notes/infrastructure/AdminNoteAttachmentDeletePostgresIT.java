@@ -124,6 +124,27 @@ class AdminNoteAttachmentDeletePostgresIT {
             Integer.class, id);
     }
 
+    @Test void ownerDeleteRequiresEditableOwnedNoteAndPreservesStatus() {
+        UUID id = note("DRAFT");
+        UUID file = attach(id, "old.pdf", "2026-11-20T09:00:00Z");
+        UUID other = note("DRAFT");
+        UUID foreign = attach(other, "old.pdf", "2026-11-20T09:00:00Z");
+        assertThrows(NoteAttachmentNotFound.class, () -> repository.deleteOwned(id, foreign, version(id), ENTRY));
+        assertThrows(NoteDraftEditConflict.class, () -> repository.deleteOwned(id, file, version(id).minusSeconds(1), ENTRY));
+        assertThrows(MasterDataForbiddenException.class, () -> repository.deleteOwned(id, file, version(id), ADMIN));
+        jdbc.update("update core.notes set created_by=? where id=?", ADMIN, id);
+        assertThrows(io.github.waleed875.memo.modules.notes.application.NoteAccessDenied.class,
+            () -> repository.deleteOwned(id, file, version(id), ENTRY));
+        jdbc.update("update core.notes set created_by=?, status='APPROVED' where id=?", ENTRY, id);
+        assertThrows(NoteDraftEditConflict.class, () -> repository.deleteOwned(id, file, version(id), ENTRY));
+        assertEquals(1, count("core.note_attachments", "note_id", id));
+        jdbc.update("update core.notes set status='RETURNED_FOR_CORRECTION' where id=?", id);
+        repository.deleteOwned(id, file, version(id), ENTRY);
+        assertEquals(0, count("core.note_attachments", "note_id", id));
+        assertEquals(1, count("core.note_attachments", "note_id", other));
+        assertEquals("RETURNED_FOR_CORRECTION", jdbc.queryForObject("select status from core.notes where id=?", String.class, id));
+    }
+
     @Test void deleteSelectsOldestRemainingAndPreservesApprovalAndReview() {
         UUID note = note("APPROVED");
         UUID old = attach(note, "old.pdf", "2026-11-20T09:00:00Z");

@@ -214,6 +214,26 @@ class AdminNoteAttachmentUploadPostgresIT {
         return jdbc.queryForObject("select id from core.note_attachments where note_id=? and file_name=?",UUID.class,noteId,name);
     }
 
+    @Test void ownerReplaceRequiresEditableOwnedNoteAndExactRevision() {
+        UUID id=note(), other=note();
+        UUID file=attachmentId(id,"old.pdf"), foreign=attachmentId(other,"old.pdf");
+        assertThrows(NoteDraftEditConflict.class,()->repository.replaceOwned(id,file,version(id),newAttachment(),ENTRY));
+        jdbc.update("update core.notes set status='DRAFT', created_by=? where id=?",ADMIN,id);
+        assertThrows(io.github.waleed875.memo.modules.notes.application.NoteAccessDenied.class,
+            ()->repository.replaceOwned(id,file,version(id),newAttachment(),ENTRY));
+        jdbc.update("update core.notes set created_by=? where id=?",ENTRY,id);
+        assertThrows(MasterDataForbiddenException.class,()->repository.replaceOwned(id,file,version(id),newAttachment(),ADMIN));
+        assertThrows(NoteDraftEditConflict.class,()->repository.replaceOwned(id,file,version(id).minusSeconds(1),newAttachment(),ENTRY));
+        assertThrows(io.github.waleed875.memo.modules.notes.application.NoteAttachmentNotFound.class,
+            ()->repository.replaceOwned(id,foreign,version(id),newAttachment(),ENTRY));
+        var result=repository.replaceOwned(id,file,version(id),newAttachment(),ENTRY);
+        assertNotEquals(file,result.attachmentId());
+        assertEquals(1,count("core.note_attachments","note_id",id));
+        assertEquals(1,count("core.note_attachments","note_id",other));
+        assertArrayEquals(pdf("new"),jdbc.queryForObject("select attachment_data from core.notes where id=?",byte[].class,id));
+        assertEquals("DRAFT",jdbc.queryForObject("select status from core.notes where id=?",String.class,id));
+    }
+
     @Test void replacingSecondaryPreservesPrimaryAndOtherFiles() {
         UUID id=note();
         UUID secondary=attachmentId(id,"old.pdf");

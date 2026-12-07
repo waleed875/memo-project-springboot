@@ -56,11 +56,24 @@ public final class AdminNoteAttachmentUploadService {
     public AdminNoteAttachmentUploadRepository.UploadResult replace(
         UserProfile actor, UUID noteId, UUID attachmentId, LocalDateTime revision, NoteAttachment file
     ) {
-        authorize(actor);
+        return replaceForRole(actor, noteId, attachmentId, revision, file, MemoRole.ADMIN);
+    }
+
+    public AdminNoteAttachmentUploadRepository.UploadResult replaceOwned(
+        UserProfile actor, UUID noteId, UUID attachmentId, LocalDateTime revision, NoteAttachment file
+    ) {
+        return replaceForRole(actor, noteId, attachmentId, revision, file, MemoRole.DATA_ENTRY);
+    }
+
+    private AdminNoteAttachmentUploadRepository.UploadResult replaceForRole(
+        UserProfile actor, UUID noteId, UUID attachmentId, LocalDateTime revision, NoteAttachment file, MemoRole required
+    ) {
+        authorize(actor, required);
         if (noteId == null || EMPTY.equals(noteId) || attachmentId == null || EMPTY.equals(attachmentId)
             || revision == null || file == null)
             throw new NoteSaveValidationException("المذكرة والمرفق ونسخة التعديل والملف البديل مطلوبة.");
         NoteAttachmentPolicy.validate(file);
+        if (required == MemoRole.DATA_ENTRY) return repository.replaceOwned(noteId, attachmentId, revision, file, actor.id());
         return repository.replace(noteId, attachmentId, revision, file, actor.id());
     }
 
@@ -77,7 +90,9 @@ public final class AdminNoteAttachmentUploadService {
         }
     }
 
-    private void authorize(UserProfile actor) {
+    private void authorize(UserProfile actor) { authorize(actor, MemoRole.ADMIN); }
+
+    private void authorize(UserProfile actor, MemoRole required) {
         if (actor == null || actor.id() == null || EMPTY.equals(actor.id())
             || actor.role() == null) {
             throw new UnauthenticatedMasterDataAccess();
@@ -88,7 +103,7 @@ public final class AdminNoteAttachmentUploadService {
         } catch (IllegalArgumentException ex) {
             throw new MasterDataForbiddenException();
         }
-        if (role != MemoRole.ADMIN) throw new MasterDataForbiddenException();
+        if (role != required) throw new MasterDataForbiddenException();
         writeGate.requireWritable();
     }
 

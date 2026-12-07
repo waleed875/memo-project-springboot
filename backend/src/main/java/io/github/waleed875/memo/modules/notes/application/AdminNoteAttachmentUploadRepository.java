@@ -18,6 +18,11 @@ public interface AdminNoteAttachmentUploadRepository {
     UploadResult replace(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt,
         NoteAttachment attachment, UUID actorId);
 
+    default UploadResult replaceOwned(UUID noteId, UUID attachmentId, LocalDateTime revision,
+        NoteAttachment attachment, UUID actorId) {
+        throw new io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException();
+    }
+
     record UploadResult(
         UUID attachmentId, LocalDateTime updatedAt, String contentType, long fileSize
     ) {}

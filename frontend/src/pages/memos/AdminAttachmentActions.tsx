@@ -7,10 +7,11 @@ type Props = {
   updatedAt: string
   attachments: NoteAttachmentModel[]
   disabled?: boolean
+  owner?: boolean
   onRefresh: () => Promise<void>
 }
 
-export function AdminAttachmentActions({ noteId, updatedAt, attachments, disabled, onRefresh }: Props) {
+export function AdminAttachmentActions({ noteId, updatedAt, attachments, disabled, owner = false, onRefresh }: Props) {
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -60,6 +61,7 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
   const validReplacement = replacement && replacement.size > 0 && replacement.size <= 10 * 1024 * 1024 && /\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(replacement.name)
   return <section aria-label="إدارة مرفقات المذكرة" className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
     <h3 className="text-xs font-bold text-slate-200">إدارة المرفقات</h3>
+    {!owner && <>
     <p className="text-xs text-slate-400">رفع حتى عشرة ملفات في عملية واحدة، بإجمالي 10 ميغابايت. تُحفظ الدفعة كاملة أو تُرفض كاملة.</p>
     <div className="flex flex-wrap items-center gap-2">
       <label className="text-xs text-slate-300">اختيار مرفق جديد
@@ -73,6 +75,8 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
     </div>
     {files.length > 0 && <p className="text-xs text-slate-300">عدد الملفات المختارة: {files.length}</p>}
     {files.length > 0 && !validFile && <p role="alert" className="text-xs text-rose-300">اختر ملفات مدعومة غير فارغة، بحد أقصى عشرة ملفات وإجمالي 10 ميغابايت.</p>}
+    </>}
+    {owner && <p className="text-xs text-slate-400">يمكن حذف أو استبدال مرفقات مسودتك أو المذكرة المعادة. إضافة ملف جديد متاحة من محرر المذكرة بعد اعتمادها.</p>}
     {attachments.map(attachment => <div key={attachment.id} className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
       <span className="flex-1 break-all">{attachment.fileName}</span>
       {attachment.id === 'primary' ? <span className="text-slate-400">مرفق تاريخي — قراءة فقط</span> :
@@ -80,11 +84,11 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
           <label>اختيار الملف البديل<input type="file" accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff" disabled={blocked} onChange={event => setReplacement(event.target.files?.[0] ?? null)} /></label>
           <span>سيحل الملف الجديد محل الملف المحدد فقط.</span>
           {replacement && !validReplacement && <p role="alert">الملف البديل غير مدعوم أو يتجاوز 10 ميغابايت.</p>}
-          <button type="button" disabled={blocked || !validReplacement} onClick={() => { if (replacement && validReplacement) void mutate(() => api.replaceAdminAttachment(noteId, attachment.id, updatedAt, replacement)) }}>تأكيد الاستبدال</button>
+          <button type="button" disabled={blocked || !validReplacement} onClick={() => { if (replacement && validReplacement) void mutate(() => (owner ? api.replaceOwnerAttachment : api.replaceAdminAttachment)(noteId, attachment.id, updatedAt, replacement)) }}>تأكيد الاستبدال</button>
           <button type="button" disabled={busy} onClick={() => { setReplaceId(null); setReplacement(null) }}>إلغاء</button>
         </> : confirmId === attachment.id ? <>
           <span>تأكيد حذف المرفق؟</span>
-          <button type="button" disabled={blocked} onClick={() => void mutate(() => api.deleteAdminAttachment(noteId, attachment.id, updatedAt))}
+          <button type="button" disabled={blocked} onClick={() => void mutate(() => (owner ? api.deleteOwnerAttachment : api.deleteAdminAttachment)(noteId, attachment.id, updatedAt))}
             className="rounded-lg border border-rose-600 px-2 py-1 text-rose-300">تأكيد الحذف</button>
           <button type="button" disabled={busy} onClick={() => setConfirmId(null)} className="px-2 py-1">إلغاء</button>
         </> : <>

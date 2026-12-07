@@ -98,9 +98,11 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.POST,
                 "/api/internal/notes/{id}/admin/attachments",
                 "/api/internal/notes/{id}/admin/attachments/batch",
-                "/api/internal/notes/{id}/admin/attachments/{attachmentId}/replace").permitAll()
+                "/api/internal/notes/{id}/admin/attachments/{attachmentId}/replace",
+                "/api/internal/notes/{id}/owner/attachments/{attachmentId}/replace").permitAll()
             .requestMatchers(HttpMethod.DELETE,
-                "/api/internal/notes/{id}/admin/attachments/{attachmentId}").permitAll()
+                "/api/internal/notes/{id}/admin/attachments/{attachmentId}",
+                "/api/internal/notes/{id}/owner/attachments/{attachmentId}").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/internal/notes/{id}/link-snapshot").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/internal/notes/create-link-candidates").permitAll()
             .requestMatchers(HttpMethod.PUT,
