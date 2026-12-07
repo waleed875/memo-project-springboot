@@ -126,6 +126,8 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.DELETE, "/api/master/companies/{id}",
                 "/api/master/factories/{id}", "/api/master/production-lines/{id}"
             ).permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/reports", "/api/reports/identity-settings").permitAll()
+            .requestMatchers(HttpMethod.PUT, "/api/reports/identity-settings").permitAll()
             .anyRequest().denyAll()
         );
         http.httpBasic(basic -> basic.disable());
