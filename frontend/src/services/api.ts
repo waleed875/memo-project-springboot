@@ -646,8 +646,9 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify(request),
     })
   },
-  removeNoteSource(id: string): Promise<{ message: string }> {
-    return requestJson<{ message: string }>(`/api/notes/${id}/source`, { method: 'DELETE' })
+  removeNoteSource(id: string, expectedSourceVersion?: string): Promise<{ message: string }> {
+    const query = expectedSourceVersion === undefined ? '' : `?expectedSourceVersion=${encodeURIComponent(expectedSourceVersion)}`
+    return requestJson<{ message: string }>(`/api/notes/${id}/source${query}`, { method: 'DELETE' })
   },
   getNoteSourceInvoiceAttachmentUrl(id: string, invoiceId: string, download = false): string {
     return `/api/notes/${id}/source/invoices/${invoiceId}/attachment${download ? '?download=true' : ''}`
