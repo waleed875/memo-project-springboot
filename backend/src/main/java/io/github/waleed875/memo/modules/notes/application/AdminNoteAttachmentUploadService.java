@@ -53,6 +53,17 @@ public final class AdminNoteAttachmentUploadService {
         return repository.uploadBatch(noteId, revision, List.copyOf(attachments), actor.id());
     }
 
+    public AdminNoteAttachmentUploadRepository.UploadResult replace(
+        UserProfile actor, UUID noteId, UUID attachmentId, LocalDateTime revision, NoteAttachment file
+    ) {
+        authorize(actor);
+        if (noteId == null || EMPTY.equals(noteId) || attachmentId == null || EMPTY.equals(attachmentId)
+            || revision == null || file == null)
+            throw new NoteSaveValidationException("المذكرة والمرفق ونسخة التعديل والملف البديل مطلوبة.");
+        NoteAttachmentPolicy.validate(file);
+        return repository.replace(noteId, attachmentId, revision, file, actor.id());
+    }
+
     public static void validateBatch(List<NoteAttachment> attachments) {
         if (attachments == null || attachments.isEmpty() || attachments.size() > 10)
             throw new NoteSaveValidationException("اختر من ملف واحد إلى عشرة ملفات.");

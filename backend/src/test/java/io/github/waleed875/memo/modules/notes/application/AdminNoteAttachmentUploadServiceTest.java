@@ -17,6 +17,9 @@ class AdminNoteAttachmentUploadServiceTest {
         public java.util.List<UploadResult> uploadBatch(UUID id, LocalDateTime version, java.util.List<NoteAttachment> files, UUID user) {
             return files.stream().map(file -> upload(id, version, file, user)).toList();
         }
+        public UploadResult replace(UUID id, UUID attachmentId, LocalDateTime revision, NoteAttachment file, UUID user) {
+            return upload(id, revision, file, user);
+        }
         int writes;
         UUID actor;
         public UploadResult upload(UUID id, LocalDateTime version, NoteAttachment file, UUID user) {
@@ -87,6 +90,21 @@ class AdminNoteAttachmentUploadServiceTest {
         assertEquals(0,repo.writes);
         assertEquals(2,service.uploadBatch(admin,id,revision,java.util.List.of(pdf(),pdf())).size());
         assertEquals(2,repo.writes);
+    }
+
+    @Test void replacementValidatesRoleRevisionAndFileBeforeDatabase() {
+        var repo = new Recorder();
+        var service = new AdminNoteAttachmentUploadService(repo, () -> {});
+        UUID note=UUID.randomUUID(), attachment=UUID.randomUUID();
+        var revision=LocalDateTime.parse("2026-12-07T10:00:00");
+        assertThrows(MasterDataForbiddenException.class,()->service.replace(profile("DATA_ENTRY"),note,attachment,revision,pdf()));
+        assertThrows(NoteSaveValidationException.class,()->service.replace(profile("ADMIN"),note,attachment,null,pdf()));
+        assertThrows(NoteSaveValidationException.class,()->service.replace(profile("ADMIN"),note,attachment,revision,new NoteAttachment("bad.pdf",new byte[0])));
+        assertEquals(0,repo.writes);
+        var admin=profile("ADMIN");
+        service.replace(admin,note,attachment,revision,pdf());
+        assertEquals(1,repo.writes);
+        assertEquals(admin.id(),repo.actor);
     }
 
     @Test void usesSessionAdminIdentityForValidFile() {

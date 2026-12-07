@@ -16,6 +16,8 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
   const [error, setError] = useState('')
   const [stale, setStale] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
+  const [replaceId, setReplaceId] = useState<string | null>(null)
+  const [replacement, setReplacement] = useState<File | null>(null)
   const lock = useRef(false)
   const input = useRef<HTMLInputElement>(null)
 
@@ -34,6 +36,8 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
     setBusy(true)
     setError('')
     setConfirmId(null)
+    setReplaceId(null)
+    setReplacement(null)
     try {
       await action()
       setFiles([])
@@ -53,6 +57,7 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
   const blocked = busy || disabled || stale || !updatedAt
   const validFile = files.length > 0 && files.length <= 10 && files.reduce((sum,file) => sum + file.size, 0) <= 10 * 1024 * 1024 &&
     files.every(file => file.size > 0 && /\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(file.name))
+  const validReplacement = replacement && replacement.size > 0 && replacement.size <= 10 * 1024 * 1024 && /\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(replacement.name)
   return <section aria-label="إدارة مرفقات المذكرة" className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
     <h3 className="text-xs font-bold text-slate-200">إدارة المرفقات</h3>
     <p className="text-xs text-slate-400">رفع حتى عشرة ملفات في عملية واحدة، بإجمالي 10 ميغابايت. تُحفظ الدفعة كاملة أو تُرفض كاملة.</p>
@@ -71,13 +76,22 @@ export function AdminAttachmentActions({ noteId, updatedAt, attachments, disable
     {attachments.map(attachment => <div key={attachment.id} className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
       <span className="flex-1 break-all">{attachment.fileName}</span>
       {attachment.id === 'primary' ? <span className="text-slate-400">مرفق تاريخي — قراءة فقط</span> :
-        confirmId === attachment.id ? <>
+        replaceId === attachment.id ? <>
+          <label>اختيار الملف البديل<input type="file" accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff" disabled={blocked} onChange={event => setReplacement(event.target.files?.[0] ?? null)} /></label>
+          <span>سيحل الملف الجديد محل الملف المحدد فقط.</span>
+          {replacement && !validReplacement && <p role="alert">الملف البديل غير مدعوم أو يتجاوز 10 ميغابايت.</p>}
+          <button type="button" disabled={blocked || !validReplacement} onClick={() => { if (replacement && validReplacement) void mutate(() => api.replaceAdminAttachment(noteId, attachment.id, updatedAt, replacement)) }}>تأكيد الاستبدال</button>
+          <button type="button" disabled={busy} onClick={() => { setReplaceId(null); setReplacement(null) }}>إلغاء</button>
+        </> : confirmId === attachment.id ? <>
           <span>تأكيد حذف المرفق؟</span>
           <button type="button" disabled={blocked} onClick={() => void mutate(() => api.deleteAdminAttachment(noteId, attachment.id, updatedAt))}
             className="rounded-lg border border-rose-600 px-2 py-1 text-rose-300">تأكيد الحذف</button>
           <button type="button" disabled={busy} onClick={() => setConfirmId(null)} className="px-2 py-1">إلغاء</button>
-        </> : <button type="button" disabled={blocked} aria-label={'حذف ' + attachment.fileName}
-          onClick={() => setConfirmId(attachment.id)} className="rounded-lg border border-slate-700 px-2 py-1 text-rose-300 disabled:opacity-40">حذف</button>}
+        </> : <>
+          <button type="button" disabled={blocked} aria-label={'استبدال ' + attachment.fileName} onClick={() => { setConfirmId(null); setReplaceId(attachment.id); setReplacement(null) }} className="rounded-lg border border-teal-600 px-2 py-1 text-teal-200 disabled:opacity-40">استبدال</button>
+          <button type="button" disabled={blocked} aria-label={'حذف ' + attachment.fileName}
+            onClick={() => { setReplaceId(null); setReplacement(null); setConfirmId(attachment.id) }} className="rounded-lg border border-slate-700 px-2 py-1 text-rose-300 disabled:opacity-40">حذف</button>
+        </>}
     </div>)}
     {busy && <p role="status" className="text-xs text-slate-400">جارٍ تنفيذ العملية وتحديث المذكرة...</p>}
     {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}

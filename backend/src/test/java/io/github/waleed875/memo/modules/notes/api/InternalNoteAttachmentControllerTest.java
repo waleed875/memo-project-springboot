@@ -224,6 +224,26 @@ class InternalNoteAttachmentControllerTest {
             argThat(list->list.size()==2&&list.getFirst().fileName().equals("a.pdf")&&list.getLast().fileName().equals("b.pdf")),eq(user));
     }
 
+    @Test void replacementRequiresAdminCsrfAndReturnsNewIdentity() throws Exception {
+        var route="/api/internal/notes/{id}/admin/attachments/{attachmentId}/replace";
+        byte[] bytes="%PDF-1.4\n%%EOF".getBytes();
+        var file=new MockMultipartFile("file","replacement.pdf","application/pdf",bytes);
+        UUID user=UUID.randomUUID(), replacement=UUID.randomUUID();
+        actor("DATA_ENTRY",user);
+        mvc.perform(multipart(route,note,attachment).file(file).with(csrf()).param("expectedUpdatedAt",REV))
+            .andExpect(status().isForbidden());
+        actor("ADMIN",user);
+        mvc.perform(multipart(route,note,attachment).file(file).param("expectedUpdatedAt",REV))
+            .andExpect(status().isForbidden());
+        verifyNoInteractions(uploadRepository);
+        when(uploadRepository.replace(eq(note),eq(attachment),eq(LocalDateTime.parse(REV)),any(),eq(user)))
+            .thenReturn(new AdminNoteAttachmentUploadRepository.UploadResult(replacement,LocalDateTime.parse(REV).plusSeconds(1),"application/pdf",bytes.length));
+        mvc.perform(multipart(route,note,attachment).file(file).with(csrf()).param("expectedUpdatedAt",REV))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(replacement.toString()));
+        verify(uploadRepository).replace(eq(note),eq(attachment),eq(LocalDateTime.parse(REV)),
+            argThat(value->value.fileName().equals("replacement.pdf")),eq(user));
+    }
+
     @Test void viewerCannotWriteAndInvalidPdfCannotReachRepository() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
             "file", "report.pdf", "application/pdf", "%PDF-1.4\n%%EOF".getBytes());

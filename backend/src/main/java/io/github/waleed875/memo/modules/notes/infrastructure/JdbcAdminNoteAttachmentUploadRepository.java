@@ -138,6 +138,71 @@ public class JdbcAdminNoteAttachmentUploadRepository
         return List.copyOf(results);
     }
 
+    private record ReplacementTarget(String name, String type, long size, boolean primary) {}
+
+    @Override
+    @Transactional
+    public UploadResult replace(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt,
+        NoteAttachment attachment, UUID actorId) {
+        requireActiveAdmin(actorId);
+        String type = NoteAttachmentPolicy.validate(attachment);
+        var revisions = jdbc.query("""
+            select updated_at from core.notes where id=? and not is_deleted for update
+            """, (rs,i)->rs.getObject(1,LocalDateTime.class), noteId);
+        if (revisions.isEmpty() || !expectedUpdatedAt.equals(revisions.getFirst()))
+            throw new NoteDraftEditConflict("تغيرت المذكرة. أعد تحميلها قبل استبدال المرفق.");
+
+        // Preserve any legacy-only bytes first. Never replace a different note's file.
+        HistoricalAttachmentPreserver.preserve(jdbc,noteId);
+        var targets=jdbc.query("""
+            select a.file_name,a.content_type,a.file_size,
+                   coalesce(a.file_name=n.attachment_file_name and a.file_data=n.attachment_data,false)
+                   and not exists (
+                       select 1 from core.note_attachments other
+                       where other.note_id=a.note_id and other.id<>a.id
+                         and other.file_name=n.attachment_file_name and other.file_data=n.attachment_data
+                   ) as is_primary
+            from core.note_attachments a join core.notes n on n.id=a.note_id
+            where a.id=? and a.note_id=? for update of a
+            """,(rs,i)->new ReplacementTarget(rs.getString(1),rs.getString(2),rs.getLong(3),rs.getBoolean(4)),
+            attachmentId,noteId);
+        if(targets.isEmpty()) throw new io.github.waleed875.memo.modules.notes.application.NoteAttachmentNotFound();
+        var old=targets.getFirst();
+        byte[] bytes=attachment.bytes();
+        UUID replacementId=UUID.randomUUID();
+        // Insert before deleting old row, retaining provenance via the audit.
+        jdbc.update("""
+            insert into core.note_attachments(id,note_id,file_name,content_type,file_data,file_size,created_at,created_by)
+            values (?,?,?,?,?,?,clock_timestamp(),?)
+            """,replacementId,noteId,attachment.fileName(),type,bytes,(long)bytes.length,actorId);
+        if(jdbc.update("delete from core.note_attachments where id=? and note_id=?",attachmentId,noteId)!=1)
+            throw new NoteDraftEditConflict("تغير المرفق أثناء الاستبدال.");
+        int updated;
+        if(old.primary()) {
+            updated=jdbc.update("""
+                update core.notes set attachment_file_name=?,attachment_content_type=?,attachment_data=?,updated_by=?
+                where id=? and not is_deleted and updated_at=?
+                """,attachment.fileName(),type,bytes,actorId,noteId,expectedUpdatedAt);
+        } else {
+            updated=jdbc.update("""
+                update core.notes set updated_by=? where id=? and not is_deleted and updated_at=?
+                """,actorId,noteId,expectedUpdatedAt);
+        }
+        if(updated!=1) throw new NoteDraftEditConflict("تغيرت المذكرة أثناء استبدال المرفق.");
+        LocalDateTime next=jdbc.queryForObject("select updated_at from core.notes where id=?",LocalDateTime.class,noteId);
+        jdbc.update("""
+            insert into audit.logs(user_id,action_type,schema_name,table_name,record_id,description,old_value,new_value)
+            values (?,'NOTE_ATTACHMENT_REPLACED','core','note_attachments',?,
+              'تم استبدال مرفق المذكرة',
+              jsonb_build_object('noteId',cast(? as text),'attachmentId',cast(? as text),'fileName',cast(? as text),
+                'contentType',cast(? as text),'fileSize',cast(? as bigint)),
+              jsonb_build_object('noteId',cast(? as text),'attachmentId',cast(? as text),'fileName',cast(? as text),
+                'contentType',cast(? as text),'fileSize',cast(? as bigint),'primaryChanged',cast(? as boolean)))
+            """,actorId,noteId,noteId,attachmentId,old.name(),old.type(),old.size(),
+            noteId,replacementId,attachment.fileName(),type,(long)bytes.length,old.primary());
+        return new UploadResult(replacementId,next,type,bytes.length);
+    }
+
     private void requireActiveAdmin(UUID actorId) {
         List<String> roles = jdbc.query("""
             select r.code from auth.users u
