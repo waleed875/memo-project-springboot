@@ -88,7 +88,7 @@ public final class ReportCenterController {
     }
     private static ResponseEntity<String> preview(String document) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            .header("Content-Security-Policy","default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             .header("Referrer-Policy","no-referrer")
             .header("X-Content-Type-Options","nosniff")
             .contentType(org.springframework.http.MediaType.parseMediaType("text/html; charset=UTF-8")).body(document);
