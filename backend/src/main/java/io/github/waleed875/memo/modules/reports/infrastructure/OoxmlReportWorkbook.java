@@ -57,15 +57,20 @@ public final class OoxmlReportWorkbook implements ReportWorkbook {
         if(sheet.rows().size()>1048576||sheet.width()>16384) throw new MasterDataOperationException("حجم التقرير يتجاوز حدود Excel.");
         zip.putNextEntry(new ZipEntry("xl/worksheets/sheet"+index+".xml"));
         var w=new BufferedWriter(new OutputStreamWriter(zip,StandardCharsets.UTF_8));
-        w.write(XML+"<worksheet xmlns=\""+S+"\" xmlns:r=\""+R+"\"><sheetViews><sheetView workbookViewId=\"0\" rightToLeft=\"1\"/></sheetViews><cols><col min=\"1\" max=\""+Math.max(1,sheet.width())+"\" width=\"25\" customWidth=\"1\"/></cols><sheetData>");
+        w.write(XML+"<worksheet xmlns=\""+S+"\" xmlns:r=\""+R+"\">"+(sheet.official()?"<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>":"")+"<sheetViews><sheetView workbookViewId=\"0\" rightToLeft=\"1\"/></sheetViews><cols><col min=\"1\" max=\""+Math.max(1,sheet.width())+"\" width=\"25\" customWidth=\"1\"/></cols><sheetData>");
         int r=0;
         var rateCells=new java.util.ArrayList<String>();
+        var mergedCells=new java.util.ArrayList<String>();
         for(Row row:sheet.rows()){
-            w.write("<row r=\""+(++r)+"\">");
+            ++r;
+            boolean wide=sheet.official()&&sheet.width()>1&&row.cells().size()==1;
+            if(wide)mergedCells.add("A"+r+":"+column(sheet.width())+r);
+            String height=wide&&!row.heading()?" ht=\"48\" customHeight=\"1\"":"";
+            w.write("<row r=\""+r+"\""+height+">");
             for(int col=0;col<row.cells().size();col++){
                 Object value=row.cells().get(col);
                 if(value==null) continue;
-                String ref=column(col+1)+r,style=row.heading()?"1":"0";
+                String ref=column(col+1)+r,style=row.heading()?"1":wide?"2":"0";
                 if(col==row.rateColumn() && value instanceof BigDecimal)rateCells.add(ref);
                 if(value instanceof Number n){
                     String number=n instanceof BigDecimal d?d.toPlainString():n.toString();
@@ -81,6 +86,11 @@ public final class OoxmlReportWorkbook implements ReportWorkbook {
             w.write("</row>");
         }
         w.write("</sheetData>");
+        if(!mergedCells.isEmpty()){
+            w.write("<mergeCells count=\""+mergedCells.size()+"\">");
+            for(String ref:mergedCells)w.write("<mergeCell ref=\""+ref+"\"/>");
+            w.write("</mergeCells>");
+        }
         if(!rateCells.isEmpty())w.write("<conditionalFormatting sqref=\""+String.join(" ",rateCells)+"\"><cfRule type=\"dataBar\" priority=\"1\"><dataBar minLength=\"0\" maxLength=\"100\" showValue=\"1\"><cfvo type=\"num\" val=\"0\"/><cfvo type=\"num\" val=\"100\"/><color rgb=\"FF428177\"/></dataBar></cfRule></conditionalFormatting>");
         if(sheet.official())w.write("<pageMargins left=\"0.3\" right=\"0.3\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/><pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/><drawing r:id=\"rId1\"/>");
         w.write("</worksheet>");w.flush();zip.closeEntry();
@@ -112,7 +122,7 @@ public final class OoxmlReportWorkbook implements ReportWorkbook {
         <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF8F5EB"/><bgColor indexed="64"/></patternFill></fill></fills>
         <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
         <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-        <cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>
+        <cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf></cellXfs>
         <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>
         """;}
 }
