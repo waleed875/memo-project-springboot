@@ -201,7 +201,7 @@
 .olive-quick-access-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
 .olive-quick-access-heading h2{font-size:1rem;font-weight:700;color:var(--text)}
 .olive-quick-access-heading p{font-size:.8rem;color:var(--text-muted)}
-.olive-module-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.olive-module-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:10px}
 .olive-module{display:flex;align-items:center;gap:12px;min-width:0;min-height:92px;padding:14px;text-align:start;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:0 1px 2px #191c1608;transition:border-color .15s,background-color .15s,box-shadow .15s}
 .olive-module-icon{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border-radius:9px;background:var(--surface-muted);color:var(--primary)}
 .olive-module-icon svg{width:23px;height:23px}

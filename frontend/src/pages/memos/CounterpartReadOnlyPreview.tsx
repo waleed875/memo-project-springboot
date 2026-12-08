@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiRequestError } from '../../services/api';
 import { NOTE_STATUS_LABELS, normalizeNoteStatus, type NoteModel, type NoteAttachmentModel, type NoteLinkCandidateModel } from '../../types/memo';
-import { ProtectedPdfPreview } from './ProtectedPdfPreview';
+import { ProtectedAttachmentPreview, attachmentPreviewKind } from './ProtectedAttachmentPreview';
 
 const valueLabels = ['غير مدقق','صحيح','غير صحيح','مفقود','غير واضح','غير مكتمل','لا ينطبق'];
 
@@ -17,10 +17,10 @@ function PreviewContent({candidate,onClose}: {candidate: NoteLinkCandidateModel;
   const [attachmentError,setAttachmentError]=useState(false);
   const [linksError,setLinksError]=useState(false);
   const [loading,setLoading]=useState(true);
-  const [pdf,setPdf]=useState<NoteAttachmentModel|null>(null);
+  const [attachmentPreview,setAttachmentPreview]=useState<NoteAttachmentModel|null>(null);
   useEffect(()=>{
     let active=true;
-    setLoading(true);setNote(null);setError('');setAttachments([]);setLinks([]);setPdf(null);setAttachmentError(false);setLinksError(false);
+    setLoading(true);setNote(null);setError('');setAttachments([]);setLinks([]);setAttachmentPreview(null);setAttachmentError(false);setLinksError(false);
     void (async()=>{
       try {
         const result=await api.getNote(candidate.noteId);
@@ -50,8 +50,8 @@ function PreviewContent({candidate,onClose}: {candidate: NoteLinkCandidateModel;
       <h4 className="font-bold text-sm">المذكرات المرتبطة</h4>
       {!loading&&(linksError?<p role="alert">تعذر قراءة الروابط وفق الصلاحيات الحالية.</p>:links.length?<ul className="text-sm space-y-1">{links.map(l=><li key={l.noteId}>{l.noteNumber} — {l.noteTypeName}</li>)}</ul>:<p className="text-xs app-text-muted">لا توجد روابط ظاهرة.</p>)}
       <h4 className="font-bold text-sm">المرفقات الأصلية</h4>
-      {!loading&&(attachmentError?<p role="alert">تعذر قراءة المرفقات.</p>:attachments.length?<div className="flex flex-wrap gap-2">{attachments.map(a=><button key={a.id} type="button" className="central-btn" disabled={!/application\/pdf/i.test(a.contentType)} onClick={()=>setPdf(a)}>{a.fileName} {/application\/pdf/i.test(a.contentType)?'— معاينة PDF':'— معاينة غير مدعومة'}</button>)}</div>:<p className="text-xs app-text-muted">لا توجد مرفقات متاحة.</p>)}
-      {pdf&&<div className="space-y-2"><button type="button" className="central-btn" onClick={()=>setPdf(null)}>إغلاق ملف PDF</button><ProtectedPdfPreview noteId={candidate.noteId} attachmentId={pdf.id} fileName={pdf.fileName}/></div>}
+      {!loading&&(attachmentError?<p role="alert">تعذر قراءة المرفقات.</p>:attachments.length?<div className="flex flex-wrap gap-2">{attachments.map(a=><div key={a.id} className="flex items-center gap-2"><button type="button" className="central-btn" disabled={!attachmentPreviewKind(a.fileName,a.contentType)} onClick={()=>setAttachmentPreview(a)}>{a.fileName} — {attachmentPreviewKind(a.fileName,a.contentType)?'معاينة':'معاينة غير مدعومة'}</button><a className="underline text-xs" href={api.getAttachmentUrl(candidate.noteId,a.id,true)} download={a.fileName}>تنزيل</a></div>)}</div>:<p className="text-xs app-text-muted">لا توجد مرفقات متاحة.</p>)}
+      {attachmentPreview&&<div className="space-y-2"><button type="button" className="central-btn" onClick={()=>setAttachmentPreview(null)}>إغلاق معاينة المرفق</button><ProtectedAttachmentPreview noteId={candidate.noteId} attachmentId={attachmentPreview.id} fileName={attachmentPreview.fileName} contentType={attachmentPreview.contentType}/></div>}
     </>}
   </section>;
 }

@@ -737,6 +737,33 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     if (await blob.slice(0, 5).text() !== '%PDF-') throw new Error('محتوى الملف لا يطابق PDF.')
     return new Blob([blob], { type: 'application/pdf' })
   },
+  async getImagePreview(id: string, attachmentId: string, signal: AbortSignal, invoice = false): Promise<Blob> {
+    const url = invoice
+      ? `/api/internal/notes/${encodeURIComponent(id)}/source/invoices/${encodeURIComponent(attachmentId)}/attachment?preview=true`
+      : `/api/internal/notes/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}?preview=true`
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal })
+    if (!response.ok) {
+      if ([401,403,404].includes(response.status)) throw new Error('المرفق غير متاح أو لا تملك صلاحية الوصول إليه.')
+      if (response.status === 415) throw new Error('الصورة غير صالحة للمعاينة أو نوعها غير مدعوم.')
+      throw new Error('تعذر تحميل الصورة.')
+    }
+    const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() || ''
+    const signatures: Record<string, number[][]> = {
+      'image/png': [[137,80,78,71,13,10,26,10]],
+      'image/jpeg': [[255,216,255]],
+      'image/gif': [[71,73,70,56,55,97],[71,73,70,56,57,97]],
+      'image/bmp': [[66,77]],
+    }
+    const limit = 10 * 1024 * 1024
+    if (!Object.prototype.hasOwnProperty.call(signatures,mime) || Number(response.headers.get('Content-Length')) > limit)
+      throw new Error('نوع المرفق أو حجمه غير صالح للمعاينة.')
+    const blob = await response.blob()
+    if (!blob.size || blob.size > limit) throw new Error('حجم الصورة غير صالح للمعاينة.')
+    const header = new Uint8Array(await blob.slice(0,8).arrayBuffer())
+    if (!signatures[mime].some(signature => signature.every((byte,i)=>header[i]===byte)))
+      throw new Error('محتوى الصورة لا يطابق نوع الملف.')
+    return new Blob([blob], {type:mime})
+  },
   uploadAdminAttachment(id: string, expectedUpdatedAt: string, file: File): Promise<{ id: string; updatedAt: string; contentType: string; fileSize: number; message: string }> {
     const form = new FormData()
     form.append('expectedUpdatedAt', expectedUpdatedAt)
