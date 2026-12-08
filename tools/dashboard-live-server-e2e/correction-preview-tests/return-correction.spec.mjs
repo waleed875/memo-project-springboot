@@ -238,9 +238,18 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
         expect(box.width).toBeGreaterThanOrEqual(44);
       }
       await row.getByRole('button', { name: 'معاينة', exact: true }).click();
-      const preview = view.getByRole('dialog', { name: 'معاينة المرفق: ' + large.name });
+      const detailsDialog = view.getByRole('dialog', { name: 'تفاصيل المذكرة رقم ' + number });
+      const preview = detailsDialog.getByRole('region', { name: 'معاينة المرفق: ' + large.name });
+      const dataPane = detailsDialog.getByRole('region', { name: 'بيانات المذكرة', exact: true });
       await expect(preview).toBeVisible();
-      await preview.getByTitle('إغلاق', { exact: true }).click();
+      await expect(dataPane).toBeVisible();
+      await expect(dataPane.getByText('20/11/2026', {exact:true})).toBeVisible();
+      const dataRect = await dataPane.boundingBox(), previewRect = await preview.boundingBox();
+      if (view.viewportSize().width >= 1024) {
+        expect(previewRect.x + previewRect.width).toBeLessThanOrEqual(dataRect.x + 1);
+      }
+      await preview.getByRole('button', {name:'إغلاق المعاينة',exact:true}).click();
+      await expect(preview).toHaveCount(0);
       await view.getByRole('dialog', { name: 'تفاصيل المذكرة رقم ' + number }).getByTitle('إغلاق', { exact: true }).click();
 
       // Oversized requests still fail before persistence; do not remove the

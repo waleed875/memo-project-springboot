@@ -30,11 +30,16 @@ function parseDate(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
+// Fixed Gregorian DD/MM/YYYY regardless of browser or UI language.
+function dayFirst(date: Date): string {
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getFullYear()).padStart(4, '0')}`
+}
+
 export function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   const date = parseDate(value)
   if (!date) return '—'
-  return date.toLocaleDateString(currentLocale, { year: 'numeric', month: 'long', day: 'numeric' })
+  return dayFirst(date)
 }
 
 export function formatDateTime(value: string | null | undefined): string {
@@ -45,19 +50,14 @@ export function formatDateTime(value: string | null | undefined): string {
   const hasTime = Boolean(
     timeMatch && (Number(timeMatch[1]) !== 0 || Number(timeMatch[2]) !== 0 || Number(timeMatch[3] ?? 0) !== 0),
   )
-  return date.toLocaleString(
-    currentLocale,
-    hasTime
-      ? { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }
-      : { year: 'numeric', month: 'long', day: 'numeric' },
-  )
+  return dayFirst(date) + (hasTime ? ` ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}` : '')
 }
 
 export function formatShortDate(value: string | null | undefined): string {
   if (!value) return '—'
   const date = parseDate(value)
   if (!date) return '—'
-  return date.toLocaleDateString(currentLocale, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  return dayFirst(date)
 }
 
 export function formatMonthYear(value: string | null | undefined): string {
