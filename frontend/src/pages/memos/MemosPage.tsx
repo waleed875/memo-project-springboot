@@ -27,7 +27,7 @@ export const MemosPage: React.FC = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(25);
   const [loading, setLoading] = useState(true);
   const [searchError, setSearchError] = useState(false);
   const requestVersion = useRef(0);
@@ -38,7 +38,7 @@ export const MemosPage: React.FC = () => {
   const [users, setUsers] = useState<UserModel[]>([]);
 
   // Filter state
-  const [noteNumber, setNoteNumber] = useState('');
+  const [noteNumber, setNoteNumber] = useState(() => new URLSearchParams(window.location.search).get('noteNumber') ?? '');
   const [companyId, setCompanyId] = useState('');
   const [noteTypeId, setNoteTypeId] = useState('');
   const [status, setStatus] = useState<NoteStatus | ''>('');
@@ -214,8 +214,8 @@ export const MemosPage: React.FC = () => {
       APPROVED: { label: 'معتمدة', bg: 'bg-emerald-500/15 border-emerald-500/30', text: 'text-emerald-400' },
       RETURNED_FOR_CORRECTION: { label: 'معادة للتصحيح', bg: 'bg-rose-500/15 border-rose-500/30', text: 'text-rose-400' },
       UNDER_REVIEW: { label: 'قيد المراجعة', bg: 'bg-blue-500/15 border-blue-500/30', text: 'text-blue-400' },
-      NEEDS_REVIEW: { label: 'بانتظار المراجعة', bg: 'bg-indigo-500/15 border-indigo-500/30', text: 'text-indigo-400' },
-      DRAFT: { label: 'مسودة', bg: 'bg-amber-500/15 border-amber-500/30', text: 'text-amber-400' },
+      NEEDS_REVIEW: { label: 'بانتظار المراجعة', bg: 'bg-amber-500/15 border-amber-500/30', text: 'text-amber-400' },
+      DRAFT: { label: 'مسودة', bg: 'bg-slate-500/15 border-slate-500/30', text: 'text-slate-400' },
       COMPLETE: { label: 'مكتملة', bg: 'bg-teal-500/15 border-teal-500/30', text: 'text-teal-400' },
       HAS_ERRORS: { label: 'تحوي أخطاء', bg: 'bg-orange-500/15 border-orange-500/30', text: 'text-orange-400' },
     };
@@ -228,7 +228,7 @@ export const MemosPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6" dir="rtl">
+    <div className="olive-register space-y-4" dir="rtl">
       {/* Top action header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -251,7 +251,7 @@ export const MemosPage: React.FC = () => {
 
       {/* Filter Bar */}
       <form onSubmit={handleSearch} className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 shadow-sm space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+        <div className="olive-filter-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">رقم المذكرة</label>
             <input
@@ -439,9 +439,9 @@ export const MemosPage: React.FC = () => {
       </form>
 
       {/* Table Section */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
+      <div className="olive-register-table rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
+          <table className="w-full text-right text-xs olive-data-table">
             <thead className="border-b border-slate-800 bg-slate-800/40 text-slate-400 font-semibold">
               <tr>
                 <th className="px-4 py-3">رقم المذكرة</th>
@@ -629,11 +629,16 @@ export const MemosPage: React.FC = () => {
         </div>
 
         {/* Pagination bar */}
-        {!loading && !searchError && totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-800 px-4 py-3 text-xs text-slate-400">
+        {!loading && !searchError && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 px-4 py-3 text-xs text-slate-400">
             <div>
-              الصفحة <strong className="text-slate-200">{pageNumber}</strong> من <strong className="text-slate-200">{totalPages}</strong>
+              عرض {totalCount === 0 ? 0 : (pageNumber - 1) * pageSize + 1}–{Math.min(pageNumber * pageSize, totalCount)} من {totalCount} سجل — الصفحة <strong className="text-slate-200">{pageNumber}</strong> من <strong className="text-slate-200">{totalPages}</strong>
             </div>
+            <label className="flex items-center gap-2">عدد السجلات
+              <select className="app-surface rounded-md border app-border px-2 py-1" value={pageSize} onChange={e => { setPageNumber(1); setPageSize(Number(e.target.value)); }}>
+                {[10,25,50,100].map(size => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
