@@ -198,7 +198,7 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
           gregorianDate: issue.gregorianDate || '',
           recipient: issue.recipient || '',
           issuerName: issue.issuerName || '',
-          formEfficiencyIndex: Number(formInput) || 100,
+          formEfficiencyIndex: parseFormEfficiency(formInput),
         },
       }
     })
@@ -210,8 +210,10 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
       return
     }
 
+    const controller=new AbortController()
+    setReportDocData(null)
+    setLoadingDoc(true)
     const timer = setTimeout(() => {
-      setLoadingDoc(true)
       const p: Record<string, string> = {
         companyId: filters.companyId,
       }
@@ -229,16 +231,16 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
       if (formInput) p.formEfficiency = formInput
 
       if (typeof api.getCompanyReportData === 'function') {
-        const maybePromise = api.getCompanyReportData(p)
+        const maybePromise = api.getCompanyReportData(p,controller.signal)
         if (maybePromise && typeof maybePromise.then === 'function') {
           maybePromise
             .then((res) => {
-              if (res) setReportDocData(res)
+              if (res && !controller.signal.aborted) setReportDocData(res)
             })
             .catch((err) => {
-              console.error('Failed to load company report document data', err)
+              if(!controller.signal.aborted) console.error('Failed to load company report document data', err)
             })
-            .finally(() => setLoadingDoc(false))
+            .finally(() => {if(!controller.signal.aborted) setLoadingDoc(false)})
         } else {
           setLoadingDoc(false)
         }
@@ -247,7 +249,7 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
       }
     }, 200)
 
-    return () => clearTimeout(timer)
+    return () => {clearTimeout(timer);controller.abort()}
   }, [filters])
 
   const handlePrint = () => {
@@ -411,7 +413,7 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
             <button
               type="button"
               onClick={() => void onDownload('pdf')}
-              disabled={downloadBusy !== null}
+              disabled={downloadBusy !== null || (import.meta.env.VITE_MEMO_BACKEND === 'spring' && !reportDocData)}
               className="rounded-lg border app-border px-4 py-2 text-sm font-semibold app-text app-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {downloadBusy === 'pdf' ? t('report.downloading') : t('report.downloadPdf')}
@@ -419,7 +421,7 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
             <button
               type="button"
               onClick={() => void onDownload('xlsx')}
-              disabled={downloadBusy !== null}
+              disabled={downloadBusy !== null || (import.meta.env.VITE_MEMO_BACKEND === 'spring' && !reportDocData)}
               className="rounded-lg border app-border px-4 py-2 text-sm font-semibold app-text app-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {downloadBusy === 'xlsx' ? t('report.downloading') : t('report.downloadExcel')}
@@ -427,7 +429,7 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
             <button
               type="button"
               onClick={() => void onDownload('docx')}
-              disabled={downloadBusy !== null}
+              disabled={downloadBusy !== null || (import.meta.env.VITE_MEMO_BACKEND === 'spring' && !reportDocData)}
               className="rounded-lg border app-border px-4 py-2 text-sm font-semibold app-text app-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {downloadBusy === 'docx' ? t('report.downloading') : t('report.downloadWord')}

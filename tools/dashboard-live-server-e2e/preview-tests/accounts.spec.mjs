@@ -1,4 +1,6 @@
 import { verifyAuditLogs } from './audit-logs.mjs';
+import { verifyReportIdentity } from './report-identity.mjs';
+import { verifyReportExports } from './report-exports.mjs';
 import { test, expect } from '@playwright/test';
 import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
 import { seedMasterCatalog, verifyMasterCatalog, verifyGuestCatalog } from './master-catalog.mjs';
@@ -145,7 +147,7 @@ async function edit(page, change) {
 }
 
 test('real Docker preview: account lifecycle, system status, memo ownership, master catalog, analytics, review queue and home through the Arabic React UI', async ({ browser, page }) => {
-  test.setTimeout(240000);
+  test.setTimeout(300000);
   expect((await page.request.get('/api/admin/users')).status()).toBe(401);
   await verifySystemStatus(page, 'GUEST');
   await verifyAnalyticsDenied(page, 'GUEST');
@@ -185,6 +187,8 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyGuestCatalog(browser, catalog);
     await verifyAnalyticsAdmin(page, catalog);
     await verifyAnalyticsDenied(entry, 'DATA_ENTRY');
+    await verifyReportIdentity(page, entry, browser);
+    await verifyReportExports(page, entry, browser, fixtures);
     const reviewNotes = await seedReviewNotes(page, entry, catalog);
     await verifyReviewHome(page, 'ADMIN', reviewNotes);
     await verifyReviewHome(entry, 'DATA_ENTRY', reviewNotes);
