@@ -116,45 +116,45 @@
 .olive-main .olive-data-table tbody tr:hover{background:var(--surface-muted)}
 .olive-main :is(form,section) input:not([type=checkbox]):not([type=radio]):not([type=file]):focus,.olive-main select:focus,.olive-main textarea:focus{border-color:var(--primary)}
 /* Only utility tokens used in the memo dialogs; other themes retain their own palette. */
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-amber-500\/10,.bg-amber-500\/15,.bg-amber-600\/30,.bg-amber-950\/20,.bg-amber-950\/25,.bg-yellow-500\/15,.bg-yellow-950\/10){background-color:color-mix(in srgb,var(--warning) 11%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-blue-500\/15,.bg-blue-600\/20,.bg-indigo-500\/15,.bg-sky-500\/20,.bg-sky-600\/20,.bg-sky-950\/20,.bg-sky-950\/25){background-color:color-mix(in srgb,var(--acc-blue) 11%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-emerald-500\/10,.bg-emerald-500\/15,.bg-emerald-500\/20,.bg-emerald-600\/20,.bg-emerald-950\/10,.bg-emerald-950\/20,.bg-emerald-950\/25){background-color:color-mix(in srgb,var(--success) 11%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-orange-500\/15){background-color:color-mix(in srgb,var(--acc-orange) 11%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-purple-500\/15){background-color:color-mix(in srgb,var(--acc-violet) 11%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-rose-500\/10,.bg-rose-500\/15,.bg-rose-600\/20,.bg-rose-950\/15,.bg-rose-950\/30,.bg-rose-950\/40){background-color:color-mix(in srgb,var(--danger) 11%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-slate-700,.bg-slate-700\/30,.bg-slate-700\/50,.bg-slate-700\/60,.bg-slate-800,.bg-slate-800\/20,.bg-slate-800\/30,.bg-slate-800\/40,.bg-slate-800\/50,.bg-slate-800\/60,.bg-slate-800\/70,.bg-slate-800\/80,.bg-slate-800\/90){background-color:var(--surface-muted)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-slate-900,.bg-slate-900\/40,.bg-slate-900\/60,.bg-slate-900\/80,.bg-slate-900\/90,.bg-slate-950,.bg-slate-950\/80){background-color:var(--surface)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.bg-teal-500\/15,.bg-teal-600\/20,.bg-teal-600\/30,.bg-teal-900\/50,.bg-teal-950\/20,.bg-teal-950\/40){background-color:color-mix(in srgb,var(--primary) 11%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-amber-500\/30,.border-amber-500\/40,.border-amber-500\/50,.border-yellow-500\/30){border-color:color-mix(in srgb,var(--warning) 38%,var(--border))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-blue-500\/30,.border-indigo-500\/30,.border-sky-500\/30,.border-sky-500\/40,.border-sky-500\/60){border-color:color-mix(in srgb,var(--acc-blue) 38%,var(--border))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-emerald-500\/30,.border-emerald-500\/40,.border-emerald-500\/60){border-color:color-mix(in srgb,var(--success) 38%,var(--border))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-orange-500\/30){border-color:color-mix(in srgb,var(--acc-orange) 38%,var(--border))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-purple-500\/30){border-color:color-mix(in srgb,var(--acc-violet) 38%,var(--border))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-rose-500\/30,.border-rose-500\/40,.border-rose-500\/60,.border-rose-600){border-color:color-mix(in srgb,var(--danger) 38%,var(--border))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-slate-500\/30,.border-slate-600,.border-slate-700,.border-slate-700\/30,.border-slate-700\/50,.border-slate-700\/60,.border-slate-700\/70,.border-slate-700\/80,.border-slate-800){border-color:var(--border)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.border-teal-500,.border-teal-500\/30,.border-teal-500\/40,.border-teal-500\/50,.border-teal-600){border-color:color-mix(in srgb,var(--primary) 38%,var(--border))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:bg-amber-600\/40,.hover\:bg-yellow-950\/20):hover{background-color:color-mix(in srgb,var(--warning) 18%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:bg-blue-600\/30,.hover\:bg-sky-600\/30):hover{background-color:color-mix(in srgb,var(--acc-blue) 18%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:bg-emerald-600\/30,.hover\:bg-emerald-950\/20):hover{background-color:color-mix(in srgb,var(--success) 18%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:bg-rose-500\/25,.hover\:bg-rose-600\/30,.hover\:bg-rose-950\/25):hover{background-color:color-mix(in srgb,var(--danger) 18%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:bg-slate-700,.hover\:bg-slate-750,.hover\:bg-slate-800,.hover\:bg-slate-800\/30,.hover\:bg-slate-800\/40,.hover\:bg-slate-900\/60):hover{background-color:var(--surface-muted)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:bg-teal-600\/30,.hover\:bg-teal-600\/40):hover{background-color:color-mix(in srgb,var(--primary) 18%,var(--surface))}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:text-rose-300,.hover\:text-rose-400):hover{color:var(--danger)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:text-slate-200):hover{color:var(--text)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.hover\:text-teal-300):hover{color:var(--primary)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-amber-100,.text-amber-200,.text-amber-300,.text-amber-400,.text-amber-400\/80,.text-yellow-400){color:var(--warning)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-blue-300,.text-blue-400,.text-indigo-400,.text-sky-200,.text-sky-200\/80,.text-sky-200\/90,.text-sky-300,.text-sky-500){color:var(--acc-blue)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-emerald-200,.text-emerald-200\/80,.text-emerald-200\/90,.text-emerald-300,.text-emerald-400,.text-emerald-500){color:var(--success)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-orange-400){color:var(--acc-orange)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-purple-400){color:var(--acc-violet)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-rose-200,.text-rose-300,.text-rose-400){color:var(--danger)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-slate-100,.text-slate-200,.text-slate-300){color:var(--text)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-slate-400,.text-slate-500,.text-slate-600){color:var(--text-muted)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(.text-teal-200,.text-teal-300,.text-teal-300\/70,.text-teal-300\/80,.text-teal-400){color:var(--primary)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea){background:var(--surface);color:var(--text);color-scheme:light}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(button,label).bg-teal-600,:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content button.bg-blue-600{background:var(--primary);color:var(--primary-contrast)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(button,label).bg-teal-600:hover,:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content button.bg-blue-600:hover{background:color-mix(in srgb,var(--primary) 88%,black)}
-:root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(button,label):is(.bg-emerald-600,.bg-rose-600,.bg-red-600,.bg-amber-600){color:#fff}
+:root[data-theme="light"] .olive-modal-content :is(.bg-amber-500\/10,.bg-amber-500\/15,.bg-amber-600\/30,.bg-amber-950\/20,.bg-amber-950\/25,.bg-yellow-500\/15,.bg-yellow-950\/10){background-color:color-mix(in srgb,var(--warning) 11%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.bg-blue-500\/15,.bg-blue-600\/20,.bg-indigo-500\/15,.bg-sky-500\/20,.bg-sky-600\/20,.bg-sky-950\/20,.bg-sky-950\/25){background-color:color-mix(in srgb,var(--acc-blue) 11%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.bg-emerald-500\/10,.bg-emerald-500\/15,.bg-emerald-500\/20,.bg-emerald-600\/20,.bg-emerald-950\/10,.bg-emerald-950\/20,.bg-emerald-950\/25){background-color:color-mix(in srgb,var(--success) 11%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.bg-orange-500\/15){background-color:color-mix(in srgb,var(--acc-orange) 11%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.bg-purple-500\/15){background-color:color-mix(in srgb,var(--acc-violet) 11%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.bg-rose-500\/10,.bg-rose-500\/15,.bg-rose-600\/20,.bg-rose-950\/15,.bg-rose-950\/30,.bg-rose-950\/40){background-color:color-mix(in srgb,var(--danger) 11%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.bg-slate-700,.bg-slate-700\/30,.bg-slate-700\/50,.bg-slate-700\/60,.bg-slate-800,.bg-slate-800\/20,.bg-slate-800\/30,.bg-slate-800\/40,.bg-slate-800\/50,.bg-slate-800\/60,.bg-slate-800\/70,.bg-slate-800\/80,.bg-slate-800\/90){background-color:var(--surface-muted)}
+:root[data-theme="light"] .olive-modal-content :is(.bg-slate-900,.bg-slate-900\/40,.bg-slate-900\/60,.bg-slate-900\/80,.bg-slate-900\/90,.bg-slate-950,.bg-slate-950\/80){background-color:var(--surface)}
+:root[data-theme="light"] .olive-modal-content :is(.bg-teal-500\/15,.bg-teal-600\/20,.bg-teal-600\/30,.bg-teal-900\/50,.bg-teal-950\/20,.bg-teal-950\/40){background-color:color-mix(in srgb,var(--primary) 11%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.border-amber-500\/30,.border-amber-500\/40,.border-amber-500\/50,.border-yellow-500\/30){border-color:color-mix(in srgb,var(--warning) 38%,var(--border))}
+:root[data-theme="light"] .olive-modal-content :is(.border-blue-500\/30,.border-indigo-500\/30,.border-sky-500\/30,.border-sky-500\/40,.border-sky-500\/60){border-color:color-mix(in srgb,var(--acc-blue) 38%,var(--border))}
+:root[data-theme="light"] .olive-modal-content :is(.border-emerald-500\/30,.border-emerald-500\/40,.border-emerald-500\/60){border-color:color-mix(in srgb,var(--success) 38%,var(--border))}
+:root[data-theme="light"] .olive-modal-content :is(.border-orange-500\/30){border-color:color-mix(in srgb,var(--acc-orange) 38%,var(--border))}
+:root[data-theme="light"] .olive-modal-content :is(.border-purple-500\/30){border-color:color-mix(in srgb,var(--acc-violet) 38%,var(--border))}
+:root[data-theme="light"] .olive-modal-content :is(.border-rose-500\/30,.border-rose-500\/40,.border-rose-500\/60,.border-rose-600){border-color:color-mix(in srgb,var(--danger) 38%,var(--border))}
+:root[data-theme="light"] .olive-modal-content :is(.border-slate-500\/30,.border-slate-600,.border-slate-700,.border-slate-700\/30,.border-slate-700\/50,.border-slate-700\/60,.border-slate-700\/70,.border-slate-700\/80,.border-slate-800){border-color:var(--border)}
+:root[data-theme="light"] .olive-modal-content :is(.border-teal-500,.border-teal-500\/30,.border-teal-500\/40,.border-teal-500\/50,.border-teal-600){border-color:color-mix(in srgb,var(--primary) 38%,var(--border))}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:bg-amber-600\/40,.hover\:bg-yellow-950\/20):hover{background-color:color-mix(in srgb,var(--warning) 18%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:bg-blue-600\/30,.hover\:bg-sky-600\/30):hover{background-color:color-mix(in srgb,var(--acc-blue) 18%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:bg-emerald-600\/30,.hover\:bg-emerald-950\/20):hover{background-color:color-mix(in srgb,var(--success) 18%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:bg-rose-500\/25,.hover\:bg-rose-600\/30,.hover\:bg-rose-950\/25):hover{background-color:color-mix(in srgb,var(--danger) 18%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:bg-slate-700,.hover\:bg-slate-750,.hover\:bg-slate-800,.hover\:bg-slate-800\/30,.hover\:bg-slate-800\/40,.hover\:bg-slate-900\/60):hover{background-color:var(--surface-muted)}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:bg-teal-600\/30,.hover\:bg-teal-600\/40):hover{background-color:color-mix(in srgb,var(--primary) 18%,var(--surface))}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:text-rose-300,.hover\:text-rose-400):hover{color:var(--danger)}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:text-slate-200):hover{color:var(--text)}
+:root[data-theme="light"] .olive-modal-content :is(.hover\:text-teal-300):hover{color:var(--primary)}
+:root[data-theme="light"] .olive-modal-content :is(.text-amber-100,.text-amber-200,.text-amber-300,.text-amber-400,.text-amber-400\/80,.text-yellow-400){color:var(--warning)}
+:root[data-theme="light"] .olive-modal-content :is(.text-blue-300,.text-blue-400,.text-indigo-400,.text-sky-200,.text-sky-200\/80,.text-sky-200\/90,.text-sky-300,.text-sky-500){color:var(--acc-blue)}
+:root[data-theme="light"] .olive-modal-content :is(.text-emerald-200,.text-emerald-200\/80,.text-emerald-200\/90,.text-emerald-300,.text-emerald-400,.text-emerald-500){color:var(--success)}
+:root[data-theme="light"] .olive-modal-content :is(.text-orange-400){color:var(--acc-orange)}
+:root[data-theme="light"] .olive-modal-content :is(.text-purple-400){color:var(--acc-violet)}
+:root[data-theme="light"] .olive-modal-content :is(.text-rose-200,.text-rose-300,.text-rose-400){color:var(--danger)}
+:root[data-theme="light"] .olive-modal-content :is(.text-slate-100,.text-slate-200,.text-slate-300){color:var(--text)}
+:root[data-theme="light"] .olive-modal-content :is(.text-slate-400,.text-slate-500,.text-slate-600){color:var(--text-muted)}
+:root[data-theme="light"] .olive-modal-content :is(.text-teal-200,.text-teal-300,.text-teal-300\/70,.text-teal-300\/80,.text-teal-400){color:var(--primary)}
+:root[data-theme="light"] .olive-modal-content :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea){background:var(--surface);color:var(--text);color-scheme:light}
+:root[data-theme="light"] .olive-modal-content :is(button,label).bg-teal-600,:root[data-theme="light"] .olive-modal-content button.bg-blue-600{background:var(--primary);color:var(--primary-contrast)}
+:root[data-theme="light"] .olive-modal-content :is(button,label).bg-teal-600:hover,:root[data-theme="light"] .olive-modal-content button.bg-blue-600:hover{background:color-mix(in srgb,var(--primary) 88%,black)}
+:root[data-theme="light"] .olive-modal-content :is(button,label):is(.bg-emerald-600,.bg-rose-600,.bg-red-600,.bg-amber-600){color:#fff}
 @media(max-width:540px){.olive-modal-overlay{padding:8px}.olive-modal{margin-block:8px;max-height:94dvh}.olive-modal-heading,.olive-modal-content{padding:12px}.olive-modal-content table{min-width:480px}.olive-modal-content{overflow-x:auto}}
 @media print{.olive-modal-overlay{display:none!important}}
 
