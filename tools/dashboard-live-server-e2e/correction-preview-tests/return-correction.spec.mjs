@@ -324,6 +324,15 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect((await details()).notes).toBe(text);
       const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
       expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(1);
+
+      // Restore the synthetic fixture text via the same UI for the downstream historical PDF seed.
+      await page.getByRole('button', { name: 'تعديل الملاحظات إدارياً', exact: true }).click();
+      await page.getByRole('textbox', { name: 'الملاحظات الإدارية', exact: true }).fill(before.notes ?? '');
+      const restoring = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+      await page.getByRole('button', { name: 'حفظ الملاحظات الإدارية', exact: true }).click();
+      expect((await restoring).status()).toBe(200);
+      await expect(page.getByText('تم حفظ الملاحظات الإدارية بنجاح.', { exact: true })).toBeVisible();
+      expect((await details()).notes).toBe(before.notes);
     });
 
     await test.step('administrator edits approved indicators with workflow and historical data preserved', async () => {
@@ -363,7 +372,7 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       const { token } = await json(page, '/api/admin/csrf');
       expect((await page.request.put(route, { headers: { 'X-CSRF-TOKEN': token }, data: command })).status()).toBe(409);
       const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
-      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(2);
+      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(3);
     });
 
     await test.step('reviewer finds and completes an unreviewed field in the real indicator queue', async () => {
