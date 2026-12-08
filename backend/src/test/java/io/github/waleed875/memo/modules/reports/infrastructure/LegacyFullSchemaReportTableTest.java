@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -209,7 +210,8 @@ class LegacyFullSchemaReportTableTest {
         assertEquals(report.metrics().onTimeNotes(),onTime.cells().get(1));
         var linked=rows.stream().filter(row->row.cells().getFirst().equals("مذكرات إدخال مربوطة")).findFirst().orElseThrow();
         assertEquals(report.metrics().linkedEntryNotes(),linked.cells().get(1));
-        assertEquals(report.metrics().linkEfficiencyPercentage(),linked.cells().get(2));
+        if(report.metrics().linkEfficiencyPercentage()==null) assertNull(linked.cells().get(2));
+        else assertEquals(0,report.metrics().linkEfficiencyPercentage().compareTo((java.math.BigDecimal)linked.cells().get(2)));
         var tableHtml=new ReportHtmlService().table(read(owner,"MemoLogExport",filter));
         assertTrue(tableHtml.contains("902"));
         assertTrue(tableHtml.contains("903"));
