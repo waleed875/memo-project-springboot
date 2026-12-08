@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import type { NoteModel } from '../../types/memo'
 
@@ -15,6 +15,7 @@ export function AdminNoteTextEditor({ note, disabled, onRefresh }: Props) {
   const [message, setMessage] = useState('')
   const [blocked, setBlocked] = useState(false)
   const lock = useRef(false)
+  const textId = useId()
   const changedRevision = draft !== null && draft.revision !== note.updatedAt
 
   async function reload() {
@@ -61,11 +62,10 @@ export function AdminNoteTextEditor({ note, disabled, onRefresh }: Props) {
     {draft === null ? <button type="button" disabled={disabled || blocked || busy || !note.updatedAt}
       onClick={() => { setMessage(''); setDraft({ text: note.notes ?? '', revision: note.updatedAt }) }}
       className="rounded-lg border border-teal-600 px-3 py-2 text-xs text-teal-200 disabled:opacity-40">تعديل الملاحظات إدارياً</button> : <>
-      <label className="block text-xs text-slate-300">الملاحظات الإدارية
-        <textarea value={draft.text} disabled={disabled || busy || blocked || changedRevision}
+      <label htmlFor={textId} className="block text-xs text-slate-300">الملاحظات الإدارية</label>
+        <textarea id={textId} value={draft.text} disabled={disabled || busy || blocked || changedRevision}
           onChange={event => setDraft({ ...draft, text: event.target.value })}
           className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-800 p-2 text-sm" rows={3} />
-      </label>
       <button type="button" disabled={disabled || busy || blocked || changedRevision || !draft.revision || draft.text === (note.notes ?? '')}
         onClick={() => void save()} className="rounded-lg border border-teal-600 px-3 py-2 text-xs text-teal-200 disabled:opacity-40">حفظ الملاحظات الإدارية</button>
       <button type="button" disabled={busy} onClick={() => setDraft(null)} className="px-3 py-2 text-xs">إلغاء التعديل</button>
