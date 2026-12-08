@@ -288,6 +288,41 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect((await details()).reviewHistory.find(h => h.action === 'RETURN_FOR_CORRECTION').fieldCorrections[0].remark).toBe(guidance);
     });
 
+    await test.step('administrator edits approved memo text without reopening workflow', async () => {
+      const before = await details();
+      const route = '/api/internal/notes/' + id + '/admin/text';
+      const text = 'ملاحظة إدارية بعد الاعتماد';
+      for (const actorPage of [owner.page, reviewer.page]) {
+        await openNote(actorPage);
+        await expect(actorPage.getByRole('button', { name: 'تعديل الملاحظات إدارياً', exact: true })).toHaveCount(0);
+        const { token } = await json(actorPage, '/api/admin/csrf');
+        const denied = await actorPage.request.put(route, { headers: { 'X-CSRF-TOKEN': token },
+          data: { expectedUpdatedAt: before.updatedAt, notes: text } });
+        expect(denied.status()).toBe(403);
+      }
+      await openNote(page);
+      await page.getByRole('button', { name: 'تعديل الملاحظات إدارياً', exact: true }).click();
+      await page.getByLabel('الملاحظات الإدارية', { exact: true }).fill(text);
+      const pending = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+      await page.getByRole('button', { name: 'حفظ الملاحظات الإدارية', exact: true }).click();
+      const response = await pending;
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual({ expectedUpdatedAt: before.updatedAt, notes: text });
+      await expect(page.getByText('تم حفظ الملاحظات الإدارية بنجاح.', { exact: true })).toBeVisible();
+      const after = await details();
+      expect(after).toMatchObject({ status: 'APPROVED', notes: text, approvedAt: before.approvedAt, createdBy: before.createdBy });
+      expect(after.updatedAt).not.toBe(before.updatedAt);
+      expect(after.fieldValues).toEqual(before.fieldValues);
+      expect(after.reviewHistory).toEqual(before.reviewHistory);
+      const { token } = await json(page, '/api/admin/csrf');
+      const stale = await page.request.put(route, { headers: { 'X-CSRF-TOKEN': token },
+        data: { expectedUpdatedAt: before.updatedAt, notes: 'stale overwrite' } });
+      expect(stale.status()).toBe(409);
+      expect((await details()).notes).toBe(text);
+      const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
+      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(1);
+    });
+
     await test.step('reviewer finds and completes an unreviewed field in the real indicator queue', async () => {
       const queueNumber = '88064302';
       const queueId = randomUUID();
