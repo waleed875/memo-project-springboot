@@ -5,7 +5,10 @@ type Props={noteId:string;attachmentId:string;fileName:string;invoice?:boolean};
 export function ProtectedImagePreview(props:Props) {
   return <ImageContent key={JSON.stringify([props.noteId,props.attachmentId,props.invoice])} {...props}/>;
 }
-function ImageContent({noteId,attachmentId,fileName,invoice}:Props) {
+export function LocalImagePreview({file}:{file:File}) {
+  return <ImageContent noteId="" attachmentId="" fileName={file.name} localFile={file}/>;
+}
+function ImageContent({noteId,attachmentId,fileName,invoice,localFile}:Props & {localFile?:File}) {
   const [url,setUrl]=useState('');
   const [ready,setReady]=useState(false);
   const [error,setError]=useState('');
@@ -19,7 +22,7 @@ function ImageContent({noteId,attachmentId,fileName,invoice}:Props) {
     setUrl('');setReady(false);setError('');setZoom(1);setRotation(0);setSize({width:0,height:0});
     void (async()=>{
       try{
-        const blob=await api.getImagePreview(noteId,attachmentId,controller.signal,invoice);
+        const blob=localFile??await api.getImagePreview(noteId,attachmentId,controller.signal,invoice);
         if(controller.signal.aborted)return;
         objectUrl=URL.createObjectURL(blob);
         setUrl(objectUrl);
@@ -28,7 +31,7 @@ function ImageContent({noteId,attachmentId,fileName,invoice}:Props) {
       }
     })();
     return()=>{controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
-  },[noteId,attachmentId,invoice,attempt]);
+  },[noteId,attachmentId,invoice,attempt,localFile]);
   const sideways=rotation%180!==0;
   // Bound displayed dimensions while retaining readable zoom and scroll space.
   const scale=Math.min(1,900/Math.max(1,size.width),900/Math.max(1,size.height))*zoom;

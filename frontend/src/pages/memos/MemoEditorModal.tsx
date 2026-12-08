@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 import React, { useEffect, useState, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api, ApiRequestError } from '../../services/api';
@@ -20,6 +21,7 @@ import {
 import { CreateCounterpartPicker } from './CreateCounterpartPicker';
 import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
+import { LocalAttachmentPreview } from './LocalAttachmentPreview';
 import { DuplicateResolutionModal } from './DuplicateResolutionModal';
 
 interface MemoEditorModalProps {
@@ -117,6 +119,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
 
   // Attachments state
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [previewFile, setPreviewFile] = useState<File | null>(null);
+  const [widePreview, setWidePreview] = useState(false);
+  const activePreview = isOpen && previewFile && selectedFiles.includes(previewFile) ? previewFile : null;
+  const [duplicatePreviewUrl, setDuplicatePreviewUrl] = useState<string | null>(null);
   const [existingAttachments, setExistingAttachments] = useState<NoteAttachmentModel[]>([]);
 
   // Duplicates Warning & Detailed Matches
@@ -349,6 +355,22 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       }
     }
   };
+
+  useEffect(() => {
+    if (!activePreview) setWidePreview(false);
+    if (!isOpen || (previewFile && !selectedFiles.includes(previewFile))) setPreviewFile(null);
+  }, [activePreview, isOpen, previewFile, selectedFiles]);
+
+  // Duplicate dialog previously allocated a new URL on every render.
+  useEffect(() => {
+    const file = selectedFiles[0];
+    setDuplicatePreviewUrl(null);
+    if (!isOpen || !showDuplicateResolution || !file ||
+        !/\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name)) return;
+    const url = URL.createObjectURL(file);
+    setDuplicatePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [isOpen, showDuplicateResolution, selectedFiles]);
 
   // Load existing note if editing
   useEffect(() => {
@@ -678,18 +700,120 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       isOpen={isOpen}
       onClose={requestClose}
       title={noteId ? `تعديل مذكرة التدقيق (${noteNumber || ''})` : 'إدخال مذكرة تدقيق جديدة'}
-      maxWidth="4xl"
+      maxWidth={activePreview ? "full" : "4xl"}
     >
+      <div className={activePreview ? `memo-detail-split ${widePreview ? "memo-detail-split-wide" : ""}` : ""} dir="rtl">
       {loading ? (
         <div className="py-12 text-center text-slate-400">جارٍ تحميل بيانات المذكرة...</div>
       ) : (
-        <fieldset disabled={saving} className="space-y-6 min-w-0 border-0 p-0" dir="rtl">
-          {basicCreate && <p role="status" className="rounded-lg border app-border p-3 text-xs app-text-muted">الإنشاء: حفظ البيانات والمؤشرات والملاحظات والروابط المدعومة وتصنيف التكرار والغنائم والفواتير، مع مرفقات اختيارية ضمن عملية الحفظ. مرفقات المصادر غير متاحة هنا بعد.</p>}
+        <fieldset disabled={saving} className="memo-detail-pane space-y-6 min-w-0 border-0 p-0" dir="rtl" aria-label="بيانات المذكرة">
+          {basicCreate && <p role="status" className="rounded-lg border app-border p-3 text-xs app-text-muted">الإنشاء: حفظ البيانات والمؤشرات والملاحظات والروابط المدعومة وتصنيف التكرار والغنائم والفواتير، مع مرفق واحد مطلوب على الأقل ضمن عملية الحفظ. مرفقات المصادر غير متاحة هنا بعد.</p>}
           {error && (
             <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-400 font-semibold">
               {error}
             </div>
           )}
+
+          {/* Multiple Attachments Upload & Management */}
+          <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <label className="text-xs font-bold text-slate-200 block">{basicCreate ? 'مرفقات المذكرة (حتى عشرة ملفات)' : 'مرفقات المذكرة (صور أو ملفات PDF متعددة)'}{!noteId && <span className="text-rose-400"> * مطلوب مرفق واحد على الأقل</span>}</label>
+                <p className="text-[11px] text-slate-400">{basicCreate ? 'حتى عشرة ملفات PDF أو صور مدعومة بإجمالي 10 ميغابايت. تحفظ مع المذكرة في عملية واحدة. آخر ملف هو المرفق الأساسي.' : 'يمكنك رفع أكثر من ملف (PDF أو صور JPG/PNG/WEBP بحجم يصل إلى 20 ميغابايت لكل ملف)'}</p>
+              </div>
+              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold shadow-sm transition-all self-start sm:self-auto">
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                </svg>
+                <span>إضافة ملفات</span>
+                <input
+                  type="file"
+                  multiple
+                  disabled={saving || (basicCreate && Boolean(createAttempt.current))}
+                  accept={basicCreate ? '.pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff' : '.pdf,image/png,image/jpeg,image/jpg,image/webp'}
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      const newFiles = Array.from(e.target.files);
+                      setSelectedFiles((prev) => [...prev, ...newFiles]);
+                      setPreviewFile(newFiles[0]);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            {/* Existing Attachments (When editing) */}
+            {existingAttachments.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold text-slate-300">المرفقات المسجلة حالياً ({existingAttachments.length}):</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {existingAttachments.map((att) => (
+                    <div key={att.id} className="flex items-center justify-between p-2 rounded-lg border border-slate-700 bg-slate-900/80 text-xs">
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="text-teal-400">{att.contentType.includes('pdf') ? '📄' : '🖼️'}</span>
+                        <span className="text-slate-200 truncate font-medium" title={att.fileName}>{att.fileName}</span>
+                        <span className="text-[10px] text-slate-400">({(att.fileSize / 1024).toFixed(0)} KB)</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <a
+                          href={api.getAttachmentUrl(noteId!, att.id)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2 py-1 rounded text-[11px] bg-slate-800 border border-slate-700 text-teal-300 hover:bg-slate-750"
+                        >
+                          معاينة
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExistingAttachment(att.id, att.fileName)}
+                          className="px-2 py-1 rounded text-[11px] bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25"
+                        >
+                          حذف
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Newly Staged Files */}
+            {selectedFiles.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-slate-700/50">
+                <span className="text-[11px] font-semibold text-amber-300">ملفات جديدة محددة للرفع عند الحفظ ({selectedFiles.length}):</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {selectedFiles.map((file, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-2 rounded-lg border border-amber-500/30 bg-amber-950/20 text-xs">
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="text-amber-400">{file.type.includes('pdf') ? '📄' : '🖼️'}</span>
+                        <span className="text-amber-100 truncate font-medium" title={file.name}>{file.name}</span>
+                        <span className="text-[10px] text-amber-400/80">({(file.size / 1024).toFixed(0)} KB)</span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                      <button type="button" className="central-btn min-h-[44px]" aria-label={`معاينة ${file.name}`}
+                        onClick={() => setPreviewFile(file)}>معاينة</button>
+                      <button
+                        type="button"
+                        disabled={saving || (basicCreate && Boolean(createAttempt.current))}
+                        onClick={() => {
+                          const remaining = selectedFiles.filter((_, i) => i !== idx);
+                          setSelectedFiles(remaining);
+                          if (previewFile === file) setPreviewFile(remaining[Math.min(idx, remaining.length - 1)] ?? null);
+                        }}
+                        className="text-rose-400 hover:text-rose-300 px-2 py-0.5 text-xs font-bold"
+                        title="إلغاء هذا الملف"
+                      >
+                        ✕
+                      </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Return reason banner if returned for correction */}
           {existingStatus === 'RETURNED_FOR_CORRECTION' && returnReason && (
@@ -984,7 +1108,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                                   فاتورة
                                 </span>
                               )}
-                              {cand && <span className="text-[10px] text-teal-300/70">({cand.arrivalAt})</span>}
+                              {cand && <span className="text-[10px] text-teal-300/70">({formatShortDate(cand.arrivalAt)})</span>}
                               <button
                                 type="button"
                                 onClick={() => setRelatedNoteIds((prev) => prev.filter((id) => id !== rId))}
@@ -1043,7 +1167,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                         .filter((c) => multiLink ? !relatedNoteIds.includes(c.noteId) : true)
                         .map((c) => (
                           <option key={c.noteId} value={c.noteId}>
-                            مذكرة رقم {c.noteNumber} ({c.noteTypeName}) {c.isInvoice ? '[فاتورة] ' : ''}— تاريخ الورود: {c.arrivalAt} {c.factoryName ? `— ${c.factoryName}` : ''} {c.isLinked ? '✓ [مرتبطة حالياً]' : ''}
+                            مذكرة رقم {c.noteNumber} ({c.noteTypeName}) {c.isInvoice ? '[فاتورة] ' : ''}— تاريخ الورود: {formatShortDate(c.arrivalAt)} {c.factoryName ? `— ${c.factoryName}` : ''} {c.isLinked ? '✓ [مرتبطة حالياً]' : ''}
                           </option>
                         ))}
                     </select>
@@ -1097,98 +1221,6 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                   placeholder="مثال: مذكرة تعديلية رسمية / محضر إلحاقي برقم مختلف..."
                   className="w-full rounded-lg border border-amber-500/50 bg-slate-900 px-3 py-2 text-sm text-amber-100 placeholder-amber-500/50 focus:border-amber-400 focus:outline-none"
                 />
-              </div>
-            )}
-          </div>
-
-          {/* Multiple Attachments Upload & Management */}
-          <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <label className="text-xs font-bold text-slate-200 block">{basicCreate ? 'مرفقات المذكرة (حتى عشرة ملفات)' : 'مرفقات المذكرة (صور أو ملفات PDF متعددة)'}{!noteId && <span className="text-rose-400"> * مطلوب مرفق واحد على الأقل</span>}</label>
-                <p className="text-[11px] text-slate-400">{basicCreate ? 'حتى عشرة ملفات PDF أو صور مدعومة بإجمالي 10 ميغابايت. تحفظ مع المذكرة في عملية واحدة. آخر ملف هو المرفق الأساسي.' : 'يمكنك رفع أكثر من ملف (PDF أو صور JPG/PNG/WEBP بحجم يصل إلى 20 ميغابايت لكل ملف)'}</p>
-              </div>
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold shadow-sm transition-all self-start sm:self-auto">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                <span>إضافة ملفات</span>
-                <input
-                  type="file"
-                  multiple
-                  disabled={saving || (basicCreate && Boolean(createAttempt.current))}
-                  accept={basicCreate ? '.pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff' : '.pdf,image/png,image/jpeg,image/jpg,image/webp'}
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files && e.target.files.length > 0) {
-                      const newFiles = Array.from(e.target.files);
-                      setSelectedFiles((prev) => [...prev, ...newFiles]);
-                    }
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
-
-            {/* Existing Attachments (When editing) */}
-            {existingAttachments.length > 0 && (
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold text-slate-300">المرفقات المسجلة حالياً ({existingAttachments.length}):</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {existingAttachments.map((att) => (
-                    <div key={att.id} className="flex items-center justify-between p-2 rounded-lg border border-slate-700 bg-slate-900/80 text-xs">
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="text-teal-400">{att.contentType.includes('pdf') ? '📄' : '🖼️'}</span>
-                        <span className="text-slate-200 truncate font-medium" title={att.fileName}>{att.fileName}</span>
-                        <span className="text-[10px] text-slate-400">({(att.fileSize / 1024).toFixed(0)} KB)</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                        <a
-                          href={api.getAttachmentUrl(noteId!, att.id)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-2 py-1 rounded text-[11px] bg-slate-800 border border-slate-700 text-teal-300 hover:bg-slate-750"
-                        >
-                          معاينة
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteExistingAttachment(att.id, att.fileName)}
-                          className="px-2 py-1 rounded text-[11px] bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25"
-                        >
-                          حذف
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Newly Staged Files */}
-            {selectedFiles.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-slate-700/50">
-                <span className="text-[11px] font-semibold text-amber-300">ملفات جديدة محددة للرفع عند الحفظ ({selectedFiles.length}):</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {selectedFiles.map((file, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-2 rounded-lg border border-amber-500/30 bg-amber-950/20 text-xs">
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="text-amber-400">{file.type.includes('pdf') ? '📄' : '🖼️'}</span>
-                        <span className="text-amber-100 truncate font-medium" title={file.name}>{file.name}</span>
-                        <span className="text-[10px] text-amber-400/80">({(file.size / 1024).toFixed(0)} KB)</span>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={saving || (basicCreate && Boolean(createAttempt.current))}
-                        onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-rose-400 hover:text-rose-300 px-2 py-0.5 text-xs font-bold"
-                        title="إلغاء هذا الملف"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
               </div>
             )}
           </div>
@@ -1387,6 +1419,22 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           </div>
         </fieldset>
       )}
+      {!loading && activePreview && <section className="memo-preview-pane rounded-xl border app-border app-surface p-3 space-y-3" aria-label="معاينة المرفق قبل الحفظ">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold text-sm">معاينة المرفق قبل الحفظ</h3>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="central-btn min-h-[44px]" onClick={() => setWidePreview(v => !v)}>{widePreview ? 'عرض متوازن' : 'توسيع المعاينة'}</button>
+            <button type="button" className="central-btn min-h-[44px]" onClick={() => setPreviewFile(null)}>إغلاق المعاينة</button>
+          </div>
+        </div>
+        <p className="text-xs app-text-muted">معاينة محلية — لا يُرسل الملف إلى الخادم إلا عند الحفظ.</p>
+        <div className="flex flex-wrap gap-2" aria-label="اختيار المرفق للمعاينة">
+          {selectedFiles.map((file, index) => <button type="button" key={index} aria-pressed={file === activePreview}
+            className="central-btn min-h-[44px] max-w-full break-all" onClick={() => setPreviewFile(file)}>{index + 1}. {file.name}</button>)}
+        </div>
+        <LocalAttachmentPreview key={selectedFiles.indexOf(activePreview)} file={activePreview}/>
+      </section>}
+      </div>
     </Modal>
 
     {isOpen && basicCreate && showCreatePicker && companyId && noteTypeId && !isLoot && (
@@ -1413,11 +1461,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           writingDate,
           arrivalAt,
           duplicateReason,
-          attachmentPreviewUrl:
-            selectedFiles.length > 0 &&
-            (selectedFiles[0].type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(selectedFiles[0].name))
-              ? URL.createObjectURL(selectedFiles[0])
-              : null,
+          attachmentPreviewUrl: duplicatePreviewUrl,
           attachmentFileName: selectedFiles.length > 0 ? selectedFiles[0].name : existingAttachments[0]?.fileName,
         }}
         duplicates={duplicatesList}

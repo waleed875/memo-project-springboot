@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ProtectedImagePreview } from '../src/pages/memos/ProtectedImagePreview'
+import { ProtectedImagePreview, LocalImagePreview } from '../src/pages/memos/ProtectedImagePreview'
 import { attachmentPreviewKind } from '../src/pages/memos/ProtectedAttachmentPreview'
 import { api } from '../src/services/api'
 
@@ -13,6 +13,16 @@ beforeEach(()=>{
 })
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals()})
 describe('protected image preview',()=>{
+  it('previews an unsaved image locally and releases its object URL',async()=>{
+    const request=vi.spyOn(api,'getImagePreview')
+    const file=new File(['fixture'],'local.png',{type:'image/png'})
+    const view=render(<LocalImagePreview file={file}/>)
+    await screen.findByAltText('local.png')
+    expect(request).not.toHaveBeenCalled()
+    expect(URL.createObjectURL).toHaveBeenCalledWith(file)
+    view.unmount()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fixture')
+  })
   it('loads raster images, zooms, rotates and revokes the object URL',async()=>{
     vi.spyOn(api,'getImagePreview').mockResolvedValue(png)
     const view=render(<ProtectedImagePreview noteId="memo" attachmentId="one" fileName="scan.png"/>)

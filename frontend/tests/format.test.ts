@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calcDelayDays, complianceRate, formatChartNumber, formatDate, formatDateTime, formatNumber, formatPercent, percentage, setCurrentLocale } from '../src/services/format'
+import { calcDelayDays, complianceRate, formatChartNumber, formatDate, formatDateTime, formatShortDate, formatNumber, formatPercent, percentage, setCurrentLocale } from '../src/services/format'
 
 describe('حساب أيام التأخير بين الكتابة والوصول', () => {
   it('يحسب عدد الأيام عند توفر التاريخين', () => {
@@ -48,3 +48,13 @@ describe('سياسة الأرقام العربية', () => {
     expect(formatChartNumber('57.14')).toContain('57.1')
   })
 })
+ it('always displays day before month in Arabic and English', () => {
+  for (const locale of ['ar-SY-u-nu-latn', 'en-US']) {
+    setCurrentLocale(locale)
+    expect(formatDate('2026-12-09')).toBe('09/12/2026')
+    expect(formatShortDate('2026-01-23')).toBe('23/01/2026')
+    expect(formatDateTime('2026-12-09T14:05:00')).toBe('09/12/2026 14:05')
+    expect(formatShortDate('2026-02-30')).toBe('—')
+  }
+  setCurrentLocale('ar-SY-u-nu-latn')
+ })

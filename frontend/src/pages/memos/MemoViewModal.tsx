@@ -13,6 +13,7 @@ import { NoteSourceModal } from './NoteSourceModal';
 import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel, type NoteTypeFieldModel } from '../../types/memo';
 import { canEditOwnDraft } from '../../services/ownerDraftEdit';
 import { currentReviewCorrections } from '../../services/reviewCorrections';
+import { formatShortDate, formatDateTime } from '../../services/format';
 
 interface MemoViewModalProps {
   isOpen: boolean;
@@ -27,16 +28,25 @@ interface MemoViewModalProps {
 // A slow response from a previously opened memo must never replace the next memo.
 export const MemoViewModal: React.FC<MemoViewModalProps> = (props) => {
   if (!props.isOpen || !props.noteId) return null;
-  return <MemoViewContent key={props.noteId} {...props} />;
+  return <MemoViewSession key={props.noteId} {...props} />;
 };
 
-const MemoViewContent: React.FC<MemoViewModalProps> = ({
+// Switching linked memos resets detail and attachment state together.
+const MemoViewSession: React.FC<MemoViewModalProps> = props => {
+  const [activeId, setActiveId] = useState(props.noteId);
+  return <MemoViewContent key={activeId} {...props} noteId={activeId}
+    initialAttachmentPreview={activeId === props.noteId && props.initialAttachmentPreview}
+    onNavigateNote={setActiveId} />;
+};
+
+const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: string) => void }> = ({
   isOpen,
   onClose,
   noteId,
   onEditNote,
   onStatusChanged,
   initialAttachmentPreview = false,
+  onNavigateNote,
 }) => {
   const { user, hasRole } = useAuth();
   const canReview = hasRole('ADMIN', 'REVIEWER');
@@ -139,7 +149,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
       ]);
       setNote(data);
       setAttachments(atts);
-      if (atts.length > 0) {
+      if (atts.length > 0 || (!spring && data.attachmentFileName)) {
         setSelectedAttachmentIndex(0);
         if (pendingInitialPreview.current) {
           pendingInitialPreview.current = false;
@@ -152,7 +162,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [noteId]);
+  }, [noteId, spring]);
 
   // Keep the administrator controls mounted across refreshes so a failed or
   // ambiguous write remains visible. Do not accept an incomplete refresh.
@@ -305,15 +315,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
     return 'bg-rose-950/15 hover:bg-rose-950/25';
   };
 
-  const formatDate = (isoStr?: string | null, emptyText = 'غير محدد') => {
-    if (!isoStr) return emptyText;
-    try {
-      const d = new Date(isoStr);
-      return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    } catch {
-      return isoStr;
-    }
-  };
+  const formatDate = (value?: string | null, emptyText = 'غير محدد') => value ? formatDateTime(value) : emptyText;
 
   const reviewCorrections = currentReviewCorrections(note);
   const remarksByField = new Map(reviewCorrections.map(item => [item.fieldId, item]));
@@ -322,15 +324,184 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
   const canActOnReview = canReview && note?.status === 'UNDER_REVIEW' && (isReviewerOwner || hasRole('ADMIN'));
   const canStartReviewAction = canReview && (note?.status === 'NEEDS_REVIEW' || note?.status === 'COMPLETE');
 
+  const attachmentPane = showAttachmentViewer && note ? (() => {
+        const currentAtt = attachments[selectedAttachmentIndex] || (!spring && note.attachmentFileName ? {
+          id: '',
+          fileName: note.attachmentFileName,
+          contentType: note.attachmentContentType || 'application/pdf',
+          fileSize: 0,
+          createdAt: note.createdAt
+        } : null);
+        if (!currentAtt) return null;
+        const targetUrl = currentAtt.id ? api.getAttachmentUrl(note.id, currentAtt.id) : api.getAttachmentUrl(note.id);
+        const isPdf = currentAtt ? (currentAtt.contentType.includes('pdf') || currentAtt.fileName.toLowerCase().endsWith('.pdf')) : false;
+        const isImage = currentAtt ? (currentAtt.contentType.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(currentAtt.fileName)) : true;
+
+        return (
+          <section className="memo-preview-pane rounded-xl border app-border app-surface p-3" aria-label={`معاينة المرفق: ${currentAtt.fileName}`}>
+            <h3 className="font-bold text-sm break-words mb-3">معاينة المرفق: {currentAtt.fileName}</h3>
+            <div className="space-y-3" dir="rtl">
+              {/* Attachment Switcher Tabs if multiple */}
+              {attachments.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-800">
+                  <span className="text-xs text-slate-400 flex-shrink-0 ml-2">المرفقات ({attachments.length}):</span>
+                  {attachments.map((att, idx) => {
+                    const isCurrent = idx === selectedAttachmentIndex;
+                    const isAttPdf = att.contentType.includes('pdf') || att.fileName.toLowerCase().endsWith('.pdf');
+                    return (
+                      <button
+                        key={att.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAttachmentIndex(idx);
+                          resetImageTransform();
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
+                          isCurrent
+                            ? 'bg-teal-600 text-white shadow-md'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+                        }`}
+                      >
+                        <span>{isAttPdf ? '📄' : '🖼️'}</span>
+                        <span className="max-w-[160px] truncate">{att.fileName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Image Transform Toolbar if viewing an image */}
+              {!spring && isImage && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-900/90 rounded-xl border border-slate-800 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-400 font-semibold">تدوير الصورة:</span>
+                    <button
+                      type="button"
+                      onClick={() => setImageRotation((r) => (r - 90 + 360) % 360)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                      title="تدوير 90 درجة إلى اليسار"
+                    >
+                      <span>⟲</span>
+                      <span>يسار (90°)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageRotation((r) => (r + 90) % 360)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                      title="تدوير 90 درجة إلى اليمين"
+                    >
+                      <span>⟳</span>
+                      <span>يمين (90°)</span>
+                    </button>
+                    {imageRotation !== 0 && (
+                      <span className="text-[11px] font-mono text-teal-400">({imageRotation}°)</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-400 font-semibold">التقريب:</span>
+                    <button
+                      type="button"
+                      disabled={imageZoom <= 0.5}
+                      onClick={() => setImageZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                      className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-sm font-bold disabled:opacity-40 flex items-center justify-center cursor-pointer transition-colors"
+                      title="تصغير (-25%)"
+                    >
+                      -
+                    </button>
+                    <span className="text-xs font-mono text-teal-300 w-12 text-center">
+                      {Math.round(imageZoom * 100)}%
+                    </span>
+                    <button
+                      type="button"
+                      disabled={imageZoom >= 3.0}
+                      onClick={() => setImageZoom((z) => Math.min(3.0, Number((z + 0.25).toFixed(2))))}
+                      className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-sm font-bold disabled:opacity-40 flex items-center justify-center cursor-pointer transition-colors"
+                      title="تكبير (+25%)"
+                    >
+                      +
+                    </button>
+                    {(imageZoom !== 1 || imageRotation !== 0) && (
+                      <button
+                        type="button"
+                        onClick={resetImageTransform}
+                        className="px-2.5 py-1 rounded-lg bg-teal-600/20 text-teal-300 border border-teal-500/30 text-xs font-semibold hover:bg-teal-600/30 cursor-pointer transition-colors"
+                        title="إعادة تعيين الوضع الافتراضي"
+                      >
+                        إعادة تعيين
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Embedded Inline Viewer */}
+              <div className="w-full flex items-center justify-center rounded-xl bg-slate-950/80 border border-slate-800 p-2 min-h-[240px] overflow-auto">
+                {spring ? <ProtectedAttachmentPreview key={`${note.id}:${currentAtt.id}`} noteId={note.id} attachmentId={currentAtt.id} fileName={currentAtt.fileName} contentType={currentAtt.contentType}/> : isPdf ? (
+                  <iframe
+                    src={targetUrl}
+                    title={currentAtt?.fileName || 'عرض مستند PDF'}
+                    className="w-full h-[78vh] rounded-lg border border-slate-700 bg-white"
+                  />
+                ) : isImage ? (
+                  <img
+                    src={targetUrl}
+                    alt={currentAtt?.fileName || 'مرفق صورة'}
+                    style={{
+                      transform: `rotate(${imageRotation}deg) scale(${imageZoom})`,
+                      transformOrigin: 'center center',
+                      transition: 'transform 0.2s ease',
+                    }}
+                    className="max-h-[72vh] max-w-full rounded-lg object-contain mx-auto shadow-2xl"
+                  />
+                ) : (
+                  <iframe
+                    src={targetUrl}
+                    title={currentAtt?.fileName || 'عرض المرفق'}
+                    className="w-full h-[78vh] rounded-lg border border-slate-700 bg-white"
+                  />
+                )}
+              </div>
+
+              {/* Modal Footer with Actions */}
+              <div className="flex flex-wrap gap-2 items-center justify-between pt-2 border-t border-slate-800">
+                <span className="text-xs text-slate-400">
+                  {currentAtt?.fileName} {currentAtt?.fileSize ? `(${(currentAtt.fileSize / 1024).toFixed(0)} KB)` : ''}
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <a
+                    href={spring ? targetUrl : `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}download=true`}
+                    download={currentAtt?.fileName || 'مرفق'}
+                    className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition-colors"
+                  >
+                    تحميل نسخة
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setShowAttachmentViewer(false)}
+                    className="min-h-[44px] px-4 py-1.5 text-xs font-semibold rounded-lg bg-teal-600 text-white hover:bg-teal-500 transition-colors"
+                  >
+                    إغلاق المعاينة
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })() : null;
+
+
   return (
     <>
       <Modal
         isOpen={isOpen}
         onClose={onClose}
         title={note ? `تفاصيل المذكرة رقم ${note.noteNumber}` : 'عرض المذكرة'}
-        maxWidth="6xl"
+        maxWidth={attachmentPane ? "full" : "6xl"}
       >
-        <div className="space-y-5" dir="rtl">
+        <div className={attachmentPane ? "memo-detail-split" : ""} dir="rtl">
+        <section className="memo-detail-pane space-y-5 min-w-0" aria-label="بيانات المذكرة">
           {loading ? (
             <div className="py-16 text-center text-slate-400">جارٍ تحميل بيانات المذكرة...</div>
           ) : !note ? (
@@ -450,12 +621,12 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                 <div>
                   <span className="text-slate-400 block mb-1">تاريخ التحرير:</span>
                   <span className={note.writingDate ? 'font-semibold text-slate-200' : 'text-amber-400 font-semibold'}>
-                    {note.writingDate ? note.writingDate.slice(0, 10) : 'غير مسجل (مفقود)'}
+                    {note.writingDate ? <bdi dir="ltr">{formatShortDate(note.writingDate)}</bdi> : 'غير مسجل (مفقود)'}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block mb-1">تاريخ الورود:</span>
-                  <span className="font-semibold text-slate-200">{note.arrivalAt?.slice(0, 10)}</span>
+                  <span className="font-semibold text-slate-200"><bdi dir="ltr">{formatShortDate(note.arrivalAt)}</bdi></span>
                 </div>
                 <div className="col-span-2">
                   <span className="text-slate-400 block mb-1">تقييم مدة الورود:</span>
@@ -784,6 +955,8 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
               </div>
             </>
           )}
+        </section>
+        {attachmentPane}
         </div>
       </Modal>
 
@@ -912,178 +1085,6 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
         </Modal>
       )}
 
-      {/* Inline Viewer Modal (Embedded PDF & Image Viewer) */}
-      {showAttachmentViewer && note && (() => {
-        const currentAtt = attachments[selectedAttachmentIndex] || (!spring && note.attachmentFileName ? {
-          id: '',
-          fileName: note.attachmentFileName,
-          contentType: note.attachmentContentType || 'application/pdf',
-          fileSize: 0,
-          createdAt: note.createdAt
-        } : null);
-        if (!currentAtt) return null;
-        const targetUrl = currentAtt.id ? api.getAttachmentUrl(note.id, currentAtt.id) : api.getAttachmentUrl(note.id);
-        const isPdf = currentAtt ? (currentAtt.contentType.includes('pdf') || currentAtt.fileName.toLowerCase().endsWith('.pdf')) : false;
-        const isImage = currentAtt ? (currentAtt.contentType.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(currentAtt.fileName)) : true;
-
-        return (
-          <Modal
-            isOpen={showAttachmentViewer}
-            onClose={() => setShowAttachmentViewer(false)}
-            title={`معاينة المرفق: ${currentAtt?.fileName || note.attachmentFileName || note.noteNumber}`}
-            maxWidth="6xl"
-          >
-            <div className="space-y-3" dir="rtl">
-              {/* Attachment Switcher Tabs if multiple */}
-              {attachments.length > 1 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-slate-800">
-                  <span className="text-xs text-slate-400 flex-shrink-0 ml-2">المرفقات ({attachments.length}):</span>
-                  {attachments.map((att, idx) => {
-                    const isCurrent = idx === selectedAttachmentIndex;
-                    const isAttPdf = att.contentType.includes('pdf') || att.fileName.toLowerCase().endsWith('.pdf');
-                    return (
-                      <button
-                        key={att.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedAttachmentIndex(idx);
-                          resetImageTransform();
-                        }}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
-                          isCurrent
-                            ? 'bg-teal-600 text-white shadow-md'
-                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
-                        }`}
-                      >
-                        <span>{isAttPdf ? '📄' : '🖼️'}</span>
-                        <span className="max-w-[160px] truncate">{att.fileName}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Image Transform Toolbar if viewing an image */}
-              {!spring && isImage && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-900/90 rounded-xl border border-slate-800 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-400 font-semibold">تدوير الصورة:</span>
-                    <button
-                      type="button"
-                      onClick={() => setImageRotation((r) => (r - 90 + 360) % 360)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                      title="تدوير 90 درجة إلى اليسار"
-                    >
-                      <span>⟲</span>
-                      <span>يسار (90°)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImageRotation((r) => (r + 90) % 360)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                      title="تدوير 90 درجة إلى اليمين"
-                    >
-                      <span>⟳</span>
-                      <span>يمين (90°)</span>
-                    </button>
-                    {imageRotation !== 0 && (
-                      <span className="text-[11px] font-mono text-teal-400">({imageRotation}°)</span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-400 font-semibold">التقريب:</span>
-                    <button
-                      type="button"
-                      disabled={imageZoom <= 0.5}
-                      onClick={() => setImageZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-                      className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-sm font-bold disabled:opacity-40 flex items-center justify-center cursor-pointer transition-colors"
-                      title="تصغير (-25%)"
-                    >
-                      -
-                    </button>
-                    <span className="text-xs font-mono text-teal-300 w-12 text-center">
-                      {Math.round(imageZoom * 100)}%
-                    </span>
-                    <button
-                      type="button"
-                      disabled={imageZoom >= 3.0}
-                      onClick={() => setImageZoom((z) => Math.min(3.0, Number((z + 0.25).toFixed(2))))}
-                      className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-700 text-sm font-bold disabled:opacity-40 flex items-center justify-center cursor-pointer transition-colors"
-                      title="تكبير (+25%)"
-                    >
-                      +
-                    </button>
-                    {(imageZoom !== 1 || imageRotation !== 0) && (
-                      <button
-                        type="button"
-                        onClick={resetImageTransform}
-                        className="px-2.5 py-1 rounded-lg bg-teal-600/20 text-teal-300 border border-teal-500/30 text-xs font-semibold hover:bg-teal-600/30 cursor-pointer transition-colors"
-                        title="إعادة تعيين الوضع الافتراضي"
-                      >
-                        إعادة تعيين
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Embedded Inline Viewer */}
-              <div className="w-full flex items-center justify-center rounded-xl bg-slate-950/80 border border-slate-800 p-2 min-h-[450px] overflow-auto max-h-[78vh]">
-                {spring ? <ProtectedAttachmentPreview noteId={note.id} attachmentId={currentAtt.id} fileName={currentAtt.fileName} contentType={currentAtt.contentType}/> : isPdf ? (
-                  <iframe
-                    src={targetUrl}
-                    title={currentAtt?.fileName || 'عرض مستند PDF'}
-                    className="w-full h-[78vh] rounded-lg border border-slate-700 bg-white"
-                  />
-                ) : isImage ? (
-                  <img
-                    src={targetUrl}
-                    alt={currentAtt?.fileName || 'مرفق صورة'}
-                    style={{
-                      transform: `rotate(${imageRotation}deg) scale(${imageZoom})`,
-                      transformOrigin: 'center center',
-                      transition: 'transform 0.2s ease',
-                    }}
-                    className="max-h-[72vh] max-w-full rounded-lg object-contain mx-auto shadow-2xl"
-                  />
-                ) : (
-                  <iframe
-                    src={targetUrl}
-                    title={currentAtt?.fileName || 'عرض المرفق'}
-                    className="w-full h-[78vh] rounded-lg border border-slate-700 bg-white"
-                  />
-                )}
-              </div>
-
-              {/* Modal Footer with Actions */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-                <span className="text-xs text-slate-400">
-                  {currentAtt?.fileName} {currentAtt?.fileSize ? `(${(currentAtt.fileSize / 1024).toFixed(0)} KB)` : ''}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <a
-                    href={spring ? targetUrl : `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}download=true`}
-                    download={currentAtt?.fileName || 'مرفق'}
-                    className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 transition-colors"
-                  >
-                    تحميل نسخة
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setShowAttachmentViewer(false)}
-                    className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-teal-600 text-white hover:bg-teal-500 transition-colors"
-                  >
-                    إغلاق المعاينة
-                  </button>
-                </div>
-              </div>
-            </div>
-          </Modal>
-        );
-      })()}
-
       {/* Note Links Modal */}
       {showLinksModal && note && (
         <MemoLinksModal
@@ -1094,8 +1095,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
           allowChanges={canEdit}
           onViewNote={(targetId) => {
             setShowLinksModal(false);
-            // Switch current view to target note
-            api.getNote(targetId).then((n) => setNote(n)).catch(console.error);
+            onNavigateNote(targetId);
           }}
           onLinksChanged={fetchNote}
         />
