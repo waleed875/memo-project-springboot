@@ -298,14 +298,14 @@ export const AdminConsolePage: React.FC = () => {
                   mustChangePassword: false,
                 })
               }
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+              className="px-4 py-2 text-xs font-semibold rounded-lg btn-primary transition-colors"
             >
               + إضافة مستخدم جديد
             </button>
           </div>
 
           <div className="app-surface rounded-xl border app-border overflow-hidden shadow-sm">
-            <table className="w-full text-right text-sm border-collapse">
+            <table className="olive-data-table w-full text-right text-sm">
               <thead>
                 <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 text-xs font-semibold app-text-muted">
                   <th className="p-3">اسم المستخدم</th>
@@ -458,7 +458,7 @@ export const AdminConsolePage: React.FC = () => {
                   setAuditRetry(n=>n+1);
                 }}
                 disabled={loadingLogs}
-                className="w-full px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                className="w-full px-4 py-2 text-xs font-semibold rounded-lg btn-primary"
               >
                 {loadingLogs ? 'جارٍ البحث...' : 'تحديث سجل التدقيق'}
               </button>
@@ -468,7 +468,7 @@ export const AdminConsolePage: React.FC = () => {
           {lookupError && <p role="alert" className="app-text-muted">تعذر تحميل قوائم الفلاتر. استخدم زر التحديث لإعادة المحاولة.</p>}
           {currentAudit?.error && <p role="alert" className="app-text">{currentAudit.error}</p>}
           <div className="app-surface rounded-xl border app-border overflow-x-auto shadow-sm">
-            <table aria-label="سجل التدقيق والرقابة" className="w-full text-right text-xs border-collapse">
+            <table aria-label="سجل التدقيق والرقابة" className="olive-data-table w-full text-right text-xs">
               <thead>
                 <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 font-semibold app-text-muted">
                   <th className="p-3">التاريخ والوقت</th>
@@ -691,7 +691,7 @@ export const AdminConsolePage: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60"
+              className="px-5 py-2 text-sm font-semibold rounded-lg btn-primary disabled:opacity-60"
             >
               {submitting ? 'جارٍ الحفظ...' : 'حفظ بيانات المستخدم'}
             </button>

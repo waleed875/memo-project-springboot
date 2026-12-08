@@ -9,6 +9,8 @@ import { MemoEditorModal } from '../pages/memos/MemoEditorModal'
 import SyrianLogo from '../assets/Syrian_logo_icon_gold.svg'
 
 interface HeaderProps {
+  sidebar?: boolean
+  connectionUnknown?: boolean
   isConnected?: boolean
   isLoading?: boolean
   lastUpdated?: Date | null
@@ -22,10 +24,23 @@ interface HeaderProps {
   onNavigate?: (view: string) => void
 }
 
+const navigationPaths: Record<string, string> = {
+  "dashboard": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  "memos": "M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7",
+  "review": "M8 4h8v3H8z M7 5H5v16h14V5h-2 M9 13l2 2 4-5",
+  "incomplete": "M12 3L2 21h20z M12 9v5 M12 17v1",
+  "reports": "M4 20h16 M6 16V9h3v7 M11 16V4h3v12 M16 16V7h3v9",
+  "master": "M3 6c0-5 18-5 18 0s-18 5-18 0 M3 6v6c0 5 18 5 18 0V6 M3 12v6c0 5 18 5 18 0v-6",
+  "analytics": "M12 3v9h9 A9 9 0 1 1 12 3 M15 3a9 9 0 0 1 6 6h-6z",
+  "admin": "M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10"
+}
+
 const buttonBase =
   'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60'
 
 export function Header({
+  sidebar = false,
+  connectionUnknown = false,
   isConnected = true,
   isLoading = false,
   lastUpdated = null,
@@ -39,6 +54,7 @@ export function Header({
   onNavigate,
 }: HeaderProps) {
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [quickSearch, setQuickSearch] = useState('')
   const { language, setLanguage } = useLanguage()
   const { mode, cycleMode } = useTheme()
   const { user, role, isAdmin, isReviewer, isDataEntry, logout } = useAuth()
@@ -113,10 +129,10 @@ export function Header({
   }
 
   return (
-    <header className="app-surface border-b app-border shadow-sm sticky top-0 z-30 print:hidden">
+    <header className={sidebar ? "olive-shell-header" : "app-surface border-b app-border shadow-sm sticky top-0 z-30 print:hidden"}>
       {/* Top Banner */}
-      <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-4 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className={sidebar ? "olive-topbar" : "mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-4 px-4 py-3"}>
+        {!sidebar && <div className="flex min-w-0 items-center gap-3">
           <div className="shrink-0 h-11 w-11 flex items-center justify-center p-1 rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-transparent shadow-sm">
             <img
               src={SyrianLogo}
@@ -135,15 +151,26 @@ export function Header({
             {subOrganization && <p className="text-xs app-text-muted">{subOrganization}</p>}
             <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">{t('app.title')}</p>
           </div>
-        </div>
+        </div>}
 
+        {sidebar && <form className="olive-quick-search" role="search" onSubmit={event => {
+          event.preventDefault()
+          const value = quickSearch.trim()
+          if (value) window.location.assign(window.location.pathname + '?view=memos&noteNumber=' + encodeURIComponent(value))
+        }}>
+          <label className="sr-only" htmlFor="olive-global-search">بحث سريع برقم المذكرة</label>
+          <input id="olive-global-search" value={quickSearch} onChange={event => setQuickSearch(event.target.value)}
+            placeholder="بحث سريع برقم المذكرة..." />
+          <button type="submit" aria-label="تنفيذ البحث السريع" disabled={!quickSearch.trim()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></button>
+        </form>}
+        {sidebar && <time className="olive-topbar-date" dateTime={new Date().toISOString().slice(0,10)}>{new Intl.DateTimeFormat(language === 'ar' ? 'ar-SY' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'short' }).format(new Date())}</time>}
         {/* User profile & Action controls */}
         <div className="print-controls flex flex-wrap items-center gap-2 text-xs">
           {(isDataEntry || isAdmin) && (
             <button
               type="button"
               onClick={() => setIsNewMemoOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-bold shadow-sm transition-colors"
+              className="btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold shadow-sm transition-colors"
             >
               <span>+</span>
               <span>مذكرة جديدة</span>
@@ -183,9 +210,9 @@ export function Header({
 
           <span className="flex items-center gap-1.5 rounded-lg border app-border app-surface-muted px-2.5 py-1.5 app-text">
             <span
-              className={'h-2 w-2 rounded-full ' + (isConnected ? 'animate-pulse bg-emerald-500' : 'bg-rose-500')}
+              className={'h-2 w-2 rounded-full ' + (connectionUnknown ? 'bg-slate-400' : isConnected ? 'bg-emerald-500' : 'bg-rose-500')}
             />
-            {isConnected ? t('common.connected') : t('common.disconnected')}
+            {connectionUnknown ? 'جارٍ التحقق من الاتصال' : isConnected ? t('common.connected') : t('common.disconnected')}
           </span>
 
           {lastUpdated && (
@@ -234,8 +261,14 @@ export function Header({
       </div>
 
       {/* Navigation Tabs Bar */}
-      <nav className="border-t app-border bg-slate-50/60 dark:bg-slate-900/40">
-        <div className="mx-auto flex max-w-[1800px] items-center gap-1 px-4 overflow-x-auto">
+      <nav aria-label="التنقل الرئيسي" className={sidebar ? "olive-sidebar" : "border-t app-border bg-slate-50/60 dark:bg-slate-900/40"}>
+        {sidebar && <div className="olive-sidebar-brand">
+          <img src={SyrianLogo} alt={t('app.officialLogoAlt')}/>
+          <strong>نظام المذكرات والتدقيق</strong>
+          <small>{mainOrganization}</small>
+          {subOrganization && <small>{subOrganization}</small>}
+        </div>}
+        <div className={sidebar ? "olive-nav-items" : "mx-auto flex max-w-[1800px] items-center gap-1 px-4 overflow-x-auto"}>
           {navItems
             .filter((item) => item.visible)
             .map((item) => {
@@ -245,13 +278,14 @@ export function Header({
                   key={item.id}
                   type="button"
                   onClick={() => handleNavClick(item.id)}
-                  className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold transition-colors whitespace-nowrap border-b-2 ${
+                  aria-current={isActive ? "page" : undefined}
+                  className={sidebar ? `olive-nav-link${isActive ? " is-active" : ""}` : `flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold transition-colors whitespace-nowrap border-b-2 ${
                     isActive
                       ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-800 shadow-sm'
                       : 'border-transparent app-text-muted hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/60 dark:hover:bg-slate-800/40'
                   }`}
                 >
-                  <span>{item.icon}</span>
+                  {sidebar ? <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={navigationPaths[item.id]}/></svg> : <span>{item.icon}</span>}
                   <span>{item.label}</span>
                 </button>
               )
