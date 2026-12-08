@@ -3,6 +3,7 @@ import { api, buildCompanyReportUrl, downloadCompanyReport, type CompanyReportIs
 import { useAuth } from '../../context/AuthContext';
 import type { ReportMeta, CompanyModel, NoteTypeModel, CompanyReportDataModel } from '../../types/memo';
 import { CompanyDetailedDocument } from '../../components/reports/CompanyDetailedDocument';
+import { parseFormEfficiency } from '../../services/kpi';
 import { ReportIdentitySettingsModal } from '../../components/reports/ReportIdentitySettingsModal';
 
 interface ReportColumn {
@@ -14,6 +15,9 @@ interface ReportColumn {
 
 export const ReportsHubPage: React.FC = () => {
   const { isAdmin } = useAuth();
+  const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogRetry, setCatalogRetry] = useState(0);
 
   const [catalog, setCatalog] = useState<ReportMeta[]>([]);
   const [selectedReportKey, setSelectedReportKey] = useState<string>('CompanyDetailed');
@@ -44,24 +48,27 @@ export const ReportsHubPage: React.FC = () => {
   const [formEfficiency, setFormEfficiency] = useState('100');
 
   // Report Data State
-  const [companyReportData, setCompanyReportData] = useState<CompanyReportDataModel | null>(null);
-  const [tabularTitle, setTabularTitle] = useState('');
-  const [columns, setColumns] = useState<ReportColumn[]>([]);
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
-  const [loadingData, setLoadingData] = useState(false);
+  const [legacyCompanyReportData, setCompanyReportData] = useState<CompanyReportDataModel | null>(null);
+  const [legacyTabularTitle, setTabularTitle] = useState('');
+  const [legacyColumns, setColumns] = useState<ReportColumn[]>([]);
+  const [legacyRows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [legacyLoadingData, setLoadingData] = useState(false);
+  const [previewRetry,setPreviewRetry] = useState(0);
+  const [preview,setPreview] = useState<{key:string; data?:Awaited<ReturnType<typeof api.getReportData>>; error?:string}|null>(null);
   const [exporting, setExporting] = useState<'excel' | 'pdf' | 'docx' | null>(null);
 
   // Settings Modal
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   useEffect(() => {
-    api.getReportsCatalog().then((list) => {
-      setCatalog(list);
-      if (list.length > 0 && !selectedReportKey) {
-        setSelectedReportKey(list[0].key);
-      }
-    }).catch(console.error);
+    let active = true;
+    setCatalogError(false);
+    api.getReportsCatalog().then(list => { if (active) setCatalog(list); })
+      .catch(() => { if (active) setCatalogError(true); });
+    return () => { active = false; };
+  }, [catalogRetry]);
 
+  useEffect(() => {
     api.getCompanies().then((list) => {
       setCompanies(list);
       if (list.length > 0 && !companyId) {
@@ -83,6 +90,63 @@ export const ReportsHubPage: React.FC = () => {
     return p;
   }, [from, to, companyId, noteTypeId, dateBasis, entryCutoffDate]);
 
+  const tabularSpring = spring && (selectedReportKey === 'MemoLogExport' || selectedReportKey === 'Duplicates');
+  const previewKey=JSON.stringify([selectedReportKey,getFilterPayload(),previewRetry]);
+  const currentPreview=preview?.key===previewKey ? preview : null;
+  const columns=tabularSpring ? currentPreview?.data?.columns ?? [] : legacyColumns;
+  const rows=tabularSpring ? currentPreview?.data?.rows ?? [] : legacyRows;
+  const tabularTitle=tabularSpring ? currentPreview?.data?.title ?? '' : legacyTabularTitle;
+  const companySpring=spring && selectedReportKey==='CompanyDetailed';
+  const companyKey=JSON.stringify([companyId,from,to,dateBasis,entryCutoffDate,previewRetry]);
+  const [companyPreview,setCompanyPreview]=useState<{key:string; data?:CompanyReportDataModel; error?:string}|null>(null);
+  const currentCompany=companyPreview?.key===companyKey ? companyPreview : null;
+  const formValue=parseFormEfficiency(formEfficiency);
+  const companyReportData=companySpring && currentCompany?.data ? {
+    ...currentCompany.data,
+    issue:{...currentCompany.data.issue,title:issueTitle,letterNumber,city:city||currentCompany.data.identity.defaultCity,
+      hijriDate,gregorianDate,recipient,issuerName:issuerName||currentCompany.data.identity.issuingEntityName,
+      formEfficiencyIndex:formValue}
+  } : companySpring ? null : legacyCompanyReportData;
+  const loadingData=tabularSpring ? !currentPreview : companySpring ? isAdmin && Boolean(companyId) && !currentCompany : legacyLoadingData;
+  useEffect(()=>{
+    if(!companySpring||!isAdmin||!companyId) return;
+    const controller=new AbortController();
+    if(from&&to&&from>to){
+      setCompanyPreview({key:companyKey,error:'تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.'});
+      return;
+    }
+    const params:Record<string,string>={companyId,dateBasis};
+    if(from) params.from=from;
+    if(to) params.to=to;
+    if(entryCutoffDate) params.entryCutoffDate=entryCutoffDate;
+    const timer=setTimeout(()=>{
+      api.getCompanyReportData(params,controller.signal).then(data=>{
+        if(!controller.signal.aborted) setCompanyPreview({key:companyKey,data});
+      }).catch((err:unknown)=>{
+        if(!controller.signal.aborted) setCompanyPreview({key:companyKey,error:err instanceof Error?err.message:'تعذر تحميل التقرير.'});
+      });
+    },200);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[companySpring,isAdmin,companyKey,companyId,from,to,dateBasis,entryCutoffDate]);
+
+  useEffect(() => {
+    if (!tabularSpring) return;
+    const controller=new AbortController();
+    if(from && to && from>to) {
+      setPreview({key:previewKey,error:'تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.'});
+      return;
+    }
+    const timer=setTimeout(()=>{
+      api.getReportData(selectedReportKey,getFilterPayload(),controller.signal)
+        .then(data=>{
+          if(!controller.signal.aborted) setPreview({key:previewKey,data});
+        }).catch((err:unknown)=>{
+          if(!controller.signal.aborted) setPreview({key:previewKey,error:err instanceof Error ? err.message : 'تعذر تحميل التقرير.'});
+        });
+    },200);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[tabularSpring,previewKey,selectedReportKey,getFilterPayload,from,to]);
+
   // Immediate local sync for presentation fields without triggering heavy SQL backend queries
   useEffect(() => {
     setCompanyReportData((prev) => {
@@ -98,14 +162,14 @@ export const ReportsHubPage: React.FC = () => {
           gregorianDate,
           recipient,
           issuerName,
-          formEfficiencyIndex: Number(formEfficiency) || 100,
+          formEfficiencyIndex: parseFormEfficiency(formEfficiency),
         },
       };
     });
   }, [issueTitle, letterNumber, city, hijriDate, gregorianDate, recipient, issuerName, formEfficiency]);
 
   const loadReportData = useCallback(async () => {
-    if (!selectedReportKey) return;
+    if (spring || !selectedReportKey) return;
     setLoadingData(true);
 
     if (selectedReportKey === 'CompanyDetailed') {
@@ -152,15 +216,15 @@ export const ReportsHubPage: React.FC = () => {
         setLoadingData(false);
       }
     }
-  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, getFilterPayload]);
+  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, getFilterPayload, spring]);
 
   useEffect(() => {
-    if (!selectedReportKey) return;
+    if (spring || !selectedReportKey) return;
     const timer = setTimeout(() => {
       loadReportData();
     }, 200);
     return () => clearTimeout(timer);
-  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, loadReportData]);
+  }, [selectedReportKey, companyId, from, to, dateBasis, entryCutoffDate, loadReportData, spring]);
 
   const getDashboardFilters = (): import('../../types/dashboard').DashboardFilters => ({
     companyId,
@@ -267,7 +331,7 @@ export const ReportsHubPage: React.FC = () => {
         issuerName,
         formEfficiency,
       };
-      window.open(buildCompanyReportUrl('html', dashboardFilters, issueParams), '_blank');
+      window.open(buildCompanyReportUrl('html', dashboardFilters, issueParams), '_blank', 'noopener,noreferrer');
     } else {
       const p = new URLSearchParams();
       if (from) p.set('from', from);
@@ -276,7 +340,7 @@ export const ReportsHubPage: React.FC = () => {
       if (noteTypeId) p.set('noteTypeId', noteTypeId);
       if (dateBasis) p.set('dateBasis', dateBasis);
       if (entryCutoffDate) p.set('entryCutoffDate', entryCutoffDate);
-      window.open(`/api/reports/${selectedReportKey}/export/html?${p.toString()}`, '_blank');
+      window.open(`/api/reports/${selectedReportKey}/export/html?${p.toString()}`, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -316,6 +380,7 @@ export const ReportsHubPage: React.FC = () => {
         </div>
       </div>
 
+      {catalogError && <div role="alert" className="app-surface rounded-xl p-4">تعذر تحميل فهرس التقارير. <button type="button" className="underline" onClick={() => setCatalogRetry(n => n + 1)}>إعادة المحاولة</button></div>}
       {/* 3 Core Reports Cards / Selector */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:hidden">
         {catalog.map((rep) => {
@@ -378,7 +443,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => window.print()}
-                disabled={loadingData}
+                disabled={loadingData || (spring && !(companySpring && isAdmin && companyReportData))}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>🖨️</span>
@@ -387,7 +452,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportExcel}
-                disabled={exporting !== null || loadingData}
+                disabled={exporting !== null || loadingData || (spring && !(tabularSpring && currentPreview?.data || selectedReportKey==='CompanyDetailed' && isAdmin && companyReportData))}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>📊</span>
@@ -396,7 +461,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportPdf}
-                disabled={exporting !== null || loadingData}
+                disabled={exporting !== null || loadingData || (spring && !(tabularSpring && currentPreview?.data || companySpring && isAdmin && companyReportData && (formEfficiency.trim()==='' || formValue!==null)))}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span>📄</span>
@@ -406,7 +471,7 @@ export const ReportsHubPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleExportDocx}
-                  disabled={exporting !== null || loadingData}
+                  disabled={exporting !== null || loadingData || (spring && !(isAdmin && companyReportData && (formEfficiency.trim()==='' || formValue!==null)))}
                   className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <span>📝</span>
@@ -416,7 +481,7 @@ export const ReportsHubPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleOpenPrintPreview}
-                disabled={loadingData}
+                disabled={loadingData || (spring && !(tabularSpring && currentPreview?.data || companySpring && isAdmin && companyReportData && (formEfficiency.trim()==='' || formValue!==null)))}
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg border app-border app-surface-muted app-hover app-text transition-colors flex items-center gap-1.5"
               >
                 <span>🌐</span>
@@ -433,6 +498,7 @@ export const ReportsHubPage: React.FC = () => {
                 الشركة {selectedReportKey === 'CompanyDetailed' ? '(مطلوبة)' : ''}
               </label>
               <select
+                aria-label="الشركة"
                 value={companyId}
                 onChange={(e) => setCompanyId(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -447,7 +513,7 @@ export const ReportsHubPage: React.FC = () => {
             </div>
 
             {/* Note Type Filter (for MemoLogExport) */}
-            {selectedReportKey === 'MemoLogExport' && (
+            {(selectedReportKey === 'MemoLogExport' || (spring && selectedReportKey === 'Duplicates')) && (
               <div>
                 <label className="block font-semibold app-text-muted mb-1">نوع المذكرة</label>
                 <select
@@ -469,6 +535,7 @@ export const ReportsHubPage: React.FC = () => {
             <div>
               <label className="block font-semibold app-text-muted mb-1">أساس التاريخ</label>
               <select
+                aria-label="أساس التاريخ"
                 value={dateBasis}
                 onChange={(e) => setDateBasis(e.target.value as 'WritingDate' | 'ArrivalDate')}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -483,6 +550,7 @@ export const ReportsHubPage: React.FC = () => {
               <label className="block font-semibold app-text-muted mb-1">من تاريخ</label>
               <input
                 type="date"
+                aria-label="من تاريخ"
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -494,6 +562,7 @@ export const ReportsHubPage: React.FC = () => {
               <label className="block font-semibold app-text-muted mb-1">إلى تاريخ</label>
               <input
                 type="date"
+                aria-label="إلى تاريخ"
                 value={to}
                 onChange={(e) => setTo(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -505,6 +574,7 @@ export const ReportsHubPage: React.FC = () => {
               <label className="block font-semibold app-text-muted mb-1">تاريخ قطع الإدخال (اختياري)</label>
               <input
                 type="date"
+                aria-label="تاريخ قطع الإدخال"
                 value={entryCutoffDate}
                 onChange={(e) => setEntryCutoffDate(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
@@ -612,7 +682,9 @@ export const ReportsHubPage: React.FC = () => {
         {/* Report Content View */}
         {selectedReportKey === 'CompanyDetailed' ? (
           <div>
-            {!companyId ? (
+            {companySpring && !isAdmin ? (
+              <p role="alert" className="app-surface p-6">التقرير التفصيلي الكامل متاح للمدير فقط.</p>
+            ) : !companyId ? (
               <div className="app-surface rounded-2xl border app-border p-12 text-center app-text-muted">
                 <span className="text-4xl block mb-2">🏢</span>
                 <p className="font-bold">يرجى اختيار شركة من القائمة المنسدلة أعلاه لعرض التقرير التفصيلي الرسمي.</p>
@@ -626,7 +698,8 @@ export const ReportsHubPage: React.FC = () => {
               </div>
             ) : (
               <div className="app-surface rounded-2xl border app-border p-12 text-center app-text-muted">
-                تعذر تحميل بيانات التقرير للشركة المحددة.
+                <p role="alert">{currentCompany?.error || 'تعذر تحميل بيانات التقرير للشركة المحددة.'}</p>
+                {companySpring && <button type="button" className="underline" onClick={()=>setPreviewRetry(n=>n+1)}>إعادة المحاولة</button>}
               </div>
             )}
           </div>
@@ -638,7 +711,7 @@ export const ReportsHubPage: React.FC = () => {
                 معاينة بيانات {tabularTitle || currentReport?.title} ({rows.length} سجل)
               </span>
               <span className="text-slate-400">
-                {loadingData ? 'جارٍ معالجة التقرير...' : 'مُحدّث'}
+                {loadingData ? 'جارٍ معالجة التقرير...' : currentPreview?.error && tabularSpring ? 'تعذر التحميل' : 'مُحدّث'}
               </span>
             </div>
 
@@ -661,6 +734,8 @@ export const ReportsHubPage: React.FC = () => {
                         جارٍ استخراج وتوليد بيانات التقرير...
                       </td>
                     </tr>
+                  ) : tabularSpring && currentPreview?.error ? (
+                    <tr><td colSpan={Math.max(columns.length + 1,1)} className="p-8 text-center" role="alert">{currentPreview.error} <button type="button" className="underline" onClick={()=>setPreviewRetry(n=>n+1)}>إعادة المحاولة</button></td></tr>
                   ) : rows.length === 0 ? (
                     <tr>
                       <td colSpan={Math.max(columns.length + 1, 1)} className="p-12 text-center app-text-muted">
@@ -696,7 +771,7 @@ export const ReportsHubPage: React.FC = () => {
         onClose={() => setIsSettingsOpen(false)}
         onSaved={() => {
           if (selectedReportKey === 'CompanyDetailed') {
-            loadReportData();
+            if(spring) setPreviewRetry(n=>n+1); else loadReportData();
           }
         }}
       />
