@@ -431,13 +431,13 @@ jobs:
           test "$("${db[@]}" -c "select core.entry_transfer_links_enabled()")" = t
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT
-          "${db[@]}" < deploy/tests/backup-fingerprint.sql > "$work/source.txt"
+          "${db[@]}" -v ci_schema_diagnostics=on < deploy/tests/backup-fingerprint.sql > "$work/source.txt"
           archive=$(bash deploy/backup-preview.sh ci "$work")
           docker pull postgres:16-bookworm
-          bash deploy/restore-preview-drill.sh "$archive" > "$work/restored.txt"
-          python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/restored.txt"
-          "${db[@]}" < deploy/tests/backup-fingerprint.sql > "$work/source-after.txt"
-          python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/source-after.txt"
+          MEMO_CI_SCHEMA_DIAGNOSTICS=1 bash deploy/restore-preview-drill.sh "$archive" > "$work/restored.txt"
+          MEMO_CI_SCHEMA_DIAGNOSTICS=1 python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/restored.txt"
+          "${db[@]}" -v ci_schema_diagnostics=on < deploy/tests/backup-fingerprint.sql > "$work/source-after.txt"
+          MEMO_CI_SCHEMA_DIAGNOSTICS=1 python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/source-after.txt"
           # Corrupted archive must be rejected before any restore container starts.
           printf 'corruption' >> "$archive/database.dump"
           if bash deploy/restore-preview-drill.sh "$archive" > /dev/null; then

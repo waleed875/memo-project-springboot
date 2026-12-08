@@ -1,5 +1,9 @@
 -- Disposable/small staging verification only: full table scans, no raw rows emitted.
 \set ON_ERROR_STOP on
+\if :{?ci_schema_diagnostics}
+\else
+\set ci_schema_diagnostics off
+\endif
 -- Render object definitions with identical qualification on both databases.
 SET search_path TO pg_catalog;
 SET TIME ZONE 'UTC';
@@ -25,7 +29,8 @@ SELECT 'large_object_metadata',count(*),coalesce(md5(string_agg(oid::text,',' OR
 FROM pg_catalog.pg_largeobject_metadata;
 -- Compare schema contracts too, not only stored values. OIDs and ownership
 -- deliberately excluded because the target is a newly initialized cluster.
-SELECT 'constraint',n.nspname,c.relname,k.conname,md5(pg_get_constraintdef(k.oid,true))
+SELECT 'constraint',n.nspname,c.relname,k.conname,md5(pg_get_constraintdef(k.oid,false)),
+       case when :'ci_schema_diagnostics' = 'on' and k.contype='c' then replace(encode(convert_to(pg_get_constraintdef(k.oid,false),'UTF8'),'base64'),E'\n','') else '' end
 FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
 ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C",k.conname COLLATE "C";

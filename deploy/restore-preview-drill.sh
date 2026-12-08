@@ -36,4 +36,6 @@ identity=$(docker exec "$id" psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d mem
 [[ "$identity" == memodb_preview:memo_preview:070 ]] || fail "Restored database identity/version mismatch."
 # Only checksums and counts are written to stdout, for comparison with a
 # quiescent source fixture. Do not publish this output for real data.
-docker exec -i "$id" psql -XAtq -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview < "$root/deploy/tests/backup-fingerprint.sql"
+diagnostics=off
+if [[ ${GITHUB_ACTIONS:-} == true && ${CI:-} == true && ${MEMO_CI_SCHEMA_DIAGNOSTICS:-} == 1 ]]; then diagnostics=on; fi
+docker exec -i "$id" psql -XAtq -v ON_ERROR_STOP=1 -v ci_schema_diagnostics="$diagnostics" -U memo_preview -d memodb_preview < "$root/deploy/tests/backup-fingerprint.sql"

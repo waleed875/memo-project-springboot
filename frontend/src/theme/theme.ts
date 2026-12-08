@@ -1,45 +1,34 @@
-export type ThemeId = 'system' | 'light' | 'dark' | 'ocean' | 'violet' | 'amber'
-
+export type ThemeId = 'light' | 'dark'
 export interface ThemeOption {
   id: ThemeId
   labelKey: string
 }
-
 export const THEME_STORAGE_KEY = 'memo-dashboard-theme'
 export const DEFAULT_THEME: ThemeId = 'light'
-
 export const THEME_OPTIONS: ThemeOption[] = [
-  { id: 'system', labelKey: 'theme.system' },
   { id: 'light', labelKey: 'theme.light' },
   { id: 'dark', labelKey: 'theme.dark' },
-  { id: 'ocean', labelKey: 'theme.ocean' },
-  { id: 'violet', labelKey: 'theme.violet' },
-  { id: 'amber', labelKey: 'theme.amber' },
 ]
-
 export function isDarkTheme(id: ThemeId): boolean {
-  return id === 'dark' || id === 'violet' || id === 'amber'
+  return id === 'dark'
 }
-
 export function loadSavedTheme(): ThemeId {
   try {
     const raw = localStorage.getItem(THEME_STORAGE_KEY)
-    if (raw && THEME_OPTIONS.some((option) => option.id === raw)) return raw as ThemeId
+    // Migrate previously supported palettes to the closest retained mode.
+    if (raw === 'dark' || raw === 'violet' || raw === 'amber') return 'dark'
+    if (raw === 'system' && typeof window !== 'undefined' && window.matchMedia)
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   } catch {
     // ignore storage failures
   }
   return DEFAULT_THEME
 }
-
 export function saveTheme(id: ThemeId): void {
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, id)
-  } catch {
+  try { localStorage.setItem(THEME_STORAGE_KEY, id) } catch {
     // ignore storage failures
   }
 }
-
 export function nextTheme(current: ThemeId): ThemeId {
-  const index = THEME_OPTIONS.findIndex((option) => option.id === current)
-  return THEME_OPTIONS[(index + 1) % THEME_OPTIONS.length].id
+  return current === 'light' ? 'dark' : 'light'
 }

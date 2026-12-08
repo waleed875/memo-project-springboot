@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   isDarkTheme,
   loadSavedTheme,
@@ -18,27 +18,11 @@ const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeId>(loadSavedTheme)
-  const [systemDark, setSystemDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  })
-
-  const resolved = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode
-
   // Set the document palette before passive effects (including Chart.js color reads).
   useLayoutEffect(() => {
     saveTheme(mode)
-    document.documentElement.dataset.theme = resolved
-    document.documentElement.classList.toggle('dark', isDarkTheme(resolved))
-  }, [mode, resolved])
-
-  useEffect(() => {
-    if (mode !== 'system' || typeof window === 'undefined' || !window.matchMedia) return
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches)
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
+    document.documentElement.dataset.theme = mode
+    document.documentElement.classList.toggle('dark', isDarkTheme(mode))
   }, [mode])
 
   const setMode = useCallback((next: ThemeId) => {
@@ -50,8 +34,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo(
-    () => ({ mode, theme: resolved, setMode, cycleMode }),
-    [mode, resolved, setMode, cycleMode],
+    () => ({ mode, theme: mode, setMode, cycleMode }),
+    [mode, setMode, cycleMode],
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

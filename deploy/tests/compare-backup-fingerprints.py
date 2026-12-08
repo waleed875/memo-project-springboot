@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compare fingerprint rows; report object names only, never counts or hashes."""
 from pathlib import Path
+import base64
+import os
 import sys
 
 def read(path):
@@ -30,6 +32,13 @@ def compare(source, target):
         for key, status in changes[:30]:
             # No row values, counts, definition text or digests in CI output.
             print(f"{status}: {' / '.join(key)}", file=sys.stderr)
+            # Only explicitly enabled for the synthetic Actions fixture. Never emit row data.
+            if (key[0] == 'constraint' and os.environ.get('GITHUB_ACTIONS') == 'true'
+                    and os.environ.get('CI') == 'true' and os.environ.get('MEMO_CI_SCHEMA_DIAGNOSTICS') == '1'):
+                for label, entries in [('source', a), ('restored', b)]:
+                    value = entries.get(key, ())
+                    if len(value) == 2 and value[1]:
+                        print(f"  {label}: {base64.b64decode(value[1], validate=True).decode('utf-8')}", file=sys.stderr)
         return 1
     print("All fingerprint objects match.")
     return 0
