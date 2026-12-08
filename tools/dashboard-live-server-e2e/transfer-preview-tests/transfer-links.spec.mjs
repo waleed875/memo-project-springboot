@@ -238,6 +238,18 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await expect.poll(async()=>(await json(page,'/api/notes/'+createdId)).relatedNoteIds.sort()).toEqual([x,t2].sort());
       expect((await json(page,'/api/notes/'+t)).relatedNoteIds).not.toContain(createdId);
       expect((await json(page,'/api/notes/'+createdId+'/source')).exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
+      const compact=await json(page,'/api/internal/notes/'+createdId+'/link-snapshot?includeCandidates=false');
+      expect(compact.candidates).toEqual([]);
+      expect(compact.linked.map(c=>c.noteId).sort()).toEqual([x,t2].sort());
+      const path='/api/internal/notes/'+createdId+'/link-candidates/page';
+      const available=await json(page,path+'?type=TRANSFER&pageSize=1');
+      expect(available.items.map(c=>c.noteId)).toEqual([t]);
+      expect(available.hasMore).toBe(false);
+      expect((await view.request.get(path)).status()).toBe(403);
+      expect((await page.request.get(path+'?pageSize=51')).status()).toBe(400);
+      const filtered=await json(page,path+'?search=88064503&type=TRANSFER');
+      expect(filtered.items.map(c=>c.noteId)).toEqual([t]);
+      expect((await json(page,path+'?search=88064504')).items).toEqual([]);
     });
     await test.step('administrator deletion respects ownership, revision, confirmation and remaining links', async () => {
       const target = '88064504';

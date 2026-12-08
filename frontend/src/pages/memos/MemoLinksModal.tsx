@@ -65,6 +65,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
     setSnapshot(null);
     setPreview(null);
     setCandidatePage(1);
+    setCandidateLoading(false);
     setCandidateError(false);
     setCandidateMore(false);
     setSelectedLabels({});
@@ -153,7 +154,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
   };
 
   const handleLink = async () => {
-    if (!editable || loading || writeLock.current || selectedCandidateIds.length === 0) return;
+    if (!editable || loading || candidateLoading || candidateError || writeLock.current || selectedCandidateIds.length === 0) return;
     writeLock.current = true;
     setLinking(true);
     setError(null);
@@ -250,7 +251,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title={editable ? `ربط المذكرة ${noteNumber ? `(${noteNumber})` : ''} بمذكرة أخرى` : `المذكرات المرتبطة بالمذكرة ${noteNumber ? `(${noteNumber})` : ''}`}
-      maxWidth="4xl"
+      maxWidth="6xl"
     >
       <div className="space-y-5" dir="rtl">
         {/* Instructions banner matching desktop FrmNoteLinks */}
@@ -390,7 +391,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
               <div className="py-8 text-center text-xs text-slate-400">جارٍ جلب المذكرات المقابلة...</div>
             ) : filteredCandidates.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500 bg-slate-800/20 rounded-xl border border-dashed border-slate-800">
-                لا توجد مذكرات مقابلة متاحة من النوع الآخر (إدخال/إخراج) تابعة لنفس الشركة.
+                لا توجد نتائج متاحة وفق البحث والفلاتر الحالية.
               </div>
             ) : (
               <div className="max-h-64 overflow-y-auto overflow-x-auto rounded-xl border border-slate-800">
@@ -496,7 +497,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
 
               <button
                 type="button"
-                disabled={selectedCandidateIds.length === 0 || linking || loading}
+                disabled={selectedCandidateIds.length === 0 || linking || loading || candidateLoading || candidateError}
                 onClick={handleLink}
                 className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-md hover:bg-teal-500 disabled:opacity-40 transition-all cursor-pointer"
               >
