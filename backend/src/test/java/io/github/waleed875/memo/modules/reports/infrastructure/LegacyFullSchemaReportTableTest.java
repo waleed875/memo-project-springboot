@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -175,6 +176,7 @@ class LegacyFullSchemaReportTableTest {
         try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(wordBytes))){
             for(var entry=zip.getNextEntry();entry!=null;entry=zip.getNextEntry()){
                 var xml=zip.readAllBytes();
+                if(entry.getName().endsWith(".png")){assertArrayEquals(ReportBrand.logoPng(),xml);continue;}
                 javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new java.io.ByteArrayInputStream(xml));
                 parts.put(entry.getName(),new String(xml,java.nio.charset.StandardCharsets.UTF_8));
             }
@@ -188,6 +190,11 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(document.contains(report.identity().republicNameArabic()));
         assertTrue(document.contains("التطور الشهري"));
         assertTrue(document.contains("أداء المصانع"));
+        assertTrue(document.contains("الملخص التنفيذي لتقييم الأداء"));
+        assertTrue(document.contains("r:embed=\"rId3\""));
+        assertTrue(document.contains("w:fill=\"428177\"")||document.contains("w:fill=\"EDEBE0\""));
+        assertTrue(document.contains("توزيع التأخير والالتزام الزمني"));
+        assertTrue(document.contains("كفاءة ربط الآليات ومطابقة الإدخالات"));
         assertTrue(parts.get("word/footer1.xml").contains("NUMPAGES"));
         assertFalse(parts.get("word/_rels/document.xml.rels").contains("TargetMode=\"External\""));
 
@@ -198,6 +205,17 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(html.contains(report.identity().republicNameArabic()));
         assertTrue(html.contains("كفاءة النموذج (يدوي)</th><td>0</td>"));
         assertFalse(html.contains("<script"));
+        assertTrue(html.contains("الملخص التنفيذي لتقييم الأداء"));
+        assertTrue(html.contains(ReportBrand.logoDataUri()));
+        assertTrue(html.contains("توزيع التأخير والالتزام الزمني"));
+        assertTrue(html.contains("class=\"rate-bar\""));
+        var rows=ReportExcelService.companySheet(report).rows();
+        var onTime=rows.stream().filter(row->row.cells().getFirst().equals("ضمن المدة النظامية")).findFirst().orElseThrow();
+        assertEquals(report.metrics().onTimeNotes(),onTime.cells().get(1));
+        var linked=rows.stream().filter(row->row.cells().getFirst().equals("مذكرات إدخال مربوطة")).findFirst().orElseThrow();
+        assertEquals(report.metrics().linkedEntryNotes(),linked.cells().get(1));
+        if(report.metrics().linkEfficiencyPercentage()==null) assertNull(linked.cells().get(2));
+        else assertEquals(0,report.metrics().linkEfficiencyPercentage().compareTo((java.math.BigDecimal)linked.cells().get(2)));
         var tableHtml=new ReportHtmlService().table(read(owner,"MemoLogExport",filter));
         assertTrue(tableHtml.contains("902"));
         assertTrue(tableHtml.contains("903"));
@@ -212,6 +230,17 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(excluded.fieldErrors().isEmpty());
         assertEquals(0,excluded.monthly().getLast().totalNotes());
         assertNull(excluded.monthly().getLast().itemQualityPercentage());
+        var emptyRows=ReportExcelService.companySheet(excluded).rows();
+        for(String label:List.of("ضمن المدة النظامية","مذكرات إدخال مربوطة","مذكرات إدخال غير مربوطة")){
+            var row=emptyRows.stream().filter(r->r.cells().getFirst().equals(label)).findFirst().orElseThrow();
+            assertEquals(0,row.cells().get(1));
+            assertNull(row.cells().get(2));
+        }
+        String emptyHtml=new ReportHtmlService().company(excluded);
+        String emptyTiming=emptyHtml.substring(emptyHtml.indexOf("<h2>توزيع التأخير والالتزام الزمني</h2>"),
+            emptyHtml.indexOf("<h2>التطور الشهري</h2>"));
+        assertFalse(emptyTiming.contains("class=\"rate-bar\""));
+        assertTrue(emptyTiming.contains("غير منطبق"));
         assertThrows(MasterDataForbiddenException.class,()->companyReports.read(
             new UserProfile(owner,"entry","Entry","DATA_ENTRY"),filter,null,null,null,null,null,null,null,null));
     }

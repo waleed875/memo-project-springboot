@@ -26,6 +26,7 @@ public final class OoxmlReportWordRenderer implements ReportWordRenderer {
         var rows=sheet.rows();
         var body=new StringBuilder();
         var identity=report.identity();
+        body.append(logo());
         body.append("<w:tbl>").append(tableProperties(false))
             .append(grid(2)).append("<w:tr>");
         identityCell(body,List.of(text(identity.republicNameArabic()),text(identity.ministryName()),text(identity.companyName()),
@@ -56,12 +57,13 @@ public final class OoxmlReportWordRenderer implements ReportWordRenderer {
             .append("<w:pgMar w:top=\"850\" w:right=\"850\" w:bottom=\"850\" w:left=\"850\" w:header=\"450\" w:footer=\"450\" w:gutter=\"0\"/><w:bidi/></w:sectPr>");
         try(var bytes=new ByteArrayOutputStream();var zip=new ZipOutputStream(bytes,StandardCharsets.UTF_8)){
             part(zip,"[Content_Types].xml","<Types xmlns=\""+C+"\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>"+
-                "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"+
+                "<Default Extension=\"png\" ContentType=\"image/png\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"+
                 "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"+
                 "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/></Types>");
             part(zip,"_rels/.rels","<Relationships xmlns=\""+P+"\"><Relationship Id=\"rId1\" Type=\""+R+"/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-            part(zip,"word/_rels/document.xml.rels","<Relationships xmlns=\""+P+"\"><Relationship Id=\"rId1\" Type=\""+R+"/styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\""+R+"/footer\" Target=\"footer1.xml\"/></Relationships>");
+            part(zip,"word/_rels/document.xml.rels","<Relationships xmlns=\""+P+"\"><Relationship Id=\"rId1\" Type=\""+R+"/styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\""+R+"/footer\" Target=\"footer1.xml\"/><Relationship Id=\"rId3\" Type=\""+R+"/image\" Target=\"media/report-logo.png\"/></Relationships>");
             part(zip,"word/document.xml","<w:document xmlns:w=\""+W+"\" xmlns:r=\""+R+"\"><w:body>"+body+"</w:body></w:document>");
+            zip.putNextEntry(new ZipEntry("word/media/report-logo.png"));zip.write(ReportBrand.logoPng());zip.closeEntry();
             part(zip,"word/styles.xml",styles());
             part(zip,"word/footer1.xml","<w:ftr xmlns:w=\""+W+"\"><w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Page </w:t></w:r>"+
                 "<w:fldSimple w:instr=\"PAGE\"><w:r><w:t>1</w:t></w:r></w:fldSimple><w:r><w:t xml:space=\"preserve\"> / </w:t></w:r>"+
@@ -82,12 +84,40 @@ public final class OoxmlReportWordRenderer implements ReportWordRenderer {
                 body.append("<w:tc><w:tcPr><w:tcW w:w=\"").append(cellWidth(j,span,width)).append("\" w:type=\"dxa\"/>");
                 if(span>1)body.append("<w:gridSpan w:val=\"").append(span).append("\"/>");
                 if(row.heading())body.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EDEBE0\"/>");
-                body.append("</w:tcPr>").append(paragraph(text(row.cells().get(j)),true,row.heading()||j==0,"right",20,false)).append("</w:tc>");
+                body.append("</w:tcPr>").append(paragraph(text(row.cells().get(j)),true,row.heading()||j==0,"right",20,false));
+                if(j==row.rateColumn() && row.cells().get(j) instanceof BigDecimal rate)
+                    rateBar(body,rate,cellWidth(j,span,width));
+                body.append("</w:tc>");
             }
             body.append("</w:tr>");
         }
         body.append("</w:tbl>").append(paragraph("",true,false,"right",10,false));
         rows.clear();
+    }
+    private static String logo(){
+        return """
+            <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+            <wp:extent cx="800100" cy="609600"/><wp:docPr id="1" name="Report emblem" descr="شعار الجمهورية العربية السورية"/>
+            <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <pic:nvPicPr><pic:cNvPr id="0" name="Report emblem"/><pic:cNvPicPr/></pic:nvPicPr>
+            <pic:blipFill><a:blip r:embed="rId3"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+            <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="800100" cy="609600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+            </pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>
+            """;
+    }
+    private static void rateBar(StringBuilder body,BigDecimal rate,int cellWidth){
+        int width=Math.max(100,cellWidth-240);
+        int filled=rate.max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)).multiply(BigDecimal.valueOf(width)).divide(BigDecimal.valueOf(100),0,java.math.RoundingMode.HALF_UP).intValue();
+        body.append("<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w=\"").append(width).append("\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>");
+        if(filled>0)body.append("<w:gridCol w:w=\"").append(filled).append("\"/>");
+        if(filled<width)body.append("<w:gridCol w:w=\"").append(width-filled).append("\"/>");
+        body.append("</w:tblGrid><w:tr><w:trPr><w:trHeight w:val=\"100\" w:hRule=\"exact\"/></w:trPr>");
+        if(filled>0)barCell(body,filled,"428177");
+        if(filled<width)barCell(body,width-filled,"EDEBE0");
+        body.append("</w:tr></w:tbl><w:p><w:pPr><w:spacing w:after=\"0\" w:before=\"0\"/></w:pPr></w:p>");
+    }
+    private static void barCell(StringBuilder body,int width,String color){
+        body.append("<w:tc><w:tcPr><w:tcW w:w=\"").append(width).append("\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(color).append("\"/></w:tcPr><w:p/></w:tc>");
     }
     private static int cellWidth(int start,int span,int columns){
         return WIDTH*(start+span)/columns-WIDTH*start/columns;

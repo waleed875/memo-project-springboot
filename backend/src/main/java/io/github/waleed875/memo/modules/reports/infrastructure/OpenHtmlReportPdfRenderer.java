@@ -38,7 +38,7 @@ public final class OpenHtmlReportPdfRenderer implements ReportPdfRenderer {
             String xhtml=document.replaceFirst("(?i)^<!doctype html>","")
                 .replace("Arial,Tahoma,sans-serif","MemoArabic,sans-serif")
                 .replace("</style>","@page { @bottom-center { content: counter(page) ' / ' counter(pages); font-family: MemoArabic; font-size:9pt; } }\n"+
-                    "header.official{display:block}header.official .identity{display:inline-block;width:49%;vertical-align:top}"+
+                    "header.official{display:block}header.official .identity{display:inline-block;width:39%;vertical-align:top}header.official .brand{display:inline-block;width:20%;vertical-align:middle;text-align:center}"+
                     "table{table-layout:fixed;-fs-table-paginate:paginate}th,td{word-wrap:break-word}.hint{display:none}</style>");
             var factory=DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
@@ -49,7 +49,7 @@ public final class OpenHtmlReportPdfRenderer implements ReportPdfRenderer {
             var output=new ByteArrayOutputStream();
             var builder=new PdfRendererBuilder();
             builder.withW3cDocument(dom,null);
-            builder.useUriResolver((base,uri)->null);
+            builder.useUriResolver((base,uri)->ReportBrand.logoDataUri().equals(uri)?uri:null);
             builder.useUnicodeBidiSplitter(new ICUBidiSplitter.ICUBidiSplitterFactory());
             builder.useUnicodeBidiReorderer(new ICUBidiReorderer());
             builder.defaultTextDirection(TextDirection.RTL);

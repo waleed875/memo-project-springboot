@@ -41,4 +41,30 @@ class OoxmlReportWorkbookTest {
         assertTrue(sheet.contains("أ &amp; &lt;ب&gt;"));
         assertTrue(sheet.contains("_x005F_x0041_"));
     }
+    @Test void officialSheetEmbedsEmblemAndBarsOnlyForNumericRates() throws Exception {
+        byte[] bytes=new OoxmlReportWorkbook().write(List.of(new Sheet("Official",List.of(
+            new Row(List.of("Title"),true),
+            new Row(List.of("linked",7,new BigDecimal("70.00")),false,2),
+            new Row(Arrays.asList("empty",0,null),false,2)),5,true)));
+        Map<String,String> parts=new HashMap<>();
+        try(var zip=new ZipInputStream(new ByteArrayInputStream(bytes))){
+            for(ZipEntry e;(e=zip.getNextEntry())!=null;){
+                byte[] data=zip.readAllBytes();
+                if(e.getName().endsWith(".png")){
+                    assertArrayEquals(io.github.waleed875.memo.modules.reports.application.ReportBrand.logoPng(),data);
+                    continue;
+                }
+                DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new ByteArrayInputStream(data));
+                parts.put(e.getName(),new String(data,StandardCharsets.UTF_8));
+            }
+        }
+        String sheet=parts.get("xl/worksheets/sheet1.xml");
+        assertTrue(sheet.contains("sqref=\"C2\""));
+        assertTrue(sheet.contains("<dataBar"));
+        assertTrue(sheet.contains("<v>70.00</v>"));
+        assertFalse(sheet.contains("r=\"C3\""));
+        assertTrue(sheet.contains("<drawing r:id=\"rId1\""));
+        assertTrue(parts.get("xl/drawings/drawing1.xml").contains("r:embed=\"rId1\""));
+        assertTrue(parts.get("xl/drawings/_rels/drawing1.xml.rels").contains("../media/report-logo.png"));
+    }
 }

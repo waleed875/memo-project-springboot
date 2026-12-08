@@ -17,7 +17,7 @@ public final class ReportHtmlService {
         var i=data.identity();
         for(String line:new String[]{i.republicNameArabic(),i.ministryName(),i.companyName(),i.administrativeLevelOne(),i.administrativeLevelTwo(),i.administrativeLevelThree()})
             if(line!=null&&!line.isBlank())b.append("<div>").append(escape(line)).append("</div>");
-        b.append("</div><div class=\"identity\" lang=\"en\" dir=\"ltr\">");
+        b.append("</div><div class=\"brand\"><img alt=\"شعار الجمهورية العربية السورية\" src=\"").append(ReportBrand.logoDataUri()).append("\" width=\"84\" height=\"64\" /></div><div class=\"identity\" lang=\"en\" dir=\"ltr\">");
         for(String line:new String[]{i.republicNameEnglish(),i.ministryNameEnglish(),i.companyNameEnglish(),i.administrativeLevelOneEnglish(),i.administrativeLevelTwoEnglish(),i.administrativeLevelThreeEnglish()})
             if(line!=null&&!line.isBlank())b.append("<div>").append(escape(line)).append("</div>");
         b.append("</div></header><h1>").append(escape(title)).append("</h1><p class=\"scope\">").append(escape(data.companyName())).append(" | ").append(escape(data.filterSummary())).append("</p>");
@@ -25,15 +25,28 @@ public final class ReportHtmlService {
         // Company and filter appear above the table, but remain in XLSX rows.
         var rows=sheet.rows().subList(9,sheet.rows().size());
         boolean open=false;
+        String section="";
         for(Row row:rows){
             if(row.heading() && row.cells().size()==1){
                 if(open)b.append("</tbody></table>");
-                b.append("<h2>").append(escape(value(row.cells().getFirst()))).append("</h2><table><tbody>");
+                section=value(row.cells().getFirst());
+                b.append("<h2>").append(escape(section)).append("</h2><table><tbody>");
                 open=true;
                 continue;
             }
             if(!open){b.append("<table><tbody>");open=true;}
-            renderRow(b,row,sheet.width(),true);
+            if(!row.heading() && section.equals("الملخص التنفيذي لتقييم الأداء") && row.cells().size()==1){
+                b.append("<tr><td colspan=\"5\" class=\"summary\">").append(escape(value(row.cells().getFirst()))).append("</td></tr>");
+            }else if(!row.heading() && (section.equals("توزيع التأخير والالتزام الزمني") || section.equals("كفاءة ربط الآليات ومطابقة الإدخالات")) && row.cells().size()==3){
+                renderDistribution(b,row);
+            }else if(!row.heading() && section.equals("التطور الشهري") && row.cells().size()==5){
+                var cells=row.cells();
+                b.append("<tr><th scope=\"row\">").append(escape(value(cells.get(0)))).append("</th><td>")
+                    .append(escape(value(cells.get(1)))).append("</td><td>");
+                renderRate(b,cells.get(2));
+                b.append("</td><td>").append(escape(value(cells.get(3)))).append("</td><td>")
+                    .append(escape(value(cells.get(4)))).append("</td></tr>");
+            }else renderRow(b,row,sheet.width(),true);
         }
         if(open)b.append("</tbody></table>");
         return end(b);
@@ -70,6 +83,22 @@ public final class ReportHtmlService {
         if(index==0)b.append("<p>لا توجد سجلات ضمن النطاق المحدد.</p>");
         return end(b);
     }
+    private static void renderDistribution(StringBuilder b,Row row){
+        var cells=row.cells();
+        Object rate=cells.get(2);
+        b.append("<tr><th scope=\"row\">").append(escape(value(cells.get(0))))
+            .append("</th><td>").append(escape(value(cells.get(1)))).append("</td><td colspan=\"3\">");
+        renderRate(b,rate);
+        b.append("</td></tr>");
+    }
+    private static void renderRate(StringBuilder b,Object rate){
+        if(rate instanceof BigDecimal n){
+            String width=n.max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString();
+            b.append("<div class=\"rate-track\"><div class=\"rate-bar\" style=\"width:").append(width)
+                .append("%\">&#160;</div></div>");
+            b.append(escape(value(n))).append("%");
+        }else b.append("غير منطبق");
+    }
     private static void renderRow(StringBuilder b,Row row,int width,boolean labelled){
         b.append("<tr>");
         List<?> cells=row.cells();
@@ -101,7 +130,8 @@ public final class ReportHtmlService {
             *{box-sizing:border-box}
             body{margin:0;background:#f4f5f2;color:#19352f;font:14px/1.6 Arial,Tahoma,sans-serif}
             main{margin:24px auto;max-width:1200px;background:white;padding:28px;border-top:5px solid #b9a77a}
-            header.official{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-bottom:2px solid #b9a77a;padding-bottom:12px}
+            header.official{display:grid;grid-template-columns:1fr 84px 1fr;gap:16px;border-bottom:2px solid #b9a77a;padding-bottom:12px}
+            .brand{text-align:center;align-self:center}
             .identity{text-align:center;font-weight:bold}
             h1{font-size:24px;text-align:center;color:#054239}
             h2{font-size:16px;background:#f8f5eb;padding:8px;border-right:4px solid #b9a77a;break-after:avoid}
@@ -111,6 +141,9 @@ public final class ReportHtmlService {
             th{background:#f8f5eb;color:#054239}
             thead{display:table-header-group}
             tr{break-inside:avoid}
+            .summary{background:#edebe0;font-weight:bold;padding:10px}
+            .rate-track{background:#edebe0;width:100%;height:8px;margin-bottom:4px}
+            .rate-bar{background:#428177;height:8px}
             .hint{background:#f8f5eb;padding:10px;text-align:center}
             @media print{body{background:white}main{margin:0;padding:0;max-width:none;border:0}.hint{display:none}th{print-color-adjust:exact;-webkit-print-color-adjust:exact}table{font-size:10px}}
             </style></head><body><main><p class="hint">لطباعة التقرير أو حفظه PDF استخدم أمر الطباعة في المتصفح.</p>
