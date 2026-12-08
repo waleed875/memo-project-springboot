@@ -8,6 +8,7 @@ const field = { id: 'mapping', fieldId: 'indicator', noteTypeId: 'entry', fieldC
 
 beforeEach(() => {
   vi.stubEnv('VITE_MEMO_BACKEND', 'spring')
+  vi.spyOn(api, 'getNoteLinkCapabilities').mockResolvedValue({transferLinksEnabled:false})
   vi.spyOn(api, 'getCompanies').mockResolvedValue([{ id: 'company', name: 'شركة تجريبية', isActive: true }])
   vi.spyOn(api, 'getNoteTypes').mockResolvedValue([{ id: 'entry', code: 'ENTRY', nameAr: 'إدخال تجريبي', isActive: true }])
   vi.spyOn(api, 'getFactories').mockResolvedValue([])
@@ -121,6 +122,26 @@ describe('basic Spring editor creation', () => {
     fireEvent.click(draftButton())
     await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
     expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','exit-two']}))
+  })
+
+  it('selects an exit and a transfer together when the schema capability is enabled', async () => {
+    vi.mocked(api.getNoteLinkCapabilities).mockResolvedValue({transferLinksEnabled:true})
+    const candidate = (id:string, number:string, noteTypeName:string) => ({
+      noteId:id, noteNumber:number, companyName:'شركة تجريبية', noteTypeName,
+      arrivalAt:'2026-11-24',status:'COMPLETE' as const,isLinked:false,isInvoice:false,
+    })
+    vi.spyOn(api,'searchCreateLinkCandidates').mockResolvedValue([
+      candidate('exit-one','81001','إخراج'),candidate('transfer-one','81002','مناقلة'),
+    ])
+    const callbacks=await openEditor()
+    await screen.findByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')
+    fireEvent.change(screen.getByLabelText('البحث عن مذكرة مقابلة'),{target:{value:'810'}})
+    await screen.findByRole('option',{name:/81002.*مناقلة/})
+    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'),{target:{value:'exit-one'}})
+    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'),{target:{value:'transfer-one'}})
+    fireEvent.click(draftButton())
+    await waitFor(()=>expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','transfer-one']}))
   })
 
   it('creates a distinct memo only after explicit selection and save', async () => {

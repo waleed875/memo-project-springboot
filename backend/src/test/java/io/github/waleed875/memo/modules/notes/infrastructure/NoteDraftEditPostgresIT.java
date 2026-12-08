@@ -85,8 +85,10 @@ class NoteDraftEditPostgresIT {
             values (?, ?, ?, 1, true), (?, ?, ?, 2, true)
             """, UUID.randomUUID(), TYPE, FIELD, UUID.randomUUID(), TYPE, OBSOLETE);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcNoteDraftEditRepository(jdbc, new NamedParameterJdbcTemplate(ds)));
+        proxy.setTarget(new JdbcNoteDraftEditRepository(jdbc, new NamedParameterJdbcTemplate(ds),
+            new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteDraftEditRepository.class});
@@ -252,5 +254,18 @@ class NoteDraftEditPostgresIT {
         assertEquals(2, count("core.note_field_values", id, "note_id"));
         assertEquals(0, count("core.note_review_history", id, "note_id"));
         assertEquals(0, count("audit.logs", id, "record_id"));
+    }
+
+    @Test void draftEditRechecksModeWithoutChangingRevisionOrAudit() {
+        UUID id = note(USER,"DRAFT");
+        var command = cmd(id,true,IndicatorValue.Unreviewed);
+        var before = version(id);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc,true,"SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class,
+            () -> repository.edit(command, USER, TODAY));
+        assertEquals(before,version(id));
+        assertEquals("before",jdbc.queryForObject("select notes from core.notes where id=?",String.class,id));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
     }
 }

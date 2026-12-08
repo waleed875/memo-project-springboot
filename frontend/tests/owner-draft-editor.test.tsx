@@ -29,6 +29,7 @@ const renderEditor = (role = 'DATA_ENTRY', id = 'owner') => {
 }
 
 beforeEach(() => {
+  vi.spyOn(api, 'getNoteLinkCapabilities').mockResolvedValue({transferLinksEnabled:false})
   vi.spyOn(api, 'getNote').mockResolvedValue(note())
   vi.spyOn(api, 'getNoteTypeFields').mockResolvedValue(fields)
   vi.spyOn(api, 'editOwnerDraft').mockResolvedValue({ id: 'memo', status: 'DRAFT', updatedAt: '2026-11-24T11:00:00', message: 'saved' })
@@ -70,6 +71,29 @@ describe('owner correction editor', () => {
     await waitFor(() => expect(api.editOwnerDraft).toHaveBeenCalledWith('memo',
       expect.objectContaining({ saveAsDraft: true }), [first, last]))
   })
+  it('preserves the complete original set and saves transfer link changes with correction', async () => {
+    const original={...note('RETURNED_FOR_CORRECTION'),isLoot:false}
+    vi.mocked(api.getNote).mockResolvedValue(original)
+    vi.mocked(api.getNoteLinkCapabilities).mockResolvedValue({transferLinksEnabled:true})
+    vi.spyOn(api,'getNoteLinkSnapshot').mockResolvedValue({
+      updatedAt:original.updatedAt,sourceTypeCode:'ENTRY',canChange:false,linked:[],candidates:[],
+    })
+    vi.spyOn(api,'searchCreateLinkCandidates').mockResolvedValue([{
+      noteId:'transfer',noteNumber:'81002',companyName:'شركة',noteTypeName:'مناقلة',
+      arrivalAt:'2026-11-24',status:'COMPLETE',isLinked:false,isInvoice:false,
+    }])
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button',{name:'تعديل روابط المذكرة'}))
+    await screen.findByText('رابط محفوظ existing')
+    fireEvent.change(screen.getByLabelText('البحث عن مذكرة مقابلة للتصحيح'),{target:{value:'81002'}})
+    await screen.findByRole('option',{name:'81002 (مناقلة)'})
+    fireEvent.change(screen.getByLabelText('إضافة مذكرة مقابلة للتصحيح'),{target:{value:'transfer'}})
+    fireEvent.click(screen.getByRole('button',{name:'حفظ التصحيحات مؤقتاً'}))
+    await waitFor(()=>expect(api.editOwnerDraft).toHaveBeenCalledWith('memo',expect.objectContaining({
+      expectedRelatedNoteIds:['existing-link'],relatedNoteIds:['existing-link','transfer'],saveAsDraft:true,
+    })))
+  })
+
   it('shows the saved return reason and permits resubmission', async () => {
     vi.mocked(api.getNote).mockResolvedValue(note('RETURNED_FOR_CORRECTION'))
     renderEditor()

@@ -1,0 +1,188 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+
+// Real browser acceptance of enabled transfer links in the disposable Docker DB.
+const baseURL = 'http://127.0.0.1:8081';
+const number = '88064501';
+
+async function json(page, path) {
+  const response = await page.request.get(path);
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+
+async function post(page, path, data) {
+  const { token } = await json(page, '/api/admin/csrf');
+  const response = await page.request.post(path, {
+    headers: { 'X-CSRF-TOKEN': token }, data,
+  });
+  expect(response.status(), path).toBe(200);
+  return response.json();
+}
+
+async function login(page, username, password, role, rotated) {
+  await page.goto('/?view=admin');
+  async function submit(secret = password) {
+    await page.getByLabel('اسم المستخدم', { exact: true }).fill(username);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(secret);
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+    return response;
+  }
+  let result = await submit();
+  if (result.status() === 429) {
+    const seconds = Number(result.headers()['retry-after']);
+    expect(seconds).toBeGreaterThanOrEqual(1);
+    expect(seconds).toBeLessThanOrEqual(60);
+    await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+    result = await submit();
+  }
+  expect(result.status()).toBe(200);
+  if (rotated) {
+    await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
+    await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
+    await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
+    const rotationResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
+    const reloginResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'حفظ والدخول' }).click();
+    const changed = await rotationResponse;
+    expect(changed.status()).toBe(200);
+    expect((await changed.json()).success).toBe(true);
+    const relogin = await reloginResponse;
+    if (relogin.status() === 429) {
+      // Honor the real rate limit; the committed rotation must not be repeated.
+      const seconds = Number(relogin.headers()['retry-after']);
+      expect(seconds).toBeGreaterThanOrEqual(1);
+      expect(seconds).toBeLessThanOrEqual(60);
+      await expect(page.getByText(/تم تغيير كلمة المرور بنجاح/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeEnabled();
+      await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+      expect((await submit(rotated)).status()).toBe(200);
+    } else {
+      expect(relogin.status()).toBe(200);
+      expect((await relogin.json()).authenticated).toBe(true);
+    }
+  }
+  await expect.poll(async () => {
+    const s = await json(page, '/api/admin/session');
+    return s.authenticated ? s.role : null;
+  }).toBe(role);
+}
+
+async function provision(admin, browser, roles, role) {
+  const username = 'correction.' + role.toLowerCase() + '.' + randomUUID().slice(0, 8);
+  const password = 'CI-Only-Initial-' + randomUUID();
+  const rotated = 'CI-Only-Rotated-' + randomUUID();
+  const roleId = roles.find(r => r.code === role)?.id;
+  expect(roleId).toBeTruthy();
+  const created = await post(admin, '/api/admin/users', {
+    user: { username, fullName: 'CI correction ' + role, roleId, isActive: true, mustChangePassword: true },
+    newPassword: password,
+  });
+  const context = await browser.newContext({ baseURL });
+  try {
+    const page = await context.newPage();
+    await login(page, username, password, role, rotated);
+    return { context, page, id: created.id };
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
+}
+
+async function openNote(page, number) {
+  await page.goto('/?view=memos');
+  await expect(page.getByRole('heading', { name: 'سجل مذكرات التدقيق' })).toBeVisible();
+  await page.getByPlaceholder('بحث بالرقم...').fill(number);
+  await page.getByRole('button', { name: number, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'تفاصيل المذكرة رقم ' + number })).toBeVisible();
+}
+
+test('create mixed links, edit owner draft, unlink from transfer side in real Docker preview', async ({ browser, page }) => {
+  test.setTimeout(300000);
+  expect(process.env.GITHUB_ACTIONS).toBe('true');
+  await login(page,'admin',process.env.MEMO_CI_CORRECTION_ADMIN_PASSWORD,'ADMIN');
+  expect(await json(page,'/api/internal/notes/link-capabilities')).toEqual({transferLinksEnabled:true});
+  const roles=await json(page,'/api/admin/roles');
+  const owner=await provision(page,browser,roles,'DATA_ENTRY');
+  try {
+    const company=await post(page,'/api/master/companies',{name:'CI transfer '+randomUUID(),isActive:true});
+    const types=await json(page,'/api/master/note-types');
+    const entry=types.find(t=>t.code==='ENTRY'&&t.isActive);
+    const exit=types.find(t=>t.code==='EXIT'&&t.isActive);
+    const transfer=types.find(t=>t.code==='TRANSFER'&&t.isActive);
+    expect(entry).toBeTruthy();
+    expect(exit).toBeTruthy();
+    expect(transfer).toBeTruthy();
+    async function fixture(type, noteNumber) {
+      const fields=(await json(page,'/api/master/note-types/'+type.id+'/fields')).filter(f=>f.isActive);
+      const id=randomUUID();
+      await post(owner.page,'/api/internal/notes',{
+        operationId:randomUUID(),noteId:id,
+        candidate:{noteNumber,companyId:company.id,noteTypeId:type.id,writingDate:'2026-11-20',arrivalAt:'2026-11-24',
+          saveAsDraft:true,markAllIndicatorsCorrect:false,fieldValues:fields.map(f=>({fieldId:f.fieldId,value:'Correct'}))},
+        notes:'CI transfer fixture',relatedNoteIds:[],duplicateResolution:null,
+      });
+      return id;
+    }
+    const x=await fixture(exit,'88064502'), t=await fixture(transfer,'88064503'), t2=await fixture(transfer,'88064504');
+    const view=owner.page;
+    let createdId;
+    await test.step('create entry with EXIT and TRANSFER through actual React controls',async()=>{
+      await view.goto('/?view=memos');
+      await view.getByRole('button',{name:'إدخال مذكرة جديدة',exact:true}).click();
+      await expect(view.getByRole('heading',{name:'إدخال مذكرة تدقيق جديدة'})).toBeVisible();
+      const editor=view.locator('fieldset').filter({has:view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨')});
+      const companyOption=editor.locator('select').filter({has:view.locator('option[value="'+company.id+'"]')});
+      const typeOption=editor.locator('select').filter({has:view.locator('option[value="'+entry.id+'"]')});
+      await companyOption.selectOption(company.id);
+      await typeOption.selectOption(entry.id);
+      await view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨').fill(number);
+      const dates=editor.locator('input[type="date"]');
+      await dates.nth(0).fill('2026-11-20');
+      await dates.nth(1).fill('2026-11-24');
+      await expect(view.getByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')).toBeVisible();
+      const search=view.getByLabel('البحث عن مذكرة مقابلة',{exact:true});
+      const select=view.getByLabel('اختيار المذكرة المقابلة',{exact:true});
+      for(const [target,id] of [['88064502',x],['88064503',t]]) {
+        await search.fill(target);
+        await expect(select.locator('option[value="'+id+'"]')).toHaveCount(1);
+        await select.selectOption(id);
+      }
+      const response=view.waitForResponse(r=>new URL(r.url()).pathname==='/api/internal/notes'&&r.request().method()==='POST');
+      await view.getByRole('button',{name:'حفظ كمسودة',exact:true}).click();
+      const saved=await response;
+      expect(saved.status(),await saved.text()).toBe(200);
+      createdId=(await saved.json()).id;
+      expect(createdId).toBeTruthy();
+      await expect(view.getByRole('heading',{name:'إدخال مذكرة تدقيق جديدة'})).toHaveCount(0);
+      expect((await json(view,'/api/notes/'+createdId)).relatedNoteIds.sort()).toEqual([x,t].sort());
+      const source=await json(view,'/api/notes/'+createdId+'/source');
+      expect(source.exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
+    });
+    await test.step('owner adds another transfer and keeps the original links',async()=>{
+      await openNote(view,number);
+      await view.getByText('تعديل المذكرة',{exact:true}).click();
+      await view.getByRole('button',{name:'تعديل روابط المذكرة',exact:true}).click();
+      await view.getByLabel('البحث عن مذكرة مقابلة للتصحيح').fill('88064504');
+      const select=view.getByLabel('إضافة مذكرة مقابلة للتصحيح');
+      await expect(select.locator('option[value="'+t2+'"]')).toHaveCount(1);
+      await select.selectOption(t2);
+      await view.getByRole('button',{name:'حفظ كمسودة',exact:true}).click();
+      await expect.poll(async()=>(await json(view,'/api/notes/'+createdId)).relatedNoteIds.sort()).toEqual([x,t,t2].sort());
+      const source=await json(view,'/api/notes/'+createdId+'/source');
+      expect(source.exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
+    });
+    await test.step('admin unlinks from the TRANSFER side without removing EXIT or another TRANSFER',async()=>{
+      await openNote(page,'88064503');
+      await page.getByRole('button',{name:'🔗 المذكرات المرتبطة',exact:true}).click();
+      const row=page.getByRole('row').filter({has:page.getByRole('cell',{name:number,exact:true})});
+      await expect(row).toHaveCount(1);
+      page.once('dialog',dialog=>dialog.accept());
+      await row.getByRole('button',{name:'إلغاء الربط',exact:true}).click();
+      await expect.poll(async()=>(await json(page,'/api/notes/'+createdId)).relatedNoteIds.sort()).toEqual([x,t2].sort());
+      expect((await json(page,'/api/notes/'+t)).relatedNoteIds).not.toContain(createdId);
+      expect((await json(page,'/api/notes/'+createdId+'/source')).exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
+    });
+  } finally { await owner.context.close(); }
+});

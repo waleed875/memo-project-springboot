@@ -119,6 +119,24 @@ class NoteEditCommandControllerTest {
         verifyNoInteractions(adminTexts);
     }
 
+    @Test void ownerLinkChangesRequireBothSnapshotsAndForwardExactIds() throws Exception {
+        UUID actor=UUID.randomUUID(), old=UUID.randomUUID(), target=UUID.randomUUID();
+        user("DATA_ENTRY",actor);
+        when(drafts.edit(any(NoteDraftEditCommand.class),eq(actor),any(LocalDate.class)))
+            .thenReturn(new NoteDraftEditRepository.EditResult(note,NoteStatus.DRAFT,REVISION.plusMinutes(1)));
+        String base=draftJson();
+        String oldPart="\"expectedRelatedNoteIds\":[\""+old+"\"]";
+        String newPart="\"relatedNoteIds\":[\""+old+"\",\""+target+"\"]";
+        mvc.perform(owner(base.replace("\"saveAsDraft\":true",oldPart+",\"saveAsDraft\":true")))
+            .andExpect(status().isBadRequest());
+        mvc.perform(owner(base.replace("\"saveAsDraft\":true",oldPart+","+newPart+",\"saveAsDraft\":true")))
+            .andExpect(status().isOk());
+        var capture=ArgumentCaptor.forClass(NoteDraftEditCommand.class);
+        verify(drafts).edit(capture.capture(),eq(actor),any(LocalDate.class));
+        assertEquals(List.of(old),capture.getValue().expectedRelatedNoteIds());
+        assertEquals(List.of(old,target),capture.getValue().relatedNoteIds());
+    }
+
     private MockPart editPart() {
         var part = new MockPart("command", draftJson().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         part.getHeaders().setContentType(MediaType.APPLICATION_JSON);

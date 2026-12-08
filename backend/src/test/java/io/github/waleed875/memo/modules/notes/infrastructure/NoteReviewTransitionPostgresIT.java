@@ -79,8 +79,9 @@ class NoteReviewTransitionPostgresIT {
             create trigger trg_notes_updated before update on core.notes
               for each row execute function common.set_updated_at();
             """);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc));
+        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{
@@ -216,5 +217,25 @@ class NoteReviewTransitionPostgresIT {
             pool.shutdownNow();
         }
     }
-}
 
+    @Test void reviewTransitionsRecheckModeWithoutChangingWorkflow() {
+        UUID pending=note(ENTRY,"NEEDS_REVIEW"), reviewing=note(ENTRY,"COMPLETE");
+        repository.start(reviewing,USER_A,updated(reviewing));
+        var before=updated(reviewing);
+        var pendingBefore=updated(pending);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.start(pending,USER_A,pendingBefore));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.returnForCorrection(reviewing,USER_A,"fix",before));
+        var correction=new io.github.waleed875.memo.modules.notes.domain.ReviewCorrectionRequest("fix",java.util.List.of());
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.returnWithFieldCorrections(reviewing,USER_A,correction,before));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.release(reviewing,ADMIN,"handover"));
+        assertEquals("NEEDS_REVIEW",status(pending));
+        assertEquals("UNDER_REVIEW",status(reviewing));
+        assertEquals(before,updated(reviewing));
+        assertEquals(pendingBefore,updated(pending));
+        assertEquals(0,audits(pending));
+        assertEquals(1,audits(reviewing));
+        assertEquals(1,count("core.note_review_history",reviewing));
+    }
+}

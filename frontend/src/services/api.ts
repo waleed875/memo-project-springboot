@@ -627,6 +627,9 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   getLinkCandidates(id: string, includeUnlinked = false): Promise<NoteLinkCandidateModel[]> {
     return requestJson<NoteLinkCandidateModel[]>(`/api/notes/${id}/link-candidates?includeUnlinked=${includeUnlinked}`)
   },
+  getNoteLinkCapabilities(): Promise<{ transferLinksEnabled: boolean }> {
+    return requestJson('/api/internal/notes/link-capabilities', { cache: 'no-store' })
+  },
   searchCreateLinkCandidates(companyId: string, noteTypeId: string, noteNumberSearch: string): Promise<NoteLinkCandidateModel[]> {
     const q = new URLSearchParams({ companyId, noteTypeId, noteNumberSearch })
     return requestJson<NoteLinkCandidateModel[]>(`/api/internal/notes/create-link-candidates?${q}`, { cache: 'no-store' })
@@ -877,20 +880,20 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify({ newPassword }),
     })
   },
-  getAuditLogs(filters: Record<string, unknown>): Promise<PagedResult<AuditLogModel>> {
+  getAuditLogs(filters: Record<string, unknown>, signal?: AbortSignal): Promise<PagedResult<AuditLogModel>> {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) {
       if (value !== undefined && value !== null && value !== '') {
         params.set(key, String(value))
       }
     }
-    return requestJson<PagedResult<AuditLogModel>>(`/api/admin/audit-logs?${params}`)
+    return requestJson<PagedResult<AuditLogModel>>(`/api/admin/audit-logs?${params}`, { signal })
   },
   getAuditActions(): Promise<string[]> {
     return requestJson<string[]>('/api/admin/audit-actions')
   },
-  getSystemMode(): Promise<{ mode: string }> {
-    return requestJson<{ mode: string }>('/api/admin/system-mode')
+  getSystemMode(): Promise<{ mode: string; canSwitch?: boolean }> {
+    return requestJson<{ mode: string; canSwitch?: boolean }>('/api/admin/system-mode')
   },
   setSystemMode(mode: 'SERVER' | 'LOCAL_READONLY'): Promise<void> {
     return requestJson<void>('/api/admin/system-mode', {

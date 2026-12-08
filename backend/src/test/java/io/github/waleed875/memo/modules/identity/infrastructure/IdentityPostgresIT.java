@@ -73,16 +73,28 @@ class IdentityPostgresIT {
             .execute(dataSource);
 
         jdbc = new JdbcTemplate(dataSource);
+        // Isolated fixture for legacy system.app_settings; not a production migration.
+        jdbc.execute("create schema if not exists system");
+        jdbc.execute("create table system.app_settings (key varchar(100) primary key, value text not null, updated_at timestamp not null default now())");
+        var operationalGate = new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER");
+        io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate = () -> {
+            try {
+                operationalGate.requireWritable();
+            } catch (io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException denied) {
+                throw new io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException();
+            }
+        };
         bcrypt = new BcryptPasswordVerifier();
         users = new JdbcUserAccountLookup(jdbc);
-        writer = new JdbcUserPasswordWriter(jdbc);
-        audit = new JdbcSecurityEventAudit(jdbc);
+        writer = new JdbcUserPasswordWriter(jdbc, gate);
         manager = new JdbcTransactionManager(dataSource);
-        adminStore = new JdbcAdminUserStore(jdbc, manager);
+        audit = new JdbcSecurityEventAudit(jdbc, manager, gate);
+        adminStore = new JdbcAdminUserStore(jdbc, manager, gate);
     }
 
     @BeforeEach
     void resetAccounts() {
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         jdbc.update("delete from audit.logs");
         jdbc.update("delete from updates.audit_log");
         jdbc.update("delete from auth.users");
@@ -280,5 +292,157 @@ class IdentityPostgresIT {
         assertEquals(1L, usableAdminCount());
         assertEquals(0L, accountAuditCount());
         assertEquals(originalHash, jdbc.queryForObject("select password_hash from auth.users where id=?", String.class, USER_ID));
+    }
+
+    @Test
+    void readOnlyModeRejectsAccountAndPasswordMutationsButAllowsReadsAndLogin() {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        var before = users.findActiveById(USER_ID).orElseThrow();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        var denied = io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class;
+        assertThrows(denied, () -> adminStore.create(USER_ID, "blocked-user", "Blocked", ROLE_ID, true, "unused"));
+        assertThrows(denied, () -> adminStore.edit(USER_ID, USER_ID, "Blocked", ROLE_ID, true, false, null));
+        assertThrows(denied, () -> adminStore.resetPassword(USER_ID, USER_ID, "unused"));
+        assertThrows(denied, () -> writer.replaceHashIfCurrent(USER_ID, before.passwordHash(), "unused"));
+        assertEquals(1, adminStore.listUsers().size());
+        assertEquals(before.passwordHash(), users.findActiveById(USER_ID).orElseThrow().passwordHash());
+        assertEquals(before.updatedAt(), users.findActiveById(USER_ID).orElseThrow().updatedAt());
+        assertEquals(0L, jdbc.queryForObject("select count(*) from audit.logs", Long.class));
+        assertEquals(LoginAttempt.Status.AUTHENTICATED, service().login("admin", "initial-password").status());
+        jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
+        assertTrue(writer.replaceHashIfCurrent(USER_ID, before.passwordHash(), bcrypt.hash("new-password")));
+    }
+
+    @Test
+    void modeTransitionWaitsForGuardedAccountTransaction() throws Exception {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var writerTx = pool.submit(() -> {
+                new TransactionTemplate(manager).executeWithoutResult(status -> {
+                    adminStore.create(USER_ID, "before-switch", "Before switch", ROLE_ID, true, "test-hash");
+                    entered.countDown();
+                    awaitLatch(release);
+                });
+            });
+            awaitLatch(entered);
+            var switchTx = pool.submit(() -> {
+                started.countDown();
+                return jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+            });
+            awaitLatch(started);
+            assertThrows(TimeoutException.class, () -> switchTx.get(300, TimeUnit.MILLISECONDS));
+            release.countDown();
+            writerTx.get(15, TimeUnit.SECONDS);
+            assertEquals(1, switchTx.get(15, TimeUnit.SECONDS));
+            assertThrows(io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class,
+                () -> adminStore.create(USER_ID, "after-switch", "After switch", ROLE_ID, true, "test-hash"));
+            assertEquals(1L, jdbc.queryForObject("select count(*) from auth.users where username='before-switch'", Long.class));
+            assertEquals(0L, jdbc.queryForObject("select count(*) from auth.users where username='after-switch'", Long.class));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void readOnlyAuthenticationDoesNotPersistSecurityEventsAndWritableModeRestoresAudit() {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        var identity=service();
+        assertEquals(LoginAttempt.Status.INVALID,identity.login("admin","wrong-password").status());
+        var login=identity.login("admin","initial-password");
+        assertEquals(LoginAttempt.Status.AUTHENTICATED,login.status());
+        assertTrue(identity.current(login.session()).isPresent());
+        identity.logout(login.session());
+        assertEquals(0L,jdbc.queryForObject("select count(*) from updates.audit_log",Long.class));
+        jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
+        var writable=identity.login("admin","initial-password");
+        assertEquals(LoginAttempt.Status.AUTHENTICATED,writable.status());
+        identity.logout(writable.session());
+        assertEquals(2L,jdbc.queryForObject("select count(*) from updates.audit_log where action in ('LOGIN','LOGOUT')",Long.class));
+    }
+
+    private io.github.waleed875.memo.platform.status.SystemModeTransitionService transition(boolean enabled,String profile) {
+        return new io.github.waleed875.memo.platform.status.SystemModeTransitionService(
+            jdbc,manager,Clock.fixed(NOW,ZoneOffset.UTC),enabled,profile);
+    }
+
+    @Test void modeTransitionRequiresDeploymentOptInAndLiveAdminProofAndAuditsOnlyChanges() {
+        jdbc.update("update auth.users set must_change_password=false where id=?",USER_ID);
+        var proof=service().login("admin","initial-password").session();
+        var outcomes=io.github.waleed875.memo.platform.status.SystemModeTransitionService.Outcome.class;
+        var mode=transition(true,"SERVER");
+        assertEquals(Enum.valueOf(outcomes,"DISABLED"),transition(false,"SERVER").change(proof,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"DISABLED"),transition(true,"LOCAL").change(proof,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"FORBIDDEN"),mode.change(null,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"INVALID_MODE"),mode.change(proof,"unknown"));
+        assertEquals(Enum.valueOf(outcomes,"CHANGED"),mode.change(proof,"LOCAL_READONLY"));
+        assertEquals("LOCAL_READONLY",jdbc.queryForObject("select value from system.app_settings where key='APP_MODE'",String.class));
+        assertEquals(Enum.valueOf(outcomes,"UNCHANGED"),mode.change(proof,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"CHANGED"),mode.change(proof,"SERVER"));
+        assertEquals(2L,jdbc.queryForObject("select count(*) from updates.audit_log where action='SYSTEM_MODE_CHANGED'",Long.class));
+        jdbc.update("update auth.users set updated_at=updated_at+interval '1 second' where id=?",USER_ID);
+        assertEquals(Enum.valueOf(outcomes,"FORBIDDEN"),mode.change(proof,"LOCAL_READONLY"));
+        assertEquals("SERVER",jdbc.queryForObject("select value from system.app_settings where key='APP_MODE'",String.class));
+        assertEquals(2L,jdbc.queryForObject("select count(*) from updates.audit_log where action='SYSTEM_MODE_CHANGED'",Long.class));
+    }
+
+    @Test void modeTransitionRollsBackWhenAuditCannotBePersisted() {
+        jdbc.update("update auth.users set must_change_password=false where id=?",USER_ID);
+        var proof=service().login("admin","initial-password").session();
+        jdbc.execute("alter table updates.audit_log add constraint reject_mode_it check (action <> 'SYSTEM_MODE_CHANGED')");
+        try {
+            assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> transition(true,"SERVER").change(proof,"LOCAL_READONLY"));
+            assertEquals("SERVER",jdbc.queryForObject("select value from system.app_settings where key='APP_MODE'",String.class));
+        } finally {
+            jdbc.execute("alter table updates.audit_log drop constraint reject_mode_it");
+        }
+    }
+
+    @Test void actualModeTransitionWaitsForWriterAndRejectsSubsequentWrite() throws Exception {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        var proof=service().login("admin","initial-password").session();
+        var mode=transition(true,"SERVER");
+        var entered=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var started=new CountDownLatch(1);
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var writerTx=pool.submit(() -> {
+                new TransactionTemplate(manager).executeWithoutResult(status -> {
+                    adminStore.create(USER_ID,"before-actual-switch","Before",ROLE_ID,true,"test-hash");
+                    entered.countDown();
+                    awaitLatch(release);
+                });
+            });
+            awaitLatch(entered);
+            var switchTx=pool.submit(() -> {
+                started.countDown();
+                return mode.change(proof,"LOCAL_READONLY");
+            });
+            awaitLatch(started);
+            assertThrows(TimeoutException.class, () -> switchTx.get(300,TimeUnit.MILLISECONDS));
+            release.countDown();
+            writerTx.get(15,TimeUnit.SECONDS);
+            assertEquals(io.github.waleed875.memo.platform.status.SystemModeTransitionService.Outcome.CHANGED,
+                switchTx.get(15,TimeUnit.SECONDS));
+            assertThrows(io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class,
+                () -> adminStore.create(USER_ID,"after-actual-switch","After",ROLE_ID,true,"test-hash"));
+            assertEquals(1L,jdbc.queryForObject("select count(*) from auth.users where username='before-actual-switch'",Long.class));
+            assertEquals(0L,jdbc.queryForObject("select count(*) from auth.users where username='after-actual-switch'",Long.class));
+            assertEquals(1L,jdbc.queryForObject("select count(*) from updates.audit_log where action='SYSTEM_MODE_CHANGED'",Long.class));
+            assertEquals(io.github.waleed875.memo.platform.status.SystemModeTransitionService.Outcome.CHANGED,
+                mode.change(proof,"SERVER"));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20,TimeUnit.SECONDS));
+        }
     }
 }

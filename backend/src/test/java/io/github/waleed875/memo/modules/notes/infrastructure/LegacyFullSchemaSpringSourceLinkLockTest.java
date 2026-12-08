@@ -45,10 +45,11 @@ class LegacyFullSchemaSpringSourceLinkLockTest {
                 System.getenv("PGPORT") + "/" + System.getenv("PGDATABASE"),
             System.getenv("PGUSER"), System.getenv("PGPASSWORD"));
         jdbc = new JdbcTemplate(ds);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         manager = new JdbcTransactionManager(ds);
         var sourceProxy = new TransactionProxyFactoryBean();
         sourceProxy.setTarget(new JdbcNoteSourceStore(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         sourceProxy.setTransactionManager(manager);
         sourceProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         sourceProxy.setProxyInterfaces(new Class<?>[]{NoteSourceStore.class});
@@ -57,7 +58,7 @@ class LegacyFullSchemaSpringSourceLinkLockTest {
 
         var linkProxy = new TransactionProxyFactoryBean();
         linkProxy.setTarget(new JdbcAdminNoteLinkSyncRepository(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         linkProxy.setTransactionManager(manager);
         linkProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         linkProxy.setProxyInterfaces(new Class<?>[]{AdminNoteLinkSyncRepository.class});

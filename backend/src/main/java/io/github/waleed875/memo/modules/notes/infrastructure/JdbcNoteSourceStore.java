@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -29,10 +30,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcNoteSourceStore implements NoteSourceStore {
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
     private final NamedParameterJdbcTemplate named;
 
-    public JdbcNoteSourceStore(JdbcTemplate jdbc, NamedParameterJdbcTemplate named) {
+    public JdbcNoteSourceStore(JdbcTemplate jdbc, NamedParameterJdbcTemplate named, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
         this.named = named;
     }
 
@@ -185,6 +188,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Override
     @Transactional
     public void save(UUID noteId, UUID actor, boolean ownOnly, NoteSourceDraft draft) {
+        gate.requireWritable();
         // Must precede note FOR UPDATE and source-trigger link writes.
         requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
@@ -211,6 +215,16 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
 
         UUID oldId = sourceId(noteId);
         requireSourceVersion(oldId, draft.expectedSourceVersion());
+        if (TransferLinkCapability.enabled(jdbc) && draft.sourceType() == NoteSourceType.Loot
+            && Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists (
+                    select 1 from core.note_links l
+                    join core.notes n on n.id=case when l.source_note_id=? then l.related_note_id else l.source_note_id end
+                    join core.note_types t on t.id=n.note_type_id
+                    where (l.source_note_id=? or l.related_note_id=?) and t.code='TRANSFER')
+                """, Boolean.class, noteId, noteId, noteId))) {
+            throw new NoteCreateConflict("ألغ ربط مذكرات المناقلة قبل تصنيف المذكرة غنائم.");
+        }
         String before = snapshot(oldId);
         // Existing invoice IDs are scoped to this exact source. Reject stale,
         // foreign or duplicate identities before changing any source rows.
@@ -314,12 +328,14 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Override
     @Transactional
     public void remove(UUID noteId, UUID actor, boolean ownOnly) {
+        gate.requireWritable();
         remove(noteId, actor, ownOnly, null);
     }
 
     @Override
     @Transactional
     public void remove(UUID noteId, UUID actor, boolean ownOnly, String expectedSourceVersion) {
+        gate.requireWritable();
         requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
         NoteScope scope = note(noteId, actor, ownOnly, true);
@@ -330,6 +346,10 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
         requireSourceVersion(source, expectedSourceVersion);
         if (source == null) throw new NoteCreateConflict("مصدر المذكرة غير موجود.");
         String before = snapshot(source);
+        // Delete EXIT refs while their parent is still visible to the legacy
+        // reverse trigger. A cascading parent delete alone cannot resolve it.
+        if (TransferLinkCapability.enabled(jdbc))
+            jdbc.update("delete from core.note_source_exit_refs where source_id = ?", source);
         jdbc.update("delete from core.note_sources where id = ?", source);
         jdbc.update("update core.notes set is_loot = false where id = ?", noteId);
         audit(noteId, actor, "REMOVE_NOTE_SOURCE", before, null);

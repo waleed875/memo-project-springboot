@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,14 +30,17 @@ public class JdbcAdminNoteAttachmentBatchUploadRepository
     ) {}
 
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcAdminNoteAttachmentBatchUploadRepository(JdbcTemplate jdbc) {
+    public JdbcAdminNoteAttachmentBatchUploadRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
     }
 
     @Override
     @Transactional
     public BatchResult upload(AdminNoteAttachmentBatchUploadCommand command, UUID actorId) {
+        gate.requireWritable();
         // Fail closed even for a caller bypassing the application service.
         requireActiveAdmin(actorId);
         List<Before> found = jdbc.query("""

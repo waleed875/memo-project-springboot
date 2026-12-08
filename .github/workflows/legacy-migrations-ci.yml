@@ -7,11 +7,13 @@ on:
     paths:
       - 'backend/**'
       - 'database/migrations/**'
+      - 'database/spring-migrations/**'
       - '.github/workflows/legacy-migrations-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
       - 'database/migrations/**'
+      - 'database/spring-migrations/**'
       - '.github/workflows/legacy-migrations-ci.yml'
 permissions:
   contents: read
@@ -73,8 +75,8 @@ jobs:
         env:
           MEMO_FULL_LEGACY_SCHEMA: 'true'
         run: |
-          mvn -B -ntp -f backend/pom.xml -Dtest=LegacyFullSchemaNoteLinkSyncTest,LegacyFullSchemaSharedLockProtocolTest,LegacyFullSchemaSpringSourceLinkLockTest,LegacyFullSchemaReviewAuditParityTest,LegacyFullSchemaNoteCreateParityTest,LegacyFullSchemaOwnerDraftMediaLinksIT,LegacyFullSchemaAdminApprovedMetadataEditIT test
-      - name: Assert all seven full-schema suites actually executed
+          mvn -B -ntp -f backend/pom.xml -Dtest=LegacyFullSchemaNoteLinkSyncTest,LegacyFullSchemaSharedLockProtocolTest,LegacyFullSchemaSpringSourceLinkLockTest,LegacyFullSchemaReviewAuditParityTest,LegacyFullSchemaNoteCreateParityTest,LegacyFullSchemaOwnerDraftMediaLinksIT,LegacyFullSchemaAdminApprovedMetadataEditIT,LegacyFullSchemaAuditLogParityTest test
+      - name: Assert all eight full-schema suites actually executed
         run: python3 backend/scripts/verify_full_schema_reports.py backend/target/surefire-reports
       - name: Upload full-schema test evidence
         if: always()
@@ -104,3 +106,47 @@ jobs:
           end
           $checks$;
           SQL
+
+      - name: Restore a separate populated 070 database for transfer upgrade
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use PostgreSQL 16 tools from the service container, not runner PG17/18.
+          docker exec "${{ job.services.postgres.id }}" pg_dump -U postgres -d memo_legacy_parity --format=custom --no-owner --no-acl > "$RUNNER_TEMP/memo-before-transfer.dump"
+          createdb memo_transfer_upgrade
+          docker exec -i "${{ job.services.postgres.id }}" pg_restore -U postgres --exit-on-error --no-owner --no-acl --dbname=memo_transfer_upgrade < "$RUNNER_TEMP/memo-before-transfer.dump"
+          test "$(psql -X -At -d memo_transfer_upgrade -c "select to_regprocedure('core.entry_transfer_links_enabled()') is null")" = t
+      - name: Commit transfer upgrade and race independent Spring writer transactions
+        env:
+          PGDATABASE: memo_transfer_upgrade
+          MEMO_TRANSFER_UPGRADE_SCHEMA: 'true'
+        run: |
+          mvn -B -ntp -f backend/pom.xml -Dtest=TransferUpgradeConcurrencyTest test
+          python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+          reports = list(pathlib.Path("backend/target/surefire-reports").glob("TEST-*.TransferUpgradeConcurrencyTest.xml"))
+          assert len(reports) == 1, reports
+          counts = ET.parse(reports[0]).getroot().attrib
+          assert int(counts["tests"]) == 1 and all(int(counts[k]) == 0 for k in ("failures", "errors", "skipped")), counts
+          print("Committed transfer upgrade and concurrency gate passed", counts)
+          PY
+      - name: Verify backup recovery leaves original legacy schema untouched
+        shell: bash
+        run: |
+          set -euo pipefail
+          createdb memo_transfer_recovery
+          docker exec -i "${{ job.services.postgres.id }}" pg_restore -U postgres --exit-on-error --no-owner --no-acl --dbname=memo_transfer_recovery < "$RUNNER_TEMP/memo-before-transfer.dump"
+          for db in memo_legacy_parity memo_transfer_recovery; do
+            test "$(psql -X -At -d "$db" -c "select to_regprocedure('core.entry_transfer_links_enabled()') is null")" = t
+          done
+          counts="select (select count(*) from core.notes), (select count(*) from core.note_links), (select count(*) from core.note_sources), (select count(*) from core.note_source_invoices), (select count(*) from core.note_attachments)"
+          test "$(psql -X -At -d memo_legacy_parity -c "$counts")" = "$(psql -X -At -d memo_transfer_recovery -c "$counts")"
+          test "$(psql -X -At -d memo_transfer_upgrade -c "select core.entry_transfer_links_enabled()")" = t
+      - name: Upload committed upgrade test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transfer-upgrade-reports
+          path: backend/target/surefire-reports/*TransferUpgradeConcurrencyTest*
+          if-no-files-found: warn

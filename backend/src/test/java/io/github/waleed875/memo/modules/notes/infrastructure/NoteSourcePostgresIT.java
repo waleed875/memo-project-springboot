@@ -66,7 +66,7 @@ class NoteSourcePostgresIT {
         triggers.execute(ds);
         jdbc = new JdbcTemplate(ds);
         var factory = new TransactionProxyFactoryBean();
-        factory.setTarget(new JdbcNoteSourceStore(jdbc, new NamedParameterJdbcTemplate(ds)));
+        factory.setTarget(new JdbcNoteSourceStore(jdbc, new NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         factory.setTransactionManager(new JdbcTransactionManager(ds));
         factory.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         factory.setProxyInterfaces(new Class<?>[]{NoteSourceStore.class});
@@ -99,6 +99,7 @@ class NoteSourcePostgresIT {
     }
 
     @BeforeEach void clear() {
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         jdbc.update("update auth.users set is_active=true");
         jdbc.update("update core.notes set status='DRAFT'");
         jdbc.update("delete from audit.logs");
@@ -298,5 +299,21 @@ class NoteSourcePostgresIT {
             where action_type='REMOVE_NOTE_SOURCE'
             """,String.class));
         assertThrows(NoteCreateConflict.class,()->store.remove(ENTRY,OWNER,true));
+    }
+
+    @Test void sourceWritesRecheckModeAndKeepExistingSourceReadable() {
+        store.save(ENTRY,OWNER,true,invoice());
+        long audits=count("audit.logs");
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> store.save(ENTRY,OWNER,true,loot()));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> store.save(ENTRY,OWNER,true,exits()));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> store.remove(ENTRY,OWNER,true));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> store.remove(ENTRY,OWNER,true,null));
+        assertEquals(NoteSourceType.Invoice,store.read(ENTRY,OWNER,true).orElseThrow().sourceType());
+        assertEquals(1L,count("core.note_source_invoices"));
+        assertEquals(0L,count("core.note_source_loot"));
+        assertEquals(0L,count("core.note_source_exit_refs"));
+        assertEquals(audits,count("audit.logs"));
     }
 }

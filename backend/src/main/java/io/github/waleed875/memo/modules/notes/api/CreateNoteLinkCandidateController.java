@@ -23,6 +23,13 @@ public final class CreateNoteLinkCandidateController {
     public CreateNoteLinkCandidateController(CreateNoteLinkCandidateReader reader, SessionUserResolver sessions) {
         this.reader=reader; this.sessions=sessions;
     }
+    @GetMapping("/api/internal/notes/link-capabilities")
+    public ResponseEntity<java.util.Map<String,Boolean>> capabilities(HttpServletRequest request) {
+        var actor=sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        if (!"ADMIN".equals(actor.role()) && !"DATA_ENTRY".equals(actor.role())) throw new MasterDataForbiddenException();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .body(java.util.Map.of("transferLinksEnabled",reader.transferLinksEnabled(actor.id())));
+    }
     @GetMapping("/api/internal/notes/create-link-candidates")
     public ResponseEntity<List<Candidate>> search(@RequestParam UUID companyId,
         @RequestParam UUID noteTypeId, @RequestParam(defaultValue="") String noteNumberSearch,

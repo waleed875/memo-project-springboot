@@ -141,6 +141,50 @@ jobs:
           # The standard preview must reject writes even for an authenticated ADMIN.
           curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"name":"CI Read-only Guard Probe","isActive":true}' http://127.0.0.1:8081/api/master/companies | grep -qx '409'
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/master/companies | python3 -c "import json,sys; assert not any(x['name']=='CI Read-only Guard Probe' for x in json.load(sys.stdin))"
+          # Account mutations must obey the same read-only policy as master data.
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/system-mode | python3 -c "import json,sys; assert json.load(sys.stdin)['mode']=='LOCAL_READONLY'"
+          role=$(curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/roles | python3 -c "import json,sys; print(next(x['id'] for x in json.load(sys.stdin) if x['code']=='DATA_ENTRY'))")
+          creation=$(printf '{"user":{"username":"entry.ci","fullName":"CI Data Entry","roleId":"%s","isActive":true,"mustChangePassword":false},"newPassword":"CI-Only-Entry-Password-12345"}' "$role")
+          curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d "$creation" http://127.0.0.1:8081/api/admin/users | grep -qx '409'
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/users | python3 -c "import json,sys; assert not any(x['username']=='entry.ci' for x in json.load(sys.stdin))"
+          curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"username":"admin","currentPassword":"CI-Only-Preview-Admin-Pass-12345","newPassword":"CI-Only-Blocked-Password-12345"}' http://127.0.0.1:8081/api/auth/change-password | grep -qx '409'
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/session | python3 -c "import json,sys; assert json.load(sys.stdin)['authenticated'] is True"
+
+      - name: Enable writable fixture mode in disposable CI PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          test "$("${db[@]}" -c "select database_version from system.database_settings where singleton is true")" = '070'
+          "${db[@]}" -c "insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict (key) do update set value=excluded.value, updated_at=now()"
+          test "$("${db[@]}" -c "select value from system.app_settings where key='APP_MODE'")" = SERVER
+          export MEMO_CI_WRITES_ENABLED=true MEMO_CI_CONNECTION_PROFILE_TYPE=SERVER
+          printf '%s\n' 'MEMO_CI_WRITES_ENABLED=true' 'MEMO_CI_CONNECTION_PROFILE_TYPE=SERVER' >> "$GITHUB_ENV"
+          docker compose "${files[@]}" up -d --no-deps --no-build --force-recreate memo-api
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:8081/api/system/health | grep -q '"backend":"UP"' &&
+               curl --fail --silent --max-time 5 http://127.0.0.1:8080/actuator/health/readiness | grep -q '"status":"UP"'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Writable CI preview failed to become ready' >&2
+          exit 1
+
+      - name: Verify account lifecycle in writable CI preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          jar=$(mktemp)
+          trap 'rm -f "$jar"' EXIT
+          token=$(curl --fail --silent -c "$jar" http://127.0.0.1:8081/api/admin/csrf | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+          auth=$(curl --fail --silent -b "$jar" -c "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"username":"admin","password":"CI-Only-Preview-Admin-Pass-12345"}' http://127.0.0.1:8081/api/admin/login)
+          printf '%s' "$auth" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['authenticated'] and d['role']=='ADMIN',d"
+          curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/system-mode | python3 -c "import json,sys; assert json.load(sys.stdin)['mode']=='SERVER'"
           # Complete user life cycle: ADMIN creates a DATA_ENTRY login,
           # password rotation is mandatory, and DATA_ENTRY cannot administer accounts.
           curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/admin/users | grep -qx '401'
@@ -170,31 +214,6 @@ jobs:
           curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -X PUT -d "$edit" "http://127.0.0.1:8081/api/admin/users/$adminId" | grep -qx '400'
           curl --fail --silent -b "$jar" -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' -d '{"newPassword":"CI-Only-Reset-Password-12345"}' "http://127.0.0.1:8081/api/admin/users/$entryId/reset-password"
           curl --fail --silent -b "$jar" http://127.0.0.1:8081/api/admin/users | python3 -c "import json,sys; u=next(x for x in json.load(sys.stdin) if x['username']=='entry.ci'); assert u['fullName']=='CI Edited Entry' and u['mustChangePassword'] is True"
-
-
-      - name: Enable writable fixture mode in disposable CI PostgreSQL
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "${GITHUB_ACTIONS:-}" = true
-          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
-          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
-          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
-          test "$("${db[@]}" -c "select database_version from system.database_settings where singleton is true")" = '070'
-          "${db[@]}" -c "insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict (key) do update set value=excluded.value, updated_at=now()"
-          test "$("${db[@]}" -c "select value from system.app_settings where key='APP_MODE'")" = SERVER
-          export MEMO_CI_WRITES_ENABLED=true MEMO_CI_CONNECTION_PROFILE_TYPE=SERVER
-          printf '%s\n' 'MEMO_CI_WRITES_ENABLED=true' 'MEMO_CI_CONNECTION_PROFILE_TYPE=SERVER' >> "$GITHUB_ENV"
-          docker compose "${files[@]}" up -d --no-deps --no-build --force-recreate memo-api
-          for attempt in $(seq 1 90); do
-            if curl --fail --silent --max-time 5 http://127.0.0.1:8081/api/system/health | grep -q '"backend":"UP"' &&
-               curl --fail --silent --max-time 5 http://127.0.0.1:8080/actuator/health/readiness | grep -q '"status":"UP"'; then
-              exit 0
-            fi
-            sleep 2
-          done
-          echo 'Writable CI preview failed to become ready' >&2
-          exit 1
 
       - name: Apply additive correction schema to disposable CI database
         shell: bash
@@ -360,6 +379,29 @@ jobs:
           done
           echo 'Frontend could not reconnect to the recreated API' >&2
           exit 1
+
+      - name: Enable transfer links only after legacy browser acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          test "$("${db[@]}" -c "select to_regprocedure('core.entry_transfer_links_enabled()') is null")" = t
+          "${db[@]}" --single-transaction -f - < database/spring-migrations/002_entry_transfer_link_guard.sql
+          test "$("${db[@]}" -c "select core.entry_transfer_links_enabled()")" = t
+      - name: Test transfer lifecycle in real React Docker preview
+        env:
+          MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
+        run: ./tools/dashboard-live-server-e2e/node_modules/.bin/playwright test --config tools/dashboard-live-server-e2e/transfer-preview.config.mjs
+      - name: Upload transfer browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-transfer-browser-results
+          path: tools/dashboard-live-server-e2e/transfer-results/
+          if-no-files-found: warn
 
       - name: Preview diagnostics on failure
         if: failure()

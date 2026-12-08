@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -43,10 +44,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcNoteCreator implements NoteCreator {
     private static final UUID ZERO = new UUID(0, 0);
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
     private final NamedParameterJdbcTemplate named;
 
-    public JdbcNoteCreator(JdbcTemplate jdbc, NamedParameterJdbcTemplate named) {
+    public JdbcNoteCreator(JdbcTemplate jdbc, NamedParameterJdbcTemplate named, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
         this.named = named;
     }
 
@@ -250,7 +253,8 @@ public class JdbcNoteCreator implements NoteCreator {
         String currentType = jdbc.queryForObject(
             "select code from core.note_types where id = ?",
             String.class, candidate.noteTypeId());
-        if (!"ENTRY".equals(currentType) && !"EXIT".equals(currentType)) {
+        var counterpartTypes = io.github.waleed875.memo.modules.notes.domain.NoteCounterpartPolicy.counterpartTypes(currentType, TransferLinkCapability.enabled(jdbc));
+        if (counterpartTypes.isEmpty()) {
             if (!relatedIds.isEmpty())
                 throw new NoteCreateConflict("الربط متاح فقط بين مذكرات الإدخال والإخراج.");
             return;
@@ -264,12 +268,12 @@ public class JdbcNoteCreator implements NoteCreator {
         if (relatedIds.isEmpty()) return;
         var params = new MapSqlParameterSource()
             .addValue("ids", relatedIds).addValue("company", candidate.companyId())
-            .addValue("expected", "ENTRY".equals(currentType) ? "EXIT" : "ENTRY");
+            .addValue("expected", counterpartTypes);
         Integer eligible = named.queryForObject("""
             select count(*) from core.notes n
             join core.note_types nt on nt.id = n.note_type_id
             where n.id in (:ids) and not n.is_deleted
-              and n.company_id = :company and nt.code = :expected
+              and n.company_id = :company and nt.code in (:expected)
             """, params, Integer.class);
         if (eligible == null || eligible != relatedIds.size()) {
             throw new NoteCreateConflict(
@@ -378,6 +382,7 @@ public class JdbcNoteCreator implements NoteCreator {
     @Override
     @Transactional
     public UUID create(NoteCreateCommand command, UUID actor, LocalDate operationalToday) {
+        gate.requireWritable();
         if (command == null || command.candidate() == null || actor == null
             || command.operationId() == null || ZERO.equals(command.operationId())
             || command.noteId() == null || ZERO.equals(command.noteId())) {
@@ -520,6 +525,7 @@ public class JdbcNoteCreator implements NoteCreator {
         }
 
         for (UUID related : command.relatedNoteIds()) {
+            TransferLinkSourceGuard.requireCompatible(jdbc, noteId, related);
             // In the full migration 063/070 schema, insert triggers also
             // maintain compatible source references; never bypass them.
             jdbc.update("""
