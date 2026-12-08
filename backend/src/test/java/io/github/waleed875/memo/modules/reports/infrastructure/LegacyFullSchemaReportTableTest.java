@@ -176,6 +176,7 @@ class LegacyFullSchemaReportTableTest {
         try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(wordBytes))){
             for(var entry=zip.getNextEntry();entry!=null;entry=zip.getNextEntry()){
                 var xml=zip.readAllBytes();
+                if(entry.getName().endsWith(".png")){assertArrayEquals(ReportBrand.logoPng(),xml);continue;}
                 javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new java.io.ByteArrayInputStream(xml));
                 parts.put(entry.getName(),new String(xml,java.nio.charset.StandardCharsets.UTF_8));
             }
@@ -190,6 +191,8 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(document.contains("التطور الشهري"));
         assertTrue(document.contains("أداء المصانع"));
         assertTrue(document.contains("الملخص التنفيذي لتقييم الأداء"));
+        assertTrue(document.contains("r:embed=\"rId3\""));
+        assertTrue(document.contains("w:fill=\"428177\"")||document.contains("w:fill=\"EDEBE0\""));
         assertTrue(document.contains("توزيع التأخير والالتزام الزمني"));
         assertTrue(document.contains("كفاءة ربط الآليات ومطابقة الإدخالات"));
         assertTrue(parts.get("word/footer1.xml").contains("NUMPAGES"));
@@ -203,6 +206,7 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(html.contains("كفاءة النموذج (يدوي)</th><td>0</td>"));
         assertFalse(html.contains("<script"));
         assertTrue(html.contains("الملخص التنفيذي لتقييم الأداء"));
+        assertTrue(html.contains(ReportBrand.logoDataUri()));
         assertTrue(html.contains("توزيع التأخير والالتزام الزمني"));
         assertTrue(html.contains("class=\"rate-bar\""));
         var rows=ReportExcelService.companySheet(report).rows();
