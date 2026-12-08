@@ -17,7 +17,7 @@ public final class ReportHtmlService {
         var i=data.identity();
         for(String line:new String[]{i.republicNameArabic(),i.ministryName(),i.companyName(),i.administrativeLevelOne(),i.administrativeLevelTwo(),i.administrativeLevelThree()})
             if(line!=null&&!line.isBlank())b.append("<div>").append(escape(line)).append("</div>");
-        b.append("</div><div class=\"identity\" lang=\"en\" dir=\"ltr\">");
+        b.append("</div><div class=\"brand\"><img alt=\"شعار الجمهورية العربية السورية\" src=\"").append(ReportBrand.logoDataUri()).append("\" width=\"84\" height=\"64\" /></div><div class=\"identity\" lang=\"en\" dir=\"ltr\">");
         for(String line:new String[]{i.republicNameEnglish(),i.ministryNameEnglish(),i.companyNameEnglish(),i.administrativeLevelOneEnglish(),i.administrativeLevelTwoEnglish(),i.administrativeLevelThreeEnglish()})
             if(line!=null&&!line.isBlank())b.append("<div>").append(escape(line)).append("</div>");
         b.append("</div></header><h1>").append(escape(title)).append("</h1><p class=\"scope\">").append(escape(data.companyName())).append(" | ").append(escape(data.filterSummary())).append("</p>");
@@ -130,7 +130,8 @@ public final class ReportHtmlService {
             *{box-sizing:border-box}
             body{margin:0;background:#f4f5f2;color:#19352f;font:14px/1.6 Arial,Tahoma,sans-serif}
             main{margin:24px auto;max-width:1200px;background:white;padding:28px;border-top:5px solid #b9a77a}
-            header.official{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-bottom:2px solid #b9a77a;padding-bottom:12px}
+            header.official{display:grid;grid-template-columns:1fr 84px 1fr;gap:16px;border-bottom:2px solid #b9a77a;padding-bottom:12px}
+            .brand{text-align:center;align-self:center}
             .identity{text-align:center;font-weight:bold}
             h1{font-size:24px;text-align:center;color:#054239}
             h2{font-size:16px;background:#f8f5eb;padding:8px;border-right:4px solid #b9a77a;break-after:avoid}
