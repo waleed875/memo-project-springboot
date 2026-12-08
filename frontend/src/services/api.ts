@@ -502,6 +502,11 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     }
     return result
   },
+  editAdminNoteText(id: string, expectedUpdatedAt: string, notes: string | null): Promise<{ id: string; updatedAt: string; message: string }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/text`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedUpdatedAt, notes }),
+    })
+  },
   async editOwnerDraft(id: string, command: OwnerDraftBody, attachments: readonly File[] = []): Promise<{ id: string; status: string; updatedAt: string; message: string }> {
     let init: RequestInit
     if (attachments.length) {

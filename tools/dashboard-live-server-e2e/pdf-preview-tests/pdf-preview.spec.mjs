@@ -285,6 +285,48 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await expect(reviewer.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
       expect(reviewerDownloads).toEqual([]);
     });
+    await test.step('approved entry source is editable by admin but read-only for owner and reviewer', async () => {
+      const detail = () => json(page, '/api/notes/' + id);
+      await post(reviewer.page, '/api/notes/' + id + '/start-review', { expectedUpdatedAt: (await detail()).updatedAt });
+      await post(reviewer.page, '/api/notes/' + id + '/approve', { expectedUpdatedAt: (await detail()).updatedAt });
+      const approved = await detail();
+      expect(approved.status).toBe('APPROVED');
+      const route = '/api/notes/' + id + '/source';
+      const open = async actor => {
+        await actor.goto('/?view=memos');
+        await actor.getByPlaceholder('بحث بالرقم...').fill(number);
+        await actor.getByRole('button', { name: number, exact: true }).click();
+        await actor.getByRole('button', { name: /مصدر المذكرة/ }).click();
+        await expect(actor.getByRole('heading', { name: 'مصدر مذكرة الإدخال (' + number + ')' })).toBeVisible();
+      };
+      await open(page);
+      await page.getByRole('button', { name: 'مصدر آخر', exact: true }).click();
+      await page.getByPlaceholder(/أدخل وصف وبيانات المصدر/).fill('CI admin approved source');
+      const saved = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'حفظ المصدر', exact: true }).click();
+      expect((await saved).status()).toBe(200);
+      await expect(page.getByRole('button', { name: 'إزالة المصدر', exact: true })).toBeEnabled();
+      const persisted = await json(page, route + '?versioned=true');
+      expect(persisted).toMatchObject({ sourceType: 'Other', otherDescription: 'CI admin approved source' });
+      for (const [actor, status] of [[owner.page, 409], [reviewer.page, 403]]) {
+        await open(actor);
+        await expect(actor.getByPlaceholder(/أدخل وصف وبيانات المصدر/)).toHaveValue('CI admin approved source');
+        await expect(actor.getByPlaceholder(/أدخل وصف وبيانات المصدر/)).toBeDisabled();
+        await expect(actor.getByRole('button', { name: 'حفظ المصدر', exact: true })).toHaveCount(0);
+        const { token } = await json(actor, '/api/admin/csrf');
+        const response = await actor.request.post(route, { headers: { 'X-CSRF-TOKEN': token },
+          data: { sourceType: 'Other', otherDescription: 'forbidden change', expectedSourceVersion: persisted.id + ':' + persisted.updatedAt, exitReferences: [], invoices: [] } });
+        expect(response.status()).toBe(status);
+      }
+      expect(await json(page, route + '?versioned=true')).toEqual(persisted);
+      const after = await detail();
+      expect(after).toMatchObject({ status: 'APPROVED', approvedAt: approved.approvedAt, approvedBy: approved.approvedBy });
+      expect(after.reviewHistory).toEqual(approved.reviewHistory);
+      expect(after.fieldValues).toEqual(approved.fieldValues);
+      for (const file of files) {
+        expect(await (await page.request.get(base + '/' + file.id + '?preview=true')).body()).toEqual(file.bytes);
+      }
+    });
     await test.step('owner saves invoice PDF, preserves existing bytes, changes source and removes it through React', async () => {
       const sourceNoteId = randomUUID();
       const sourceNumber = '88064403';

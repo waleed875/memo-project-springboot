@@ -288,6 +288,53 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect((await details()).reviewHistory.find(h => h.action === 'RETURN_FOR_CORRECTION').fieldCorrections[0].remark).toBe(guidance);
     });
 
+    await test.step('administrator edits approved memo text without reopening workflow', async () => {
+      const before = await details();
+      const route = '/api/internal/notes/' + id + '/admin/text';
+      const text = 'ملاحظة إدارية بعد الاعتماد';
+      for (const actorPage of [owner.page, reviewer.page]) {
+        await openNote(actorPage);
+        await expect(actorPage.getByRole('button', { name: 'تعديل الملاحظات إدارياً', exact: true })).toHaveCount(0);
+        const { token } = await json(actorPage, '/api/admin/csrf');
+        const denied = await actorPage.request.put(route, { headers: { 'X-CSRF-TOKEN': token },
+          data: { expectedUpdatedAt: before.updatedAt, notes: text } });
+        expect(denied.status()).toBe(403);
+      }
+      await openNote(page);
+      await page.getByRole('button', { name: 'تعديل الملاحظات إدارياً', exact: true }).click();
+      const textField = page.getByRole('textbox', { name: 'الملاحظات الإدارية', exact: true });
+      await expect(textField).toBeVisible({ timeout: 10000 });
+      await expect(textField).toHaveValue(before.notes ?? '');
+      await textField.fill(text);
+      const pending = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+      await page.getByRole('button', { name: 'حفظ الملاحظات الإدارية', exact: true }).click();
+      const response = await pending;
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual({ expectedUpdatedAt: before.updatedAt, notes: text });
+      await expect(page.getByText('تم حفظ الملاحظات الإدارية بنجاح.', { exact: true })).toBeVisible();
+      const after = await details();
+      expect(after).toMatchObject({ status: 'APPROVED', notes: text, approvedAt: before.approvedAt, createdBy: before.createdBy });
+      expect(after.updatedAt).not.toBe(before.updatedAt);
+      expect(after.fieldValues).toEqual(before.fieldValues);
+      expect(after.reviewHistory).toEqual(before.reviewHistory);
+      const { token } = await json(page, '/api/admin/csrf');
+      const stale = await page.request.put(route, { headers: { 'X-CSRF-TOKEN': token },
+        data: { expectedUpdatedAt: before.updatedAt, notes: 'stale overwrite' } });
+      expect(stale.status()).toBe(409);
+      expect((await details()).notes).toBe(text);
+      const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
+      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(1);
+
+      // Restore the synthetic fixture text via the same UI for the downstream historical PDF seed.
+      await page.getByRole('button', { name: 'تعديل الملاحظات إدارياً', exact: true }).click();
+      await page.getByRole('textbox', { name: 'الملاحظات الإدارية', exact: true }).fill(before.notes ?? '');
+      const restoring = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+      await page.getByRole('button', { name: 'حفظ الملاحظات الإدارية', exact: true }).click();
+      expect((await restoring).status()).toBe(200);
+      await expect(page.getByText('تم حفظ الملاحظات الإدارية بنجاح.', { exact: true })).toBeVisible();
+      expect((await details()).notes).toBe(before.notes);
+    });
+
     await test.step('administrator edits approved indicators with workflow and historical data preserved', async () => {
       const before = await details();
       const route = '/api/internal/notes/' + id + '/admin/indicators';
@@ -325,7 +372,7 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       const { token } = await json(page, '/api/admin/csrf');
       expect((await page.request.put(route, { headers: { 'X-CSRF-TOKEN': token }, data: command })).status()).toBe(409);
       const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
-      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(1);
+      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(3);
     });
 
     await test.step('administrator updates approved facility metadata without changing the company or approval', async () => {
@@ -374,7 +421,57 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect((await put({ expectedUpdatedAt: after.updatedAt, metadata: { ...metadata, factoryId: foreign.id, productionLineId: null } })).status()).toBe(400);
       expect((await details()).updatedAt).toBe(after.updatedAt);
       const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
-      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(2);
+      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(4);
+    });
+
+    await test.step('approved number and dates can be corrected without creating another memo', async () => {
+      const before = await details();
+      const replacement = '88064308';
+      const route = '/api/internal/notes/' + id + '/admin/approved-metadata';
+      await openNote(page);
+      const editor = page.getByRole('region', { name: 'تعديل بيانات المذكرة المعتمدة', exact: true });
+      const openEditor = () => editor.getByRole('button', { name: 'تعديل بيانات المذكرة المعتمدة', exact: true }).click();
+      const numberInput = editor.getByRole('textbox', { name: 'رقم المذكرة الإداري', exact: true });
+      const writing = editor.getByLabel('تاريخ التحرير الإداري', { exact: true });
+      const arrival = editor.getByLabel('تاريخ الورود الإداري', { exact: true });
+      const save = editor.getByRole('button', { name: 'حفظ البيانات الإدارية', exact: true });
+      const persist = async () => {
+        const pending = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+        await save.click();
+        const response = await pending;
+        expect(response.status(), await response.text()).toBe(200);
+        await expect(editor.getByText('تم حفظ بيانات المذكرة المعتمدة بنجاح.', { exact: true })).toBeVisible();
+        return response.request().postDataJSON();
+      };
+      await openEditor();
+      await expect(numberInput).toHaveValue(before.noteNumber);
+      await numberInput.fill(replacement);
+      await writing.fill('2026-11-26');
+      await arrival.fill('2026-11-25');
+      await expect(save).toBeDisabled();
+      await writing.fill('2026-11-19');
+      const command = await persist();
+      expect(command).toMatchObject({ expectedUpdatedAt: before.updatedAt, metadata: { noteNumber: replacement, writingDate: '2026-11-19', arrivalAt: '2026-11-25' } });
+      const after = await details();
+      expect(after).toMatchObject({ id, noteNumber: replacement, status: 'APPROVED', approvedAt: before.approvedAt, approvedBy: before.approvedBy, factoryId: before.factoryId, productionLineId: before.productionLineId });
+      expect(after.writingDate.slice(0,10)).toBe('2026-11-19');
+      expect(after.arrivalAt.slice(0,10)).toBe('2026-11-25');
+      expect(after.fieldValues).toEqual(before.fieldValues);
+      expect(after.reviewHistory).toEqual(before.reviewHistory);
+      const register = n => json(page, '/api/notes?noteNumber=' + n + '&pageNumber=1&pageSize=25');
+      expect((await register(number)).totalCount).toBe(0);
+      expect((await register(replacement)).items.map(n => n.noteId)).toEqual([id]);
+      // Restore the shared fixture number/dates through the same UI.
+      await openEditor();
+      await numberInput.fill(before.noteNumber);
+      await writing.fill(before.writingDate?.slice(0,10) ?? '');
+      await arrival.fill(before.arrivalAt.slice(0,10));
+      await persist();
+      const restored = await details();
+      expect(restored).toMatchObject({ id, noteNumber: before.noteNumber, writingDate: before.writingDate, arrivalAt: before.arrivalAt, status: 'APPROVED', approvedAt: before.approvedAt });
+      expect(restored.reviewHistory).toEqual(before.reviewHistory);
+      expect((await register(number)).items.map(n => n.noteId)).toEqual([id]);
+      expect((await register(replacement)).totalCount).toBe(0);
     });
 
     await test.step('reviewer finds and completes an unreviewed field in the real indicator queue', async () => {
