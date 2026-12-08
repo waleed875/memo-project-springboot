@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 import React, { useEffect, useState, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api, ApiRequestError } from '../../services/api';
@@ -984,7 +985,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                                   فاتورة
                                 </span>
                               )}
-                              {cand && <span className="text-[10px] text-teal-300/70">({cand.arrivalAt})</span>}
+                              {cand && <span className="text-[10px] text-teal-300/70">({formatShortDate(cand.arrivalAt)})</span>}
                               <button
                                 type="button"
                                 onClick={() => setRelatedNoteIds((prev) => prev.filter((id) => id !== rId))}
@@ -1043,7 +1044,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                         .filter((c) => multiLink ? !relatedNoteIds.includes(c.noteId) : true)
                         .map((c) => (
                           <option key={c.noteId} value={c.noteId}>
-                            مذكرة رقم {c.noteNumber} ({c.noteTypeName}) {c.isInvoice ? '[فاتورة] ' : ''}— تاريخ الورود: {c.arrivalAt} {c.factoryName ? `— ${c.factoryName}` : ''} {c.isLinked ? '✓ [مرتبطة حالياً]' : ''}
+                            مذكرة رقم {c.noteNumber} ({c.noteTypeName}) {c.isInvoice ? '[فاتورة] ' : ''}— تاريخ الورود: {formatShortDate(c.arrivalAt)} {c.factoryName ? `— ${c.factoryName}` : ''} {c.isLinked ? '✓ [مرتبطة حالياً]' : ''}
                           </option>
                         ))}
                     </select>

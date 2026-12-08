@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -518,9 +519,9 @@ export const MemosPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3" data-column="creator">{n.createdByName?.trim() || "غير مسجل"}</td>
                     <td className="px-4 py-3">
-                      <div>ورود: {n.arrivalAt}</div>
+                      <div>ورود: <bdi dir="ltr">{formatShortDate(n.arrivalAt)}</bdi></div>
                       {n.writingDate ? (
-                        <div className="text-[11px] text-slate-400">تحرير: {n.writingDate}</div>
+                        <div className="text-[11px] text-slate-400">تحرير: <bdi dir="ltr">{formatShortDate(n.writingDate)}</bdi></div>
                       ) : (
                         <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                           بدون تاريخ تحرير

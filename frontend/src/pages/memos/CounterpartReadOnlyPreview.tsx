@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 import { useEffect, useState } from 'react';
 import { api, ApiRequestError } from '../../services/api';
 import { NOTE_STATUS_LABELS, normalizeNoteStatus, type NoteModel, type NoteAttachmentModel, type NoteLinkCandidateModel } from '../../types/memo';
@@ -36,7 +37,7 @@ function PreviewContent({candidate,onClose}: {candidate: NoteLinkCandidateModel;
     })();
     return()=>{active=false};
   },[candidate.noteId,attempt]);
-  const metadata=[['الشركة',candidate.companyName],['النوع',candidate.noteTypeName],['المصنع',candidate.factoryName],['خط الإنتاج',candidate.productionLineName],['الكتابة',candidate.writingDate],['الورود',candidate.arrivalAt],['الحالة',NOTE_STATUS_LABELS[normalizeNoteStatus(candidate.status)]]];
+  const metadata=[['الشركة',candidate.companyName],['النوع',candidate.noteTypeName],['المصنع',candidate.factoryName],['خط الإنتاج',candidate.productionLineName],['الكتابة',formatShortDate(candidate.writingDate)],['الورود',formatShortDate(candidate.arrivalAt)],['الحالة',NOTE_STATUS_LABELS[normalizeNoteStatus(candidate.status)]]];
   return <section className="rounded-xl border app-border app-surface p-3 space-y-3" aria-label="معاينة المذكرة المقابلة">
     <div className="flex justify-between items-center gap-2"><h3 className="font-bold app-text">معاينة المذكرة رقم {candidate.noteNumber}</h3><button type="button" className="central-btn" onClick={onClose}>إغلاق المعاينة</button></div>
     <p className="text-xs app-text-muted">للقراءة فقط — لا يُحفظ أي رابط من هذه المعاينة.</p>
