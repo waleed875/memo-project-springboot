@@ -50,7 +50,7 @@ class LegacyFullSchemaReportTableTest {
         memoLog=(MemoLogDatasetReader)logProxy.getObject();
         metrics=new io.github.waleed875.memo.modules.dashboard.infrastructure.JdbcDashboardCompanyMetricsReader(named);
         var companyProxy=new TransactionProxyFactoryBean();
-        companyProxy.setTarget(new JdbcCompanyDetailedReportReader(named,metrics,new JdbcReportIdentityStore(jdbc)));
+        companyProxy.setTarget(new JdbcCompanyDetailedReportReader(named,metrics,new JdbcReportIdentityStore(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER"))));
         companyProxy.setTransactionManager(new JdbcTransactionManager(ds));
         companyProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         companyProxy.setProxyInterfaces(new Class<?>[]{CompanyDetailedReportReader.class});
