@@ -87,8 +87,8 @@ class IdentityPostgresIT {
         bcrypt = new BcryptPasswordVerifier();
         users = new JdbcUserAccountLookup(jdbc);
         writer = new JdbcUserPasswordWriter(jdbc, gate);
-        audit = new JdbcSecurityEventAudit(jdbc);
         manager = new JdbcTransactionManager(dataSource);
+        audit = new JdbcSecurityEventAudit(jdbc, manager, gate);
         adminStore = new JdbcAdminUserStore(jdbc, manager, gate);
     }
 
@@ -347,5 +347,23 @@ class IdentityPostgresIT {
             pool.shutdownNow();
             assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS));
         }
+    }
+
+    @Test
+    void readOnlyAuthenticationDoesNotPersistSecurityEventsAndWritableModeRestoresAudit() {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        var identity=service();
+        assertEquals(LoginAttempt.Status.INVALID,identity.login("admin","wrong-password").status());
+        var login=identity.login("admin","initial-password");
+        assertEquals(LoginAttempt.Status.AUTHENTICATED,login.status());
+        assertTrue(identity.current(login.session()).isPresent());
+        identity.logout(login.session());
+        assertEquals(0L,jdbc.queryForObject("select count(*) from updates.audit_log",Long.class));
+        jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
+        var writable=identity.login("admin","initial-password");
+        assertEquals(LoginAttempt.Status.AUTHENTICATED,writable.status());
+        identity.logout(writable.session());
+        assertEquals(2L,jdbc.queryForObject("select count(*) from updates.audit_log where action in ('LOGIN','LOGOUT')",Long.class));
     }
 }
