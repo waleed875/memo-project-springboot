@@ -221,7 +221,7 @@ export const MemosPage: React.FC = () => {
     };
     const c = config[normalized] || { label: String(s), bg: 'bg-slate-500/15 border-slate-500/30', text: 'text-slate-400' };
     return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${c.bg} ${c.text}`}>
+      <span className="olive-status" data-status={normalized}>
         {c.label}
       </span>
     );
