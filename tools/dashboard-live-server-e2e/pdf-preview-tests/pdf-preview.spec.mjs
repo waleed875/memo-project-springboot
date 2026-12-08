@@ -92,7 +92,7 @@ async function provision(admin, browser, roles, role) {
 
 
 test('real Docker PDF preview: authorized bytes, switching, no automatic download and access denial', async ({ browser, page }) => {
-  test.setTimeout(360000);
+  test.setTimeout(420000);
   expect(process.env.GITHUB_ACTIONS).toBe('true');
   const adminPassword = process.env.MEMO_CI_CORRECTION_ADMIN_PASSWORD;
   expect(Boolean(adminPassword)).toBe(true);
@@ -284,6 +284,114 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await reviewer.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
       await expect(reviewer.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);
       expect(reviewerDownloads).toEqual([]);
+    });
+    await test.step('owner saves invoice PDF, preserves existing bytes, changes source and removes it through React', async () => {
+      const sourceNoteId = randomUUID();
+      const sourceNumber = '88064403';
+      const sourceRoute = '/api/notes/' + sourceNoteId + '/source';
+      const invoiceRoute = invoiceId => '/api/internal/notes/' + sourceNoteId + '/source/invoices/' + invoiceId + '/attachment?preview=true';
+      const source = () => json(owner.page, sourceRoute + '?versioned=true');
+      const detail = () => json(owner.page, '/api/notes/' + sourceNoteId);
+      const attachment = { name: 'invoice-source.pdf', bytes: pdf('Invoice source document') };
+      await post(owner.page, '/api/internal/notes', {
+        operationId: randomUUID(), noteId: sourceNoteId,
+        candidate: {
+          noteNumber: sourceNumber, companyId: company.id, noteTypeId: type.id,
+          writingDate: '2026-11-20', arrivalAt: '2026-11-24',
+          saveAsDraft: true, markAllIndicatorsCorrect: true,
+          fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: 'Correct' })),
+        },
+        notes: 'CI source lifecycle fixture', relatedNoteIds: [], duplicateResolution: null,
+      });
+      expect((await owner.page.request.get(sourceRoute + '?versioned=true')).status()).toBe(204);
+      const openSource = async () => {
+        await owner.page.goto('/?view=memos');
+        await owner.page.getByPlaceholder('بحث بالرقم...').fill(sourceNumber);
+        await owner.page.getByRole('button', { name: sourceNumber, exact: true }).click();
+        await owner.page.getByRole('button', { name: /مصدر المذكرة/ }).click();
+        await expect(owner.page.getByRole('heading', { name: 'مصدر مذكرة الإدخال (' + sourceNumber + ')' })).toBeVisible();
+        await expect(owner.page.getByRole('button', { name: 'حفظ المصدر', exact: true })).toBeEnabled();
+      };
+      const save = async () => {
+        const response = owner.page.waitForResponse(r => new URL(r.url()).pathname === sourceRoute && r.request().method() === 'POST');
+        await owner.page.getByRole('button', { name: 'حفظ المصدر', exact: true }).click();
+        expect((await response).status()).toBe(200);
+        await expect(owner.page.getByRole('button', { name: 'حفظ المصدر', exact: true })).toBeEnabled();
+      };
+      await openSource();
+      await owner.page.getByRole('button', { name: 'فواتير', exact: true }).click();
+      await owner.page.getByPlaceholder('مثال: INV-1049').fill('CI-INV-1');
+      await owner.page.getByPlaceholder('اسم الجهة أو المستودع').fill('CI warehouse');
+      await owner.page.getByLabel('مرفق الفاتورة', { exact: true }).setInputFiles({
+        name: attachment.name, mimeType: 'application/pdf', buffer: attachment.bytes,
+      });
+      const add = owner.page.getByRole('button', { name: /إضافة الفاتورة للقائمة/ });
+      await expect(add).toBeEnabled();
+      await add.click();
+      await save();
+      const first = await source();
+      expect(first.sourceType).toBe('Invoice');
+      expect(first.invoices).toHaveLength(1);
+      expect(first.invoices[0]).toMatchObject({ invoiceNumber: 'CI-INV-1', destination: 'CI warehouse',
+        attachmentFileName: attachment.name, hasAttachment: true });
+      const invoiceId = first.invoices[0].id;
+      expect((await detail()).isLoot).toBe(false);
+      await openSource();
+      await owner.page.getByRole('button', { name: 'معاينة PDF', exact: true }).click();
+      await assertPreview(attachment);
+      await owner.page.getByRole('button', { name: 'إغلاق المعاينة', exact: true }).click();
+      expect(downloads).toEqual([]);
+      await owner.page.getByPlaceholder('مثال: INV-1049').fill('CI-INV-2');
+      await add.click();
+      await save();
+      const second = await source();
+      expect(second.invoices.map(i => i.invoiceNumber).sort()).toEqual(['CI-INV-1', 'CI-INV-2']);
+      expect(second.invoices.find(i => i.id === invoiceId)).toMatchObject(first.invoices[0]);
+      for (const actor of [owner.page, reviewer.page]) {
+        const response = await actor.request.get(invoiceRoute(invoiceId));
+        expect(response.status()).toBe(200);
+        expect(response.headers()['content-type']).toContain('application/pdf');
+        expect(await response.body()).toEqual(attachment.bytes);
+      }
+      expect((await guest.request.get(invoiceRoute(invoiceId))).status()).toBe(401);
+      expect((await foreign.page.request.get(invoiceRoute(invoiceId))).status()).toBe(404);
+      expect((await foreign.page.request.get(sourceRoute)).status()).toBe(403);
+      const staleToken = first.id + ':' + first.updatedAt;
+      const token = (await json(owner.page, '/api/admin/csrf')).token;
+      const stale = await owner.page.request.post(sourceRoute, {
+        headers: { 'X-CSRF-TOKEN': token },
+        data: { sourceType: 'Loot', lootDescription: 'stale write', expectedSourceVersion: staleToken, exitReferences: [], invoices: [] },
+      });
+      expect(stale.status()).toBe(409);
+      expect(await source()).toEqual(second);
+      await openSource();
+      const invoiceRow = owner.page.getByRole('row').filter({ has: owner.page.getByRole('cell', { name: 'CI-INV-2', exact: true }) });
+      await invoiceRow.getByRole('button', { name: 'حذف', exact: true }).click();
+      await save();
+      expect((await source()).invoices.map(i => i.id)).toEqual([invoiceId]);
+      expect(await (await owner.page.request.get(invoiceRoute(invoiceId))).body()).toEqual(attachment.bytes);
+      await owner.page.getByRole('button', { name: 'غنائم / مضبوطات', exact: true }).click();
+      await owner.page.getByPlaceholder(/أدخل تفاصيل الغنائم/).fill('CI synthetic loot description');
+      await save();
+      expect(await source()).toMatchObject({ sourceType: 'Loot', lootDescription: 'CI synthetic loot description', invoices: [], exitReferences: [] });
+      expect((await detail()).isLoot).toBe(true);
+      expect((await owner.page.request.get(invoiceRoute(invoiceId))).status()).toBe(404);
+      await openSource();
+      await expect(owner.page.getByPlaceholder(/أدخل تفاصيل الغنائم/)).toHaveValue('CI synthetic loot description');
+      await owner.page.getByRole('button', { name: 'مصدر آخر', exact: true }).click();
+      await owner.page.getByPlaceholder(/أدخل وصف وبيانات المصدر/).fill('CI synthetic other source');
+      await save();
+      expect(await source()).toMatchObject({ sourceType: 'Other', otherDescription: 'CI synthetic other source', invoices: [] });
+      expect((await detail()).isLoot).toBe(false);
+      await openSource();
+      await expect(owner.page.getByPlaceholder(/أدخل وصف وبيانات المصدر/)).toHaveValue('CI synthetic other source');
+      owner.page.once('dialog', dialog => dialog.accept());
+      const removal = owner.page.waitForResponse(r => new URL(r.url()).pathname === sourceRoute && r.request().method() === 'DELETE');
+      await owner.page.getByRole('button', { name: 'إزالة المصدر', exact: true }).click();
+      expect((await removal).status()).toBe(200);
+      await expect(owner.page.getByRole('button', { name: 'إزالة المصدر', exact: true })).toHaveCount(0);
+      expect((await owner.page.request.get(sourceRoute + '?versioned=true')).status()).toBe(204);
+      expect((await detail()).isLoot).toBe(false);
     });
   } catch (error) {
     testFailure = error;
