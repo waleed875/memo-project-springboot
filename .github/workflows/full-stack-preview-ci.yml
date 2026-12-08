@@ -325,6 +325,29 @@ jobs:
           echo 'Frontend could not reconnect to the recreated API' >&2
           exit 1
 
+      - name: Enable transfer links only after legacy browser acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          test "$("${db[@]}" -c "select to_regprocedure('core.entry_transfer_links_enabled()') is null")" = t
+          "${db[@]}" --single-transaction -f - < database/spring-migrations/002_entry_transfer_link_guard.sql
+          test "$("${db[@]}" -c "select core.entry_transfer_links_enabled()")" = t
+      - name: Test transfer lifecycle in real React Docker preview
+        env:
+          MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
+        run: ./tools/dashboard-live-server-e2e/node_modules/.bin/playwright test --config tools/dashboard-live-server-e2e/transfer-preview.config.mjs
+      - name: Upload transfer browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-transfer-browser-results
+          path: tools/dashboard-live-server-e2e/transfer-results/
+          if-no-files-found: warn
+
       - name: Preview diagnostics on failure
         if: failure()
         run: docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml logs --tail=200

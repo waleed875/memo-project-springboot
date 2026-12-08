@@ -55,6 +55,19 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const basicCreate = import.meta.env.VITE_MEMO_BACKEND === 'spring' && !noteId;
+  const [transferLinksEnabled, setTransferLinksEnabled] = useState(false);
+  useEffect(() => {
+    setTransferLinksEnabled(false);
+    if (!basicCreate || !isOpen) return;
+    let active = true;
+    void (async () => {
+      try {
+        const capabilities = await api.getNoteLinkCapabilities();
+        if (active) setTransferLinksEnabled(capabilities.transferLinksEnabled === true);
+      } catch { /* Fail closed: retain the legacy ENTRY/EXIT controls. */ }
+    })();
+    return () => { active = false; };
+  }, [basicCreate, isOpen]);
   const createAttempt = useRef<BasicCreateAttempt | null>(null);
   const createInFlight = useRef(false);
   const [decisionUncertain, setDecisionUncertain] = useState(false);
@@ -196,7 +209,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     setLinkSearchError(false);
     setLinkSearchBusy(false);
     const type = noteTypes.find(t => t.id === noteTypeId)?.code;
-    if (!isOpen || !companyId || !noteTypeId || isLoot || !['ENTRY','EXIT'].includes(type ?? '') || !linkFilterQuery.trim()) return;
+    if (!isOpen || !companyId || !noteTypeId || isLoot || !(['ENTRY','EXIT'].includes(type ?? '') || (transferLinksEnabled && type === 'TRANSFER')) || !linkFilterQuery.trim()) return;
     setLinkSearchBusy(true);
     const timer = setTimeout(async () => {
       try {
@@ -209,7 +222,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       }
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [basicCreate, isOpen, companyId, noteTypeId, noteTypes, isLoot, linkFilterQuery, linkSearchRetry]);
+  }, [basicCreate, isOpen, companyId, noteTypeId, noteTypes, isLoot, linkFilterQuery, linkSearchRetry, transferLinksEnabled]);
 
   // Fetch link candidates for Entry/Exit notes when company or noteTypeId changes
   useEffect(() => {
@@ -667,6 +680,8 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const delayAssessment = calculateNoteDelay(writingDate, arrivalAt);
   const currentNoteType = noteTypes.find((t) => t.id === noteTypeId);
   const isEntryNote = currentNoteType?.code === 'ENTRY';
+  const isTransferNote = basicCreate && transferLinksEnabled && currentNoteType?.code === 'TRANSFER';
+  const multiLink = isEntryNote || isTransferNote;
   const filteredLinkCandidates = linkCandidates.filter((c) => {
     if (basicCreate || !linkFilterQuery.trim()) return true;
     const q = linkFilterQuery.toLowerCase();
@@ -944,15 +959,15 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                 </div>
               </div>
             ) : (
-              (linkCandidates.length > 0 || ((noteId || basicCreate) && companyId && (currentNoteType?.code === 'ENTRY' || currentNoteType?.code === 'EXIT'))) && (
+              (linkCandidates.length > 0 || ((noteId || basicCreate) && companyId && (currentNoteType?.code === 'ENTRY' || currentNoteType?.code === 'EXIT' || isTransferNote))) && (
                 <div className="md:col-span-3 rounded-xl border border-teal-500/40 bg-teal-950/20 p-3.5 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <label className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
                       <span>🔗</span>
                       <span>
                         {isEntryNote
-                          ? 'ربط مذكرة الإدخال بمذكرات الإخراج المقابلة (مذكرة، مذكرتان، أو أكثر لنفس الشركة)'
-                          : 'ربط مذكرة الإخراج بمذكرة الإدخال المقابلة لنفس الشركة'}
+                          ? (transferLinksEnabled ? 'ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة' : 'ربط مذكرة الإدخال بمذكرات الإخراج المقابلة (مذكرة، مذكرتان، أو أكثر لنفس الشركة)')
+                          : isTransferNote ? 'ربط مذكرة المناقلة بمذكرات الإدخال لنفس الشركة' : 'ربط مذكرة الإخراج بمذكرة الإدخال المقابلة لنفس الشركة'}
                       </span>
                     </label>
                     <div className="flex items-center gap-2">
@@ -973,7 +988,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                   {relatedNoteIds.length > 0 && (
                     <div className="space-y-1.5">
                       <span className="text-[11px] font-semibold text-slate-300">
-                        {isEntryNote ? `المذكرات المقابلة المرتبطة (${relatedNoteIds.length}):` : 'المذكرة المقابلة المرتبطة:'}
+                        {multiLink ? `المذكرات المقابلة المرتبطة (${relatedNoteIds.length}):` : 'المذكرة المقابلة المرتبطة:'}
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {relatedNoteIds.map((rId) => {
@@ -983,7 +998,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                               key={rId}
                               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-900/50 border border-teal-500/50 text-teal-200 text-xs font-semibold"
                             >
-                              <span>🔗 مذكرة رقم {cand ? cand.noteNumber : rId.slice(0, 8)}</span>
+                              <span>🔗 مذكرة رقم {cand ? cand.noteNumber : rId.slice(0, 8)}{cand && ` (${cand.noteTypeName})`}</span>
                               {cand?.isInvoice && (
                                 <span className="px-1 py-0.2 rounded text-[9px] bg-sky-500/20 text-sky-300 border border-sky-500/30 font-normal">
                                   فاتورة
@@ -1024,23 +1039,23 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                     <select
                       aria-label="اختيار المذكرة المقابلة"
                       disabled={basicCreate && (linkSearchBusy || linkSearchError)}
-                      value={!isEntryNote ? (relatedNoteIds[0] || '') : ''}
+                      value={!multiLink ? (relatedNoteIds[0] || '') : ''}
                       onChange={(e) => {
                         const val = e.target.value;
                         if (!val) {
-                          if (!isEntryNote) setRelatedNoteIds([]);
+                          if (!multiLink) setRelatedNoteIds([]);
                           return;
                         }
                         if (basicCreate) {
                           const selected = linkCandidates.find(c => c.noteId === val);
                           if (!selected) return;
-                          if (isEntryNote && relatedNoteIds.length >= 100) {
+                          if (multiLink && relatedNoteIds.length >= 100) {
                             setError('لا يمكن اختيار أكثر من 100 مذكرة مرتبطة.');
                             return;
                           }
                           setSelectedLinkLabels(prev => ({...prev, [val]: selected}));
                         }
-                        if (isEntryNote) {
+                        if (multiLink) {
                           if (!relatedNoteIds.includes(val)) {
                             setRelatedNoteIds((prev) => [...prev, val]);
                           }
@@ -1052,14 +1067,14 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                     >
                       <option value="">
                         {isEntryNote
-                          ? '+ اختر مذكرة إخراج لإضافتها إلى قائمة المذكرات المرتبطة...'
-                          : '-- اختر مذكرة إدخال للربط معها (أو اختر هذا الخيار لإلغاء الربط) --'}
+                          ? (transferLinksEnabled ? '+ اختر مذكرة إخراج أو مناقلة...' : '+ اختر مذكرة إخراج لإضافتها إلى قائمة المذكرات المرتبطة...')
+                          : isTransferNote ? '+ اختر مذكرة إدخال لإضافتها...' : '-- اختر مذكرة إدخال للربط معها (أو اختر هذا الخيار لإلغاء الربط) --'}
                       </option>
-                      {basicCreate && !isEntryNote && relatedNoteIds[0] && !linkCandidates.some(c => c.noteId === relatedNoteIds[0]) && (
+                      {basicCreate && !multiLink && relatedNoteIds[0] && !linkCandidates.some(c => c.noteId === relatedNoteIds[0]) && (
                         <option value={relatedNoteIds[0]}>مذكرة رقم {selectedLinkLabels[relatedNoteIds[0]]?.noteNumber ?? relatedNoteIds[0]}</option>
                       )}
                       {filteredLinkCandidates
-                        .filter((c) => isEntryNote ? !relatedNoteIds.includes(c.noteId) : true)
+                        .filter((c) => multiLink ? !relatedNoteIds.includes(c.noteId) : true)
                         .map((c) => (
                           <option key={c.noteId} value={c.noteId}>
                             مذكرة رقم {c.noteNumber} ({c.noteTypeName}) {c.isInvoice ? '[فاتورة] ' : ''}— تاريخ الورود: {c.arrivalAt} {c.factoryName ? `— ${c.factoryName}` : ''} {c.isLinked ? '✓ [مرتبطة حالياً]' : ''}
@@ -1070,8 +1085,8 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
 
                   <p className="text-[11px] text-teal-300/80 leading-relaxed">
                     {isEntryNote
-                      ? 'يمكن ربط مذكرة الإدخال بأكثر من مذكرة إخراج. يتم توثيق الربط وحساب كفاءة الآليات تلقائياً فور الحفظ.'
-                      : 'سيتم إنشاء الربط الثنائي بين المذكرتين تلقائياً وتوثيق ذلك في سجل التدقيق فور الحفظ.'}
+                      ? (transferLinksEnabled ? 'يمكن اختيار مذكرات إخراج ومناقلة معاً. يتم توثيق الروابط عند الحفظ.' : 'يمكن ربط مذكرة الإدخال بأكثر من مذكرة إخراج. يتم توثيق الربط وحساب كفاءة الآليات تلقائياً فور الحفظ.')
+                      : isTransferNote ? 'يمكن اختيار عدة مذكرات إدخال من الشركة نفسها. يتم توثيق الروابط عند الحفظ.' : 'سيتم إنشاء الربط الثنائي بين المذكرتين تلقائياً وتوثيق ذلك في سجل التدقيق فور الحفظ.'}
                   </p>
                 </div>
               )

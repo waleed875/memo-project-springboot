@@ -139,6 +139,7 @@ public class JdbcAdminNoteLinkSyncRepository implements AdminNoteLinkSyncReposit
         }
 
         for (UUID target : added) {
+            TransferLinkSourceGuard.requireCompatible(jdbc, command.noteId(), target);
             int count = jdbc.update("""
                 insert into core.note_links(source_note_id, related_note_id, created_by)
                 values (?, ?, ?)
@@ -188,7 +189,8 @@ public class JdbcAdminNoteLinkSyncRepository implements AdminNoteLinkSyncReposit
 
     private void validateRelations(Scope source, List<UUID> targets,
                                    Map<UUID, Scope> scopes) {
-        if (!targets.isEmpty() && !List.of("ENTRY", "EXIT").contains(source.type())) {
+        var counterparts = io.github.waleed875.memo.modules.notes.domain.NoteCounterpartPolicy.counterpartTypes(source.type(), TransferLinkCapability.enabled(jdbc));
+        if (!targets.isEmpty() && counterparts.isEmpty()) {
             throw new NoteSaveValidationException(
                 "الربط متاح فقط بين مذكرات الإدخال والإخراج.");
         }
@@ -196,11 +198,10 @@ public class JdbcAdminNoteLinkSyncRepository implements AdminNoteLinkSyncReposit
             throw new NoteSaveValidationException(
                 "لا يمكن ربط مذكرة الغنائم بمذكرات إخراج.");
         }
-        String counterpart = "ENTRY".equals(source.type()) ? "EXIT" : "ENTRY";
         for (UUID id : targets) {
             Scope target = scopes.get(id);
             if (target == null || !source.companyId().equals(target.companyId())
-                || !counterpart.equals(target.type())
+                || !counterparts.contains(target.type())
                 || ("ENTRY".equals(target.type()) && target.loot())) {
                 throw new NoteSaveValidationException(
                     "المذكرات المرتبطة يجب أن تكون من الشركة نفسها وبالنوع المقابل وغير محذوفة.");

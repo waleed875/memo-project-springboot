@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { api, ApiRequestError } from '../../services/api'
 import { currentReviewCorrections } from '../../services/reviewCorrections'
 import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, initialFacility, canChangeDraftType, compatibleDraftFields, type EditableFacility, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
-import { IndicatorValue, type NoteModel, type NoteTypeFieldModel, type CompanyModel, type FactoryModel, type ProductionLineModel, type NoteTypeModel } from '../../types/memo'
+import { IndicatorValue, type NoteModel, type NoteTypeFieldModel, type CompanyModel, type FactoryModel, type ProductionLineModel, type NoteTypeModel, type NoteLinkCandidateModel } from '../../types/memo'
 
 type Props = { noteId: string; onClose: () => void; onSaved: () => void }
 const options = [
@@ -24,6 +24,12 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const [values, setValues] = useState<DraftFields>({})
   const [notes, setNotes] = useState('')
   const [attachments, setAttachments] = useState<File[]>([])
+  const [linkEnabled, setLinkEnabled] = useState(false)
+  const [linkDraft, setLinkDraft] = useState<{ before: string[]; desired: string[]; labels: Record<string, NoteLinkCandidateModel>; type: string } | null>(null)
+  const [linkQuery, setLinkQuery] = useState('')
+  const [linkCandidates, setLinkCandidates] = useState<NoteLinkCandidateModel[]>([])
+  const [linkLoading, setLinkLoading] = useState(false)
+  const [linkError, setLinkError] = useState('')
   const [dates, setDates] = useState<EditableMemoDates>({ noteNumber: '', writingDate: '', arrivalAt: '' })
   const [typeId, setTypeId] = useState('')
   const [typeOptions, setTypeOptions] = useState<NoteTypeModel[] | null>(null)
@@ -47,6 +53,12 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     setLoading(true)
     setNote(null)
     setAttachments([])
+    setLinkEnabled(false)
+    setLinkDraft(null)
+    setLinkQuery('')
+    setLinkCandidates([])
+    setLinkError('')
+    setLinkLoading(false)
     setDefinitions([])
     setValues({})
     setFacility(null)
@@ -96,6 +108,52 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     return () => { active = false }
   }, [editingFacility, facilityRetry, noteId])
 
+  useEffect(() => {
+    if (!note || note.isLoot || !Array.isArray(note.relatedNoteIds)) return
+    let active = true
+    void (async () => {
+      try {
+        const capability = await api.getNoteLinkCapabilities()
+        if (active) setLinkEnabled(capability.transferLinksEnabled === true)
+      } catch { /* Keep ordinary draft editing available without transfer capability. */ }
+    })()
+    return () => { active = false }
+  }, [note])
+  const openLinkDraft = async () => {
+    if (!note || !linkEnabled || !Array.isArray(note.relatedNoteIds) || editingFacility || typeId !== note.noteTypeId || linkLoading) return
+    const request = generation.current
+    setLinkLoading(true)
+    setLinkError('')
+    try {
+      const snapshot = await api.getNoteLinkSnapshot(note.id)
+      if (request !== generation.current) return
+      if (snapshot.updatedAt !== note.updatedAt) {
+        setReloadRequired(true)
+        throw new Error('تغيرت المذكرة. أعد تحميلها قبل تعديل الروابط.')
+      }
+      if (!['ENTRY','EXIT','TRANSFER'].includes(snapshot.sourceTypeCode)) throw new Error('نوع المذكرة لا يدعم الربط.')
+      const before = [...note.relatedNoteIds]
+      if (before.length > 100 || new Set(before).size !== before.length || snapshot.linked.some(item => !before.includes(item.noteId)))
+        throw new Error('تعذر التحقق من قائمة الروابط الأصلية.')
+      setLinkDraft({ before, desired: [...before], labels: Object.fromEntries(snapshot.linked.map(item => [item.noteId,item])), type: snapshot.sourceTypeCode })
+    } catch (err) {
+      if (request === generation.current) setLinkError(err instanceof Error ? err.message : 'تعذر تحميل الروابط.')
+    } finally { if (request === generation.current) setLinkLoading(false) }
+  }
+  const linkOpen = linkDraft !== null
+  useEffect(() => {
+    setLinkCandidates([])
+    if (!linkOpen || !note || !linkQuery.trim()) return
+    let active = true
+    setLinkError('')
+    const timer = setTimeout(async () => {
+      try {
+        const data = await api.searchCreateLinkCandidates(note.companyId,note.noteTypeId,linkQuery.trim())
+        if (active) setLinkCandidates(data.filter(item => item.noteId !== note.id))
+      } catch { if (active) setLinkError('تعذر البحث عن المذكرات المقابلة.') }
+    },350)
+    return () => { active = false; clearTimeout(timer) }
+  }, [linkOpen, note, linkQuery])
   const availableFactories = facilityCatalog?.factories.filter(item => item.companyId === facility?.companyId) ?? []
   const availableLines = facilityCatalog?.lines.filter(item => item.factoryId === facility?.factoryId) ?? []
   const validFacility = !facility || Boolean(facilityCatalog
@@ -103,14 +161,14 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     && (!facility.factoryId || availableFactories.some(item => item.id === facility.factoryId))
     && (!facility.productionLineId || (facility.factoryId && availableLines.some(item => item.id === facility.productionLineId))))
   const toggleFacility = () => {
-    if (!note || typeBusy.current || typeId !== note.noteTypeId) return
+    if (!note || linkDraft || linkLoading || typeBusy.current || typeId !== note.noteTypeId) return
     setFacilityCatalog(null)
     setFacilityError('')
     setFacility(previous => previous ? null : initialFacility(note))
   }
 
   const loadTypes = async () => {
-    if (!note || !canChangeDraftType(note) || editingFacility || typeBusy.current) return
+    if (!note || linkDraft || linkLoading || !canChangeDraftType(note) || editingFacility || typeBusy.current) return
     const request = generation.current
     typeBusy.current = true
     setTypeLoading(true)
@@ -125,7 +183,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     }
   }
   const changeType = async (target: string) => {
-    if (!note || target === typeId || editingFacility || typeBusy.current
+    if (!note || linkDraft || linkLoading || target === typeId || editingFacility || typeBusy.current
         || !canChangeDraftType(note) || !typeOptions?.some(item => item.id === target)) return
     const request = generation.current
     typeBusy.current = true
@@ -152,7 +210,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     }
   }
   const save = async (saveAsDraft: boolean) => {
-    if (busy.current || typeBusy.current || loading || reloadRequired || !note || note.id !== noteId ||
+    if (busy.current || typeBusy.current || linkLoading || loading || reloadRequired || !note || note.id !== noteId ||
       !canEditOwnDraft(user?.role, user?.id, note)) return
     setError('')
     if (!validFacility) { setError('حدد منشأة فعالة من القوائم المحملة أو ألغ تغيير المنشأة.'); return }
@@ -161,9 +219,12 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
       setError('اختر حتى عشرة ملفات مدعومة غير فارغة بإجمالي 10 ميغابايت.')
       return
     }
-    let command: ReturnType<typeof ownerDraftBody>
+    let command: ReturnType<typeof ownerDraftBody> & { expectedRelatedNoteIds?: string[]; relatedNoteIds?: string[] }
     try {
       command = ownerDraftBody(note, values, notes === (note.notes ?? '') ? (note.notes ?? null) : notes || null, saveAsDraft, dates, facility ?? undefined, typeId)
+      if (linkDraft && (linkDraft.before.length !== linkDraft.desired.length || linkDraft.before.some(id => !linkDraft.desired.includes(id)))) {
+        command = { ...command, expectedRelatedNoteIds: linkDraft.before, relatedNoteIds: linkDraft.desired }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'بيانات المذكرة غير صالحة.')
       return
@@ -212,7 +273,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
             </div>)}
           </div>}
         </div>}
-        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. يمكن إضافة مرفقات جديدة مع حفظ التعديلات دون حذف المرفقات السابقة. تبقى الروابط والمصادر دون تغيير.</p>
+        <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. يمكن إضافة مرفقات جديدة مع حفظ التعديلات دون حذف المرفقات السابقة. تبقى الروابط دون تغيير ما لم تفتح محرر الروابط وتعدلها صراحةً.</p>
         <section className="space-y-2 rounded-xl border border-slate-800 p-3">
           <label className="block text-xs font-semibold text-slate-200">إضافة مرفقات للتصحيح
             <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff" className="mt-2 block w-full text-xs"
@@ -230,11 +291,33 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
             ['المعمل', note.factoryName], ['خط الإنتاج', note.productionLineName],
           ].map(([label, value]) => <div key={label}><dt className="text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-200">{value || '—'}</dd></div>)}
         </dl>
+        {linkEnabled && <section className="space-y-2 rounded-xl border border-teal-500/30 p-3">
+          {!linkDraft ? <button type="button" disabled={linkLoading || editingFacility || typeId !== note.noteTypeId} onClick={() => void openLinkDraft()} className="rounded-lg border border-teal-500/40 px-3 py-2 text-xs text-teal-300">تعديل روابط المذكرة</button> : <>
+            <h3 className="text-sm font-semibold text-teal-300">المذكرات المقابلة</h3>
+            <p className="text-xs text-slate-400">تُحفظ الروابط مع التصحيحات. لا تُحذف الروابط السابقة إلا إذا أزلتها صراحةً.</p>
+            {linkDraft.desired.map(id => <div key={id} className="flex items-center gap-2 text-xs">
+              <span>{linkDraft.labels[id] ? linkDraft.labels[id].noteNumber + ' (' + linkDraft.labels[id].noteTypeName + ')' : 'رابط محفوظ ' + id.slice(0,8)}</span>
+              <button type="button" aria-label={'إلغاء ربط ' + id} onClick={() => setLinkDraft(prev => prev && ({ ...prev, desired: prev.desired.filter(item => item !== id) }))} className="text-rose-300">إزالة</button>
+            </div>)}
+            <input aria-label="البحث عن مذكرة مقابلة للتصحيح" value={linkQuery} maxLength={100} onChange={event => { setLinkQuery(event.target.value); setLinkCandidates([]) }} placeholder="ابحث برقم المذكرة" className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs"/>
+            <select aria-label="إضافة مذكرة مقابلة للتصحيح" value="" onChange={event => {
+              const item = linkCandidates.find(candidate => candidate.noteId === event.target.value)
+              if (!item) return
+              setLinkDraft(prev => prev && prev.desired.length < 100 && !prev.desired.includes(item.noteId) ? { ...prev, desired: [...prev.desired,item.noteId], labels: { ...prev.labels,[item.noteId]:item } } : prev)
+            }} className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs">
+              <option value="">اختر مذكرة لإضافتها</option>
+              {linkCandidates.filter(item => !linkDraft.desired.includes(item.noteId)).map(item => <option key={item.noteId} value={item.noteId}>{item.noteNumber} ({item.noteTypeName})</option>)}
+            </select>
+            <button type="button" onClick={() => { setLinkDraft(null); setLinkQuery(''); setLinkError('') }} className="text-xs text-teal-300 underline">إلغاء تعديلات الروابط</button>
+          </>}
+          {linkLoading && <p role="status" className="text-xs text-slate-400">جارٍ تحميل الروابط...</p>}
+          {linkError && <p role="alert" className="text-xs text-rose-300">{linkError}</p>}
+        </section>}
         {canChangeDraftType(note) && <div className="space-y-2 rounded-xl border border-slate-800 p-3">
           <p className="text-xs text-slate-400">تغيير النوع متاح إذا بقيت جميع البنود المحفوظة متوافقة. البنود الجديدة غير مدققة افتراضياً.</p>
-          {!typeOptions ? <button type="button" disabled={editingFacility} onClick={() => void loadTypes()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs">تغيير نوع المذكرة</button> :
+          {!typeOptions ? <button type="button" disabled={editingFacility || linkOpen || linkLoading} onClick={() => void loadTypes()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs">تغيير نوع المذكرة</button> :
             <label className="block text-xs font-semibold text-slate-300">نوع المذكرة الجديد
-              <select value={typeId} disabled={editingFacility} onChange={event => void changeType(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2">
+              <select value={typeId} disabled={editingFacility || linkOpen || linkLoading} onChange={event => void changeType(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 p-2">
                 {!typeOptions.some(item => item.id === typeId) && <option value={typeId} disabled>{note.noteTypeName}</option>}
                 {typeOptions.map(item => <option key={item.id} value={item.id}>{item.nameAr}</option>)}
               </select>
@@ -242,7 +325,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
           {typeLoading && <p role="status" className="text-xs text-slate-400">جارٍ تحميل النوع وبنود الفحص...</p>}
         </div>}
         <div className="space-y-3 rounded-xl border border-slate-800 p-3">
-          <button type="button" disabled={typeId !== note.noteTypeId} onClick={toggleFacility} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold">{editingFacility ? 'إلغاء تغيير المنشأة' : 'تغيير الشركة والمعمل والخط'}</button>
+          <button type="button" disabled={typeId !== note.noteTypeId || linkOpen || linkLoading} onClick={toggleFacility} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold">{editingFacility ? 'إلغاء تغيير المنشأة' : 'تغيير الشركة والمعمل والخط'}</button>
           {editingFacility && facilityError && <div role="alert" className="text-xs text-rose-300">{facilityError} <button type="button" onClick={() => setFacilityRetry(value => value + 1)} className="underline">إعادة تحميل المنشآت</button></div>}
           {editingFacility && !facilityCatalog && !facilityError && <p role="status" className="text-xs text-slate-400">جارٍ تحميل المنشآت...</p>}
           {facility && facilityCatalog && <div className="grid gap-3 sm:grid-cols-3">

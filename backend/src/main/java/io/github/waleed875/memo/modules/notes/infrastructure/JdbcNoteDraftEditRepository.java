@@ -358,6 +358,7 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
             }
             for (UUID target : new TreeSet<>(desired)) {
                 if (previous.contains(target)) continue;
+                TransferLinkSourceGuard.requireCompatible(jdbc, command.noteId(), target);
                 int inserted = jdbc.update("""
                     insert into core.note_links(
                         source_note_id, related_note_id, created_by)
@@ -523,11 +524,11 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
         List<String> types = jdbc.query("""
             select code from core.note_types where id = ?
             """, (rs, i) -> rs.getString(1), note.typeId());
-        if (types.size() != 1 || !List.of("ENTRY", "EXIT").contains(types.getFirst())) {
+        var otherTypes = types.size() == 1 ? io.github.waleed875.memo.modules.notes.domain.NoteCounterpartPolicy.counterpartTypes(types.getFirst(), TransferLinkCapability.enabled(jdbc)) : List.<String>of();
+        if (otherTypes.isEmpty()) {
             throw new NoteSaveValidationException(
                 "الربط متاح فقط بين مذكرات الإدخال والإخراج.");
         }
-        String otherType = types.getFirst().equals("ENTRY") ? "EXIT" : "ENTRY";
         // Lock affected targets in a deterministic order within the shared lock.
         var all = new TreeSet<UUID>(targets);
         var params = new MapSqlParameterSource("ids", new ArrayList<>(all));
@@ -535,11 +536,11 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
             select n.id from core.notes n
               join core.note_types nt on nt.id = n.note_type_id
             where n.id in (:ids) and not n.is_deleted
-              and n.company_id = :company and nt.code = :type
+              and n.company_id = :company and nt.code in (:types)
               and not (nt.code = 'ENTRY' and n.is_loot)
             order by n.id for share of n
             """, params.addValue("company", note.companyId())
-                .addValue("type", otherType),
+                .addValue("types", otherTypes),
             (rs, i) -> rs.getObject(1, UUID.class));
         if (valid.size() != all.size()) {
             throw new NoteSaveValidationException(
