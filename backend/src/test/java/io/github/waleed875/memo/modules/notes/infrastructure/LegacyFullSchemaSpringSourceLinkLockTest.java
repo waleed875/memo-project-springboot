@@ -49,7 +49,7 @@ class LegacyFullSchemaSpringSourceLinkLockTest {
         manager = new JdbcTransactionManager(ds);
         var sourceProxy = new TransactionProxyFactoryBean();
         sourceProxy.setTarget(new JdbcNoteSourceStore(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         sourceProxy.setTransactionManager(manager);
         sourceProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         sourceProxy.setProxyInterfaces(new Class<?>[]{NoteSourceStore.class});

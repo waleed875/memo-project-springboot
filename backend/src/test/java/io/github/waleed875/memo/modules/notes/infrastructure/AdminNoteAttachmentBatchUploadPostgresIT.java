@@ -75,8 +75,9 @@ class AdminNoteAttachmentBatchUploadPostgresIT {
         jdbc.update("insert into core.companies(id, name) values (?, 'Company')", COMPANY);
         jdbc.update("insert into core.note_types(id, code, name_ar) values (?, 'ENTRY', 'Entry')", TYPE);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteAttachmentBatchUploadRepository(jdbc));
+        proxy.setTarget(new JdbcAdminNoteAttachmentBatchUploadRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteAttachmentBatchUploadRepository.class});
@@ -189,5 +190,18 @@ class AdminNoteAttachmentBatchUploadPostgresIT {
         assertEquals(0, count("core.note_attachments", "note_id", id));
         assertNull(primaryName(id));
         assertEquals(before, version(id));
+    }
+
+    @Test void batchUploadRechecksModeWithoutChangingPrimaryOrAudit() {
+        UUID id=note(true);
+        var before=version(id);
+        var cmd=command(id,pdf("blocked-one.pdf"),pdf("blocked-two.pdf"));
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.upload(cmd,ADMIN));
+        assertEquals(before,version(id));
+        assertEquals("existing.pdf",primaryName(id));
+        assertEquals(0,count("core.note_attachments","note_id",id));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
     }
 }
