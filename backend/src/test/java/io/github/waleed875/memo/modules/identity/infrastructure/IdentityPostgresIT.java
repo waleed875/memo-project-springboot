@@ -404,4 +404,45 @@ class IdentityPostgresIT {
             jdbc.execute("alter table updates.audit_log drop constraint reject_mode_it");
         }
     }
+
+    @Test void actualModeTransitionWaitsForWriterAndRejectsSubsequentWrite() throws Exception {
+        jdbc.update("update auth.users set must_change_password=false where id=?", USER_ID);
+        var proof=service().login("admin","initial-password").session();
+        var mode=transition(true,"SERVER");
+        var entered=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        var started=new CountDownLatch(1);
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var writerTx=pool.submit(() -> {
+                new TransactionTemplate(manager).executeWithoutResult(status -> {
+                    adminStore.create(USER_ID,"before-actual-switch","Before",ROLE_ID,true,"test-hash");
+                    entered.countDown();
+                    awaitLatch(release);
+                });
+            });
+            awaitLatch(entered);
+            var switchTx=pool.submit(() -> {
+                started.countDown();
+                return mode.change(proof,"LOCAL_READONLY");
+            });
+            awaitLatch(started);
+            assertThrows(TimeoutException.class, () -> switchTx.get(300,TimeUnit.MILLISECONDS));
+            release.countDown();
+            writerTx.get(15,TimeUnit.SECONDS);
+            assertEquals(io.github.waleed875.memo.platform.status.SystemModeTransitionService.Outcome.CHANGED,
+                switchTx.get(15,TimeUnit.SECONDS));
+            assertThrows(io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class,
+                () -> adminStore.create(USER_ID,"after-actual-switch","After",ROLE_ID,true,"test-hash"));
+            assertEquals(1L,jdbc.queryForObject("select count(*) from auth.users where username='before-actual-switch'",Long.class));
+            assertEquals(0L,jdbc.queryForObject("select count(*) from auth.users where username='after-actual-switch'",Long.class));
+            assertEquals(1L,jdbc.queryForObject("select count(*) from updates.audit_log where action='SYSTEM_MODE_CHANGED'",Long.class));
+            assertEquals(io.github.waleed875.memo.platform.status.SystemModeTransitionService.Outcome.CHANGED,
+                mode.change(proof,"SERVER"));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20,TimeUnit.SECONDS));
+        }
+    }
 }
