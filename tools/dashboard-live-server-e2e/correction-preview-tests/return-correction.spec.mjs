@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { pdf } from '../pdf-fixture.mjs';
 import { memoMultipart, memoFile, captureMemoCreates, readMemoCreates, stopMemoCapture } from '../memo-create-fixture.mjs';
 
 // Independent acceptance for MEMO-70 only. Fixture creation uses the existing
@@ -178,7 +179,11 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await editor.getByPlaceholder('أي ملاحظات عامة حول المذكرة أو استثناءات...').fill('CI correction fixture');
       await expect(editor.getByRole('button', { name: 'صحيح', exact: true })).toHaveCount(fields.length);
 
-      await editor.locator('input[type=file]').setInputFiles(memoFile());
+      // Real multipart upload through Nginx: larger than its former 1 MiB
+      // default, but still within the existing 10 MiB business limit.
+      const large = memoFile('large-scan.pdf', pdf('x'.repeat(2 * 1024 * 1024)));
+      expect(large.buffer.length).toBeGreaterThan(1024 * 1024);
+      await editor.locator('input[type=file]').setInputFiles(large);
       await captureMemoCreates(view);
       const response = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
       await editor.getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
@@ -188,6 +193,7 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await stopMemoCapture(view);
       expect(commands).toHaveLength(1);
       expect(files[0]).toHaveLength(1);
+      expect(files[0][0].bytes.length).toBe(large.buffer.length);
       const command = commands[0];
       id = (await saved.json()).id;
       expect(id).toBeTruthy();
@@ -204,9 +210,28 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect(stored.arrivalAt.slice(0, 10)).toBe('2026-11-24');
       expect(stored.fieldValues.map(f => f.fieldId).sort()).toEqual(fields.map(f => f.fieldId).sort());
       expect(stored.fieldValues.every(f => f.fieldValue === 'Correct')).toBe(true);
+      const attachmentPath = '/api/internal/notes/' + id + '/attachments';
+      const savedFiles = await json(view, attachmentPath);
+      expect(savedFiles).toHaveLength(1);
+      expect(savedFiles[0].fileName).toBe(large.name);
+      const downloaded = await view.request.get(attachmentPath + '/' + savedFiles[0].id);
+      expect(downloaded.status()).toBe(200);
+      expect((await downloaded.body()).equals(large.buffer)).toBe(true);
       const registered = await json(view, '/api/notes?noteNumber=' + number + '&pageNumber=1&pageSize=25');
       expect(registered.totalCount).toBe(1);
       expect(registered.items.map(item => item.noteId)).toEqual([id]);
+
+      // Oversized requests still fail before persistence; do not remove the
+      // bounded proxy limit to fix normal scans.
+      const oversized = { ...command, operationId: randomUUID(), noteId: randomUUID(),
+        candidate: { ...command.candidate, noteNumber: '88064308' } };
+      const ownerToken = (await json(view, '/api/admin/csrf')).token;
+      const tooLarge = await view.request.post('/api/internal/notes', {
+        headers: { 'X-CSRF-TOKEN': ownerToken },
+        multipart: memoMultipart(oversized, memoFile('oversize.pdf', Buffer.alloc(13 * 1024 * 1024))),
+      });
+      expect(tooLarge.status()).toBe(413);
+      expect((await json(view, '/api/notes?noteNumber=88064308&pageNumber=1&pageSize=25')).totalCount).toBe(0);
 
       // A reviewer cannot submit a new memo even with a valid CSRF token.
       const { token } = await json(reviewer.page, '/api/admin/csrf');

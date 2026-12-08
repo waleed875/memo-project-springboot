@@ -215,6 +215,36 @@ describe('basic Spring editor creation', () => {
     expect(vi.mocked(api.createBasicNote).mock.calls[1][0]).toEqual(vi.mocked(api.createBasicNote).mock.calls[0][0])
   })
 
+  it('allows correction after an initial definitive 413 rejection', async () => {
+    vi.mocked(api.createBasicNote).mockRejectedValueOnce(new ApiRequestError('حجم الطلب يتجاوز الحد', 413, 'request_too_large', null))
+    const callbacks = await openEditor()
+    await screen.findByText('بند تجريبي')
+    fireEvent.click(draftButton())
+    await screen.findByText('حجم الطلب يتجاوز الحد')
+    expect(screen.queryByText(/نتيجة العملية غير مؤكدة/)).not.toBeInTheDocument()
+    expect(document.querySelector('input[type="file"]')).not.toBeDisabled()
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.createBasicNote).mock.calls[1][0].operationId).not.toBe(vi.mocked(api.createBasicNote).mock.calls[0][0].operationId)
+  })
+
+  it('preserves uncertain operation identity even if a later retry receives 413', async () => {
+    vi.mocked(api.createBasicNote)
+      .mockRejectedValueOnce(new ApiRequestError('network', null, 'network_error', null, 'network'))
+      .mockRejectedValueOnce(new ApiRequestError('حجم الطلب يتجاوز الحد', 413, 'request_too_large', null))
+    const callbacks = await openEditor()
+    await screen.findByText('بند تجريبي')
+    fireEvent.click(draftButton())
+    await screen.findByText(/نتيجة العملية غير مؤكدة/)
+    fireEvent.click(draftButton())
+    await screen.findByText(/حجم الطلب يتجاوز الحد.*نتيجة العملية غير مؤكدة/)
+    expect(callbacks.onSaved).not.toHaveBeenCalled()
+    expect(document.querySelector('input[type="file"]')).toBeDisabled()
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.createBasicNote).mock.calls[2][0]).toEqual(vi.mocked(api.createBasicNote).mock.calls[0][0])
+  })
+
   it('reuses exactly the same command after an ambiguous network failure', async () => {
     vi.mocked(api.createBasicNote).mockRejectedValueOnce(new ApiRequestError('network', null, 'network_error', null, 'network'))
     const callbacks = await openEditor()

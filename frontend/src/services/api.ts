@@ -112,13 +112,20 @@ async function requestJson<T>(path: string, init?: RequestInit, isRetry = false)
   }
 
   const correlationId = response.headers.get('X-Correlation-ID')
+  // The reverse proxy may return an HTML 413 before the command reaches Spring.
+  // A size rejection is definitive for this attempt, not an unknown commit.
+  if (response.status === 413) {
+    throw new ApiRequestError(t('common.requestTooLarge'), 413, 'request_too_large', correlationId)
+  }
   const raw = await response.text()
   let body: unknown = null
   if (raw.trim()) {
     try {
       body = JSON.parse(raw) as unknown
     } catch {
-      throw new ApiRequestError(t('snapshot.invalidResponse'), response.status, 'invalid_json', correlationId, 'invalid-json')
+      throw new ApiRequestError(response.ok && /^(?:\/api\/(?:internal\/)?dashboard)\//.test(path)
+        ? t('snapshot.invalidResponse')
+        : t('common.invalidServerResponse', { status: response.status }), response.status, 'invalid_json', correlationId, 'invalid-json')
     }
   }
 

@@ -592,7 +592,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           // An explicit rejection of the first attempt permits correction.
           // Ambiguous outcomes keep the same command IDs, including after a
           // later rejected retry; never silently create a different operation.
-          if (!previous && err instanceof ApiRequestError && err.kind === 'http' && [400, 401, 403, 409].includes(err.status ?? 0)) {
+          if (!previous && err instanceof ApiRequestError && err.kind === 'http' && [400, 401, 403, 409, 413].includes(err.status ?? 0)) {
             createAttempt.current = null;
             if (err.status === 409) {
               setDuplicateChoice(null);
