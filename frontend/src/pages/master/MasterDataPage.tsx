@@ -683,7 +683,7 @@ export const MasterDataPage: React.FC = () => {
           </div>
 
           <div className="app-surface rounded-2xl border app-border overflow-hidden shadow-sm">
-            <table className="w-full text-right text-xs border-collapse">
+            <table className="olive-data-table w-full text-right text-xs">
               <thead>
                 <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 font-semibold app-text-muted">
                   <th className="p-3.5">اسم الشركة</th>
@@ -805,7 +805,7 @@ export const MasterDataPage: React.FC = () => {
           </div>
 
           <div className="app-surface rounded-2xl border app-border overflow-hidden shadow-sm">
-            <table className="w-full text-right text-xs border-collapse">
+            <table className="olive-data-table w-full text-right text-xs">
               <thead>
                 <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 font-semibold app-text-muted">
                   <th className="p-3.5">اسم المعمل</th>
@@ -947,7 +947,7 @@ export const MasterDataPage: React.FC = () => {
           </div>
 
           <div className="app-surface rounded-2xl border app-border overflow-hidden shadow-sm">
-            <table className="w-full text-right text-xs border-collapse">
+            <table className="olive-data-table w-full text-right text-xs">
               <thead>
                 <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 font-semibold app-text-muted">
                   <th className="p-3.5">اسم خط الإنتاج</th>
@@ -1109,7 +1109,7 @@ export const MasterDataPage: React.FC = () => {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-right text-xs border-collapse">
+                <table className="olive-data-table w-full text-right text-xs">
                   <thead>
                     <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 font-semibold app-text-muted">
                       <th className="p-3 w-12 text-center">الترتيب</th>
