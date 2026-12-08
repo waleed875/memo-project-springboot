@@ -159,16 +159,56 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
     const fields = (await json(page, '/api/master/note-types/' + type.id + '/fields')).filter(f => f.isActive);
     const field = fields.find(f => f.isRequired) || fields[0];
     expect(field).toBeTruthy();
-    const id = randomUUID();
-    await post(owner.page, '/api/internal/notes', {
-      operationId: randomUUID(), noteId: id,
-      candidate: {
-        noteNumber: number, companyId: company.id, noteTypeId: type.id,
-        writingDate: '2026-11-20', arrivalAt: '2026-11-24',
-        saveAsDraft: false, markAllIndicatorsCorrect: true,
-        fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: 'Correct' })),
-      },
-      notes: 'CI correction fixture', relatedNoteIds: [], duplicateResolution: null,
+    let id;
+    await test.step('data entry creates and submits a complete memo through React', async () => {
+      const view = owner.page;
+      await view.goto('/?view=memos');
+      await view.getByRole('button', { name: 'إدخال مذكرة جديدة', exact: true }).click();
+      const heading = view.getByRole('heading', { name: 'إدخال مذكرة تدقيق جديدة' });
+      await expect(heading).toBeVisible();
+      const numberInput = view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨');
+      const editor = view.locator('fieldset').filter({ has: numberInput });
+      await editor.locator('select').filter({ has: view.locator('option[value="' + company.id + '"]') }).selectOption(company.id);
+      await editor.locator('select').filter({ has: view.locator('option[value="' + type.id + '"]') }).selectOption(type.id);
+      await numberInput.fill(number);
+      await editor.locator('input[type=date]').nth(0).fill('2026-11-20');
+      await editor.locator('input[type=date]').nth(1).fill('2026-11-24');
+      await editor.getByPlaceholder('أي ملاحظات عامة حول المذكرة أو استثناءات...').fill('CI correction fixture');
+      await expect(editor.getByRole('button', { name: 'صحيح', exact: true })).toHaveCount(fields.length);
+
+      const response = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
+      await editor.getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
+      const saved = await response;
+      expect(saved.status(), await saved.text()).toBe(200);
+      const command = saved.request().postDataJSON();
+      id = (await saved.json()).id;
+      expect(id).toBeTruthy();
+      expect(command.noteId).toBe(id);
+      expect(command.candidate.saveAsDraft).toBe(false);
+      await expect(heading).toHaveCount(0);
+
+      const stored = await json(view, '/api/notes/' + id);
+      expect(stored).toMatchObject({
+        id, noteNumber: number, companyId: company.id, noteTypeId: type.id,
+        status: 'COMPLETE', createdBy: owner.id, notes: 'CI correction fixture',
+      });
+      expect(stored.writingDate.slice(0, 10)).toBe('2026-11-20');
+      expect(stored.arrivalAt.slice(0, 10)).toBe('2026-11-24');
+      expect(stored.fieldValues.map(f => f.fieldId).sort()).toEqual(fields.map(f => f.fieldId).sort());
+      expect(stored.fieldValues.every(f => f.fieldValue === 'Correct')).toBe(true);
+      const registered = await json(view, '/api/notes?noteNumber=' + number + '&pageNumber=1&pageSize=25');
+      expect(registered.totalCount).toBe(1);
+      expect(registered.items.map(item => item.noteId)).toEqual([id]);
+
+      // A reviewer cannot submit a new memo even with a valid CSRF token.
+      const { token } = await json(reviewer.page, '/api/admin/csrf');
+      const denied = { ...command, operationId: randomUUID(), noteId: randomUUID(),
+        candidate: { ...command.candidate, noteNumber: '88064309' } };
+      const forbidden = await reviewer.page.request.post('/api/internal/notes', {
+        headers: { 'X-CSRF-TOKEN': token }, data: denied,
+      });
+      expect(forbidden.status()).toBe(403);
+      expect((await json(page, '/api/notes?noteNumber=88064309&pageNumber=1&pageSize=25')).totalCount).toBe(0);
     });
     const details = () => json(owner.page, '/api/notes/' + id);
     expect(await details()).toMatchObject({ status: 'COMPLETE', createdBy: owner.id });
