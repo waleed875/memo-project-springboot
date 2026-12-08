@@ -73,6 +73,32 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       const queue=await json(page,'/api/internal/dashboard/review-queue?companyId='+catalog.company.id);
       expect(queue.total).toBe(0); // both ownership fixtures are drafts
       await expect(page.getByRole('table',{name:'طابور التدقيق التحليلي'})).toBeVisible();
+      await test.step('analytics uses the selected theme and preserves print/display layouts', async () => {
+        await page.evaluate(() => localStorage.setItem('memo-dashboard-theme','dark'));
+        await page.setViewportSize({width:1440,height:1000});
+        await page.goto('/?view=analytics&dateBasis=WritingDate&companyId='+catalog.company.id);
+        const nav=page.locator('.olive-sidebar');
+        await expect(nav).toBeVisible();
+        await expect(nav.getByRole('button',{name:'التحليلات البيانية',exact:true})).toHaveAttribute('aria-current','page');
+        await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+        expect(await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--primary').trim())).toBe('#a6bd85');
+        await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+        await test.info().attach('olive-analytics-dark',{body:await page.screenshot(),contentType:'image/png'});
+        await page.emulateMedia({media:'print'});
+        await expect(nav).toBeHidden();
+        await expect(summary).toBeVisible();
+        await page.emulateMedia({media:'screen'});
+        await page.evaluate(() => localStorage.setItem('memo-dashboard-theme','light'));
+        await page.goto('/?view=central&centralTab=general');
+        await expect(nav.getByRole('button',{name:'التحليلات البيانية',exact:true})).toHaveAttribute('aria-current','page');
+        await expect(page.locator('.central-kpi-card').first().locator('.central-kpi-value')).toHaveText('2');
+        await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+        await test.info().attach('olive-central-light',{body:await page.screenshot(),contentType:'image/png'});
+        await page.goto('/?view=analytics&display=1&dateBasis=WritingDate&companyId='+catalog.company.id);
+        await expect(page.locator('.legacy-dashboard.display-mode')).toBeVisible();
+        await expect(nav).toHaveCount(0);
+        await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+      });
       expect(unexpected).toEqual([]);
       expect(errors).toEqual([]);
     } catch (error) {
