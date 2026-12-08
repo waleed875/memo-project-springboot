@@ -221,24 +221,25 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect(registered.totalCount).toBe(1);
       expect(registered.items.map(item => item.noteId)).toEqual([id]);
       expect(registered.items[0]).toMatchObject({ hasAttachment: true, createdByName: 'CI correction DATA_ENTRY' });
-      const registerView = await owner.context.newPage();
-      try {
-        await registerView.goto('/?view=memos&noteNumber=' + number);
-        const row = registerView.getByRole('row').filter({ has: registerView.getByRole('button', { name: number, exact: true }) });
-        await expect(registerView.getByRole('columnheader', { name: 'مدخل البيانات' })).toBeVisible();
-        await expect(row.getByRole('cell', { name: 'CI correction DATA_ENTRY', exact: true })).toBeVisible();
-        for (const label of ['عرض', 'ربط', 'المصدر', 'معاينة']) {
-          const button = row.getByRole('button', { name: label, exact: true });
-          await expect(button).toBeVisible();
-          const box = await button.boundingBox();
-          expect(box.height).toBeGreaterThanOrEqual(44);
-          expect(box.width).toBeGreaterThanOrEqual(44);
-        }
-        await row.getByRole('button', { name: 'معاينة', exact: true }).click();
-        await expect(registerView.getByRole('heading', { name: 'معاينة المرفق: ' + large.name })).toBeVisible();
-      } finally {
-        await registerView.close();
+      // Verify the register in the already authenticated editor tab after
+      // creation, rather than opening a second application startup session.
+      await expect(view.getByRole('heading', { name: 'سجل مذكرات التدقيق' })).toBeVisible();
+      await view.getByPlaceholder('بحث بالرقم...').fill(number);
+      const row = view.getByRole('row').filter({ has: view.getByRole('button', { name: number, exact: true }) });
+      await expect(view.getByRole('columnheader', { name: 'مدخل البيانات', exact: true })).toBeVisible();
+      await expect(row.getByRole('cell', { name: 'CI correction DATA_ENTRY', exact: true })).toBeVisible();
+      for (const label of ['عرض', 'ربط', 'المصدر', 'معاينة']) {
+        const button = row.getByRole('button', { name: label, exact: true });
+        await expect(button).toBeVisible();
+        const box = await button.boundingBox();
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(44);
       }
+      await row.getByRole('button', { name: 'معاينة', exact: true }).click();
+      const preview = view.getByRole('dialog', { name: 'معاينة المرفق: ' + large.name });
+      await expect(preview).toBeVisible();
+      await preview.getByTitle('إغلاق', { exact: true }).click();
+      await view.getByRole('dialog', { name: 'تفاصيل المذكرة رقم ' + number }).getByTitle('إغلاق', { exact: true }).click();
 
       // Oversized requests still fail before persistence; do not remove the
       // bounded proxy limit to fix normal scans.
