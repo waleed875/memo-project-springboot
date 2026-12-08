@@ -1,6 +1,7 @@
 package io.github.waleed875.memo.modules.reports.infrastructure;
 
 import io.github.waleed875.memo.modules.reports.application.ReportWorkbook;
+import io.github.waleed875.memo.modules.reports.application.ReportBrand;
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataOperationException;
 import java.io.*;
 import java.math.BigDecimal;
@@ -30,6 +31,15 @@ public final class OoxmlReportWorkbook implements ReportWorkbook {
                 book.append("<sheet name=\"").append(escape(sheet.name())).append("\" sheetId=\"").append(i).append("\" r:id=\"rId").append(i).append("\"/>");
                 rels.append("<Relationship Id=\"rId").append(i).append("\" Type=\"").append(R).append("/worksheet\" Target=\"worksheets/sheet").append(i).append(".xml\"/>");
                 worksheet(zip,i,sheet);
+                if(sheet.official()){
+                    types.append("<Override PartName=\"/xl/drawings/drawing").append(i).append(".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>");
+                    drawing(zip,i);
+                }
+            }
+            if(sheets.stream().anyMatch(Sheet::official)){
+                types.append("<Default Extension=\"png\" ContentType=\"image/png\"/>");
+                zip.putNextEntry(new ZipEntry("xl/media/report-logo.png"));
+                zip.write(ReportBrand.logoPng());zip.closeEntry();
             }
             types.append("</Types>");
             book.append("</sheets></workbook>");
@@ -47,14 +57,16 @@ public final class OoxmlReportWorkbook implements ReportWorkbook {
         if(sheet.rows().size()>1048576||sheet.width()>16384) throw new MasterDataOperationException("حجم التقرير يتجاوز حدود Excel.");
         zip.putNextEntry(new ZipEntry("xl/worksheets/sheet"+index+".xml"));
         var w=new BufferedWriter(new OutputStreamWriter(zip,StandardCharsets.UTF_8));
-        w.write(XML+"<worksheet xmlns=\""+S+"\"><sheetViews><sheetView workbookViewId=\"0\" rightToLeft=\"1\"/></sheetViews><cols><col min=\"1\" max=\""+Math.max(1,sheet.width())+"\" width=\"25\" customWidth=\"1\"/></cols><sheetData>");
+        w.write(XML+"<worksheet xmlns=\""+S+"\" xmlns:r=\""+R+"\"><sheetViews><sheetView workbookViewId=\"0\" rightToLeft=\"1\"/></sheetViews><cols><col min=\"1\" max=\""+Math.max(1,sheet.width())+"\" width=\"25\" customWidth=\"1\"/></cols><sheetData>");
         int r=0;
+        var rateCells=new java.util.ArrayList<String>();
         for(Row row:sheet.rows()){
             w.write("<row r=\""+(++r)+"\">");
             for(int col=0;col<row.cells().size();col++){
                 Object value=row.cells().get(col);
                 if(value==null) continue;
                 String ref=column(col+1)+r,style=row.heading()?"1":"0";
+                if(col==row.rateColumn() && value instanceof BigDecimal)rateCells.add(ref);
                 if(value instanceof Number n){
                     String number=n instanceof BigDecimal d?d.toPlainString():n.toString();
                     w.write("<c r=\""+ref+"\" s=\""+style+"\"><v>"+number+"</v></c>");
@@ -68,7 +80,19 @@ public final class OoxmlReportWorkbook implements ReportWorkbook {
             }
             w.write("</row>");
         }
-        w.write("</sheetData></worksheet>");w.flush();zip.closeEntry();
+        w.write("</sheetData>");
+        if(!rateCells.isEmpty())w.write("<conditionalFormatting sqref=\""+String.join(" ",rateCells)+"\"><cfRule type=\"dataBar\" priority=\"1\"><dataBar minLength=\"0\" maxLength=\"100\" showValue=\"1\"><cfvo type=\"num\" val=\"0\"/><cfvo type=\"num\" val=\"100\"/><color rgb=\"FF428177\"/></dataBar></cfRule></conditionalFormatting>");
+        if(sheet.official())w.write("<pageMargins left=\"0.3\" right=\"0.3\" top=\"0.5\" bottom=\"0.5\" header=\"0.2\" footer=\"0.2\"/><pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/><drawing r:id=\"rId1\"/>");
+        w.write("</worksheet>");w.flush();zip.closeEntry();
+    }
+    private static void drawing(ZipOutputStream zip,int index)throws IOException{
+        entry(zip,"xl/worksheets/_rels/sheet"+index+".xml.rels","<Relationships xmlns=\""+P+"\"><Relationship Id=\"rId1\" Type=\""+R+"/drawing\" Target=\"../drawings/drawing"+index+".xml\"/></Relationships>");
+        entry(zip,"xl/drawings/_rels/drawing"+index+".xml.rels","<Relationships xmlns=\""+P+"\"><Relationship Id=\"rId1\" Type=\""+R+"/image\" Target=\"../media/report-logo.png\"/></Relationships>");
+        entry(zip,"xl/drawings/drawing"+index+".xml","""
+            <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+            <xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="800100" cy="609600"/>
+            <xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Report emblem"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="800100" cy="609600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>
+            """);
     }
     private static String column(int n){StringBuilder s=new StringBuilder();while(n>0){n--;s.append((char)('A'+n%26));n/=26;}return s.reverse().toString();}
     private static String escape(String value){
