@@ -19,10 +19,14 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # Until a trusted production proxy boundary is configured, never derive
+  # the client address or request scheme from caller-supplied headers.
+  forward-headers-strategy: none
 
   servlet:
     session:
       timeout: 30m
+      tracking-modes: cookie
       cookie:
         http-only: true
         same-site: lax
