@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { memoMultipart, memoFile, memoCommand } from '../memo-create-fixture.mjs';
+import { memoMultipart, memoFile } from '../memo-create-fixture.mjs';
 import { pdf } from '../pdf-fixture.mjs';
 
 const baseURL = 'http://127.0.0.1:8081';

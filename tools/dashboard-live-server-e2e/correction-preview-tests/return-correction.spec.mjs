@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { memoMultipart, memoFile, memoCommand } from '../memo-create-fixture.mjs';
+import { memoMultipart, memoFile, captureMemoCreates, readMemoCreates, stopMemoCapture } from '../memo-create-fixture.mjs';
 
 // Independent acceptance for MEMO-70 only. Fixture creation uses the existing
 // authorized API; this does not replace MEMO-69 browser creation acceptance.
@@ -179,11 +179,16 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await expect(editor.getByRole('button', { name: 'صحيح', exact: true })).toHaveCount(fields.length);
 
       await editor.locator('input[type=file]').setInputFiles(memoFile());
+      await captureMemoCreates(view);
       const response = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
       await editor.getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
       const saved = await response;
       expect(saved.status(), await saved.text()).toBe(200);
-      const command = memoCommand(saved.request());
+      const { commands, files } = await readMemoCreates(view);
+      await stopMemoCapture(view);
+      expect(commands).toHaveLength(1);
+      expect(files[0]).toHaveLength(1);
+      const command = commands[0];
       id = (await saved.json()).id;
       expect(id).toBeTruthy();
       expect(command.noteId).toBe(id);
@@ -208,7 +213,7 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       const denied = { ...command, operationId: randomUUID(), noteId: randomUUID(),
         candidate: { ...command.candidate, noteNumber: '88064309' } };
       const forbidden = await reviewer.page.request.post('/api/internal/notes', {
-        headers: { 'X-CSRF-TOKEN': token }, data: denied,
+        headers: { 'X-CSRF-TOKEN': token }, multipart: memoMultipart(denied),
       });
       expect(forbidden.status()).toBe(403);
       expect((await json(page, '/api/notes?noteNumber=88064309&pageNumber=1&pageSize=25')).totalCount).toBe(0);

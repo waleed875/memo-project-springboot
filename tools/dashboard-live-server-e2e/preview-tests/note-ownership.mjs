@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { memoMultipart, memoFile, memoCommand } from '../memo-create-fixture.mjs';
+import { memoMultipart } from '../memo-create-fixture.mjs';
 
 // Fixtures are created only by the existing authorized HTTP commands in the
 // disposable full-stack preview, with real session cookies and CSRF.

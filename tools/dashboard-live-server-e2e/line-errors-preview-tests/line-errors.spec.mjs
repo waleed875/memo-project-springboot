@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { memoMultipart, memoFile, memoCommand } from '../memo-create-fixture.mjs';
+import { memoMultipart } from '../memo-create-fixture.mjs';
 const baseURL='http://127.0.0.1:8081';
 async function json(page, path) {
   const response = await page.request.get(path);
