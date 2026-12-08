@@ -9,7 +9,7 @@ import { verifyMasterFields } from './master-fields.mjs';
 import { verifyAnalyticsAdmin, verifyAnalyticsDenied } from './analytics.mjs';
 import { seedReviewNotes, verifyReviewHome, verifyGuestReviewHome } from './review-home.mjs';
 
-const username = 'entry.browser.ci';
+const username = 'مدخل.تجريبي';
 const initial = 'CI-Only-Browser-Initial-12345';
 const rotated = 'CI-Only-Browser-Rotated-12345';
 const reset = 'CI-Only-Browser-Reset-12345';
@@ -61,7 +61,7 @@ async function login(page, name, password) {
 }
 async function rotate(page, password) {
   await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
-  await page.getByPlaceholder('8 محارف على الأقل').fill(password);
+  await page.getByPlaceholder('كلمة مرور من اختيارك').fill(password);
   await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(password);
   await page.getByRole('button', { name: 'حفظ والدخول' }).click();
 }
@@ -247,7 +247,7 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyReviewHome(entry, 'VIEWER', reviewNotes);
 
     await row(page, username).getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }).click();
-    await page.getByPlaceholder('8 محارف على الأقل').fill(reset);
+    await page.getByPlaceholder('كلمة مرور من اختيارك').fill(reset);
     const dialog = page.waitForEvent('dialog');
     const click = page.getByRole('button', { name: 'تأكيد التعيين' }).click();
     const notice = await dialog;

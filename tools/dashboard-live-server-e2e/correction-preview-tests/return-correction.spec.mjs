@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { memoMultipart, memoFile, memoCommand } from '../memo-create-fixture.mjs';
 
 // Independent acceptance for MEMO-70 only. Fixture creation uses the existing
 // authorized API; this does not replace MEMO-69 browser creation acceptance.
@@ -18,7 +19,8 @@ async function json(page, path) {
 async function post(page, path, data) {
   const { token } = await json(page, '/api/admin/csrf');
   const response = await page.request.post(path, {
-    headers: { 'X-CSRF-TOKEN': token }, data,
+    headers: { 'X-CSRF-TOKEN': token },
+    ...(path === '/api/internal/notes' ? { multipart: memoMultipart(data) } : { data }),
   });
   expect(response.status(), path).toBe(200);
   return response.json();
@@ -44,7 +46,7 @@ async function login(page, username, password, role, rotated) {
   expect(result.status()).toBe(200);
   if (rotated) {
     await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
-    await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
+    await page.getByPlaceholder('كلمة مرور من اختيارك').fill(rotated);
     await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
     const rotationResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
     const reloginResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
@@ -176,11 +178,12 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await editor.getByPlaceholder('أي ملاحظات عامة حول المذكرة أو استثناءات...').fill('CI correction fixture');
       await expect(editor.getByRole('button', { name: 'صحيح', exact: true })).toHaveCount(fields.length);
 
+      await editor.locator('input[type=file]').setInputFiles(memoFile());
       const response = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
       await editor.getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
       const saved = await response;
       expect(saved.status(), await saved.text()).toBe(200);
-      const command = saved.request().postDataJSON();
+      const command = memoCommand(saved.request());
       id = (await saved.json()).id;
       expect(id).toBeTruthy();
       expect(command.noteId).toBe(id);

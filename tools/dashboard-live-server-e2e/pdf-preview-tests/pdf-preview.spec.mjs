@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { memoMultipart, memoFile, memoCommand } from '../memo-create-fixture.mjs';
 import { pdf } from '../pdf-fixture.mjs';
 
 const baseURL = 'http://127.0.0.1:8081';
@@ -11,10 +12,11 @@ async function json(page, path) {
   return response.json();
 }
 
-async function post(page, path, data) {
+async function post(page, path, data, file) {
   const { token } = await json(page, '/api/admin/csrf');
   const response = await page.request.post(path, {
-    headers: { 'X-CSRF-TOKEN': token }, data,
+    headers: { 'X-CSRF-TOKEN': token },
+    ...(path === '/api/internal/notes' ? { multipart: memoMultipart(data, file) } : { data }),
   });
   expect(response.status(), path).toBe(200);
   return response.json();
@@ -46,7 +48,7 @@ async function login(page, username, password, role, rotated) {
   expect(result.status()).toBe(200);
   if (rotated) {
     await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
-    await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
+    await page.getByPlaceholder('كلمة مرور من اختيارك').fill(rotated);
     await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
     const changed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
     const relogin = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
@@ -115,6 +117,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
     expect(type).toBeTruthy();
     const fields = (await json(page, '/api/master/note-types/' + type.id + '/fields')).filter(f => f.isActive);
     const id = randomUUID();
+    const firstBytes = pdf('First synthetic document', 'Second page of first document');
     await post(owner.page, '/api/internal/notes', {
       operationId: randomUUID(), noteId: id,
       candidate: {
@@ -124,13 +127,13 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
         fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: 'Correct' })),
       },
       notes: 'CI PDF fixture', relatedNoteIds: [], duplicateResolution: null,
-    });
+    }, memoFile('first.pdf', firstBytes));
     const base = '/api/internal/notes/' + id + '/attachments';
     const files = [
-      { name: 'first.pdf', bytes: pdf('First synthetic document', 'Second page of first document') },
+      { name: 'first.pdf', bytes: firstBytes, id: (await json(owner.page, base)).find(f => f.fileName === 'first.pdf').id },
       { name: 'second.pdf', bytes: pdf('Second synthetic document') },
     ];
-    for (const file of files) {
+    for (const file of files.slice(1)) {
       const detail = await json(page, '/api/notes/' + id);
       const { token } = await json(page, '/api/admin/csrf');
       const response = await page.request.post('/api/internal/notes/' + id + '/admin/attachments', {
