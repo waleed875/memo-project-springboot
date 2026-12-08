@@ -106,7 +106,7 @@ class SystemStatusControllerTest {
                 org.hamcrest.Matchers.containsString("secret connection info"))));
     }
 
-    @Test void configuredModeRequiresLiveAdminAndCannotBeChangedYet() throws Exception {
+    @Test void configuredModeRequiresLiveAdminAndLocalDeploymentCannotSwitch() throws Exception {
         mvc.perform(get("/api/admin/system-mode")).andExpect(status().isUnauthorized());
         var viewer = sessionFor(MemoRole.VIEWER);
         mvc.perform(get("/api/admin/system-mode").session(viewer)).andExpect(status().isForbidden());
@@ -114,7 +114,14 @@ class SystemStatusControllerTest {
         mvc.perform(get("/api/admin/system-mode").session(admin))
             .andExpect(status().isOk())
             .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
-            .andExpect(jsonPath("$.mode").value("LOCAL_READONLY"));
+            .andExpect(jsonPath("$.mode").value("LOCAL_READONLY"))
+            .andExpect(jsonPath("$.canSwitch").value(false));
+        mvc.perform(post("/api/admin/system-mode").session(admin)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/system-mode").with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/admin/system-mode").session(viewer).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}")).andExpect(status().isForbidden());
         mvc.perform(post("/api/admin/system-mode").session(admin).with(csrf())
             .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}"))
             .andExpect(status().isForbidden());

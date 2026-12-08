@@ -876,8 +876,8 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   getAuditActions(): Promise<string[]> {
     return requestJson<string[]>('/api/admin/audit-actions')
   },
-  getSystemMode(): Promise<{ mode: string }> {
-    return requestJson<{ mode: string }>('/api/admin/system-mode')
+  getSystemMode(): Promise<{ mode: string; canSwitch?: boolean }> {
+    return requestJson<{ mode: string; canSwitch?: boolean }>('/api/admin/system-mode')
   },
   setSystemMode(mode: 'SERVER' | 'LOCAL_READONLY'): Promise<void> {
     return requestJson<void>('/api/admin/system-mode', {

@@ -12,7 +12,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Internal transition boundary, not yet exposed via HTTP.
+ * Audited transition boundary for authenticated administration.
  * APP_MODE is always locked before identity rows. Existing guarded writers
  * hold FOR SHARE on the same row until completion.
  */
