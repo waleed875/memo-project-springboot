@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
-import { normalizeNoteStatus, type NoteLinkCandidateModel, type NoteStatus } from '../../types/memo';
+import { NOTE_STATUS_LABELS, normalizeNoteStatus, type NoteLinkCandidateModel, type NoteStatus } from '../../types/memo';
 
 interface MemoLinksModalProps {
   isOpen: boolean;
@@ -34,7 +35,17 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
 
   const [linkedNotes, setLinkedNotes] = useState<NoteLinkCandidateModel[]>([]);
   const [candidates, setCandidates] = useState<NoteLinkCandidateModel[]>([]);
+  const [preview, setPreview] = useState<NoteLinkCandidateModel|null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [candidatePage,setCandidatePage]=useState(1);
+  const [candidatePageSize,setCandidatePageSize]=useState(10);
+  const [candidateStatus,setCandidateStatus]=useState('');
+  const [candidateType,setCandidateType]=useState('');
+  const [candidateLoading,setCandidateLoading]=useState(false);
+  const [candidateError,setCandidateError]=useState(false);
+  const [candidateMore,setCandidateMore]=useState(false);
+  const [candidateRetry,setCandidateRetry]=useState(0);
+  const [selectedLabels,setSelectedLabels]=useState<Record<string,NoteLinkCandidateModel>>({});
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
 
   const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
@@ -52,16 +63,22 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
     setLoading(true);
     setError(null);
     setSnapshot(null);
+    setPreview(null);
+    setCandidatePage(1);
+    setCandidateLoading(false);
+    setCandidateError(false);
+    setCandidateMore(false);
+    setSelectedLabels({});
     setLinkedNotes([]);
     setCandidates([]);
     setSelectedCandidateIds([]);
     try {
       if (spring) {
-        const next = await api.getNoteLinkSnapshot(noteId);
+        const next = await api.getNoteLinkSnapshot(noteId,false);
         if (request !== generation.current) return;
         setSnapshot(next);
         setLinkedNotes(next.linked);
-        setCandidates(next.candidates);
+        // Only linked records and revision are loaded by the snapshot.
         return;
       }
       // 1. Fetch currently linked note(s)
@@ -93,26 +110,51 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
     return () => { ++generation.current; };
   }, [isOpen, noteId, fetchLinksData]);
 
+  useEffect(()=>{
+    if(!spring||!editable||loading||!snapshot)return;
+    const controller=new AbortController();
+    setCandidates([]);setCandidateLoading(true);setCandidateError(false);setCandidateMore(false);
+    const timer=setTimeout(async()=>{
+      try{
+        const result=await api.getNoteLinkCandidatePage(noteId,searchQuery,candidateType,candidateStatus,candidatePage,candidatePageSize,controller.signal);
+        if(!controller.signal.aborted){setCandidates(result.items);setCandidateMore(result.hasMore);}
+      }catch{
+        if(!controller.signal.aborted)setCandidateError(true);
+      }finally{if(!controller.signal.aborted)setCandidateLoading(false);}
+    },200);
+    return()=>{clearTimeout(timer);controller.abort();};
+  },[spring,editable,loading,snapshot,noteId,searchQuery,candidateType,candidateStatus,candidatePage,candidatePageSize,candidateRetry]);
+  const resetPage=(page:number)=>{
+    setCandidatePage(page);
+    if(spring){setCandidates([]);setCandidateLoading(true);setCandidateMore(false);}
+    setPreview(null);
+  };
+
   const toggleCandidate = (candId: string) => {
+    if(linking||candidateLoading)return;
+    const item=candidates.find(c=>c.noteId===candId);
+    if(item)setSelectedLabels(prev=>({...prev,[candId]:item}));
     if (isMultiSelect) {
       setSelectedCandidateIds((prev) =>
-        prev.includes(candId) ? prev.filter((id) => id !== candId) : [...prev, candId]
+        prev.includes(candId) ? prev.filter((id) => id !== candId) : prev.length+linkedNotes.length<100 ? [...prev, candId] : prev
       );
     } else {
-      setSelectedCandidateIds([candId]);
+      if (!linkedNotes.length) setSelectedCandidateIds([candId]);
     }
   };
 
   const toggleSelectAll = () => {
-    if (selectedCandidateIds.length === filteredCandidates.length && filteredCandidates.length > 0) {
-      setSelectedCandidateIds([]);
-    } else {
-      setSelectedCandidateIds(filteredCandidates.map((c) => c.noteId));
-    }
+    if(linking||candidateLoading)return;
+    setSelectedLabels(prev=>({...prev,...Object.fromEntries(visibleCandidates.map(c=>[c.noteId,c]))}));
+    setSelectedCandidateIds(prev => {
+      const ids = visibleCandidates.map(c=>c.noteId);
+      if (ids.every(id=>prev.includes(id))) return prev.filter(id=>!ids.includes(id));
+      return [...new Set([...prev,...ids])].slice(0,Math.max(0,100-linkedNotes.length));
+    });
   };
 
   const handleLink = async () => {
-    if (!editable || loading || writeLock.current || selectedCandidateIds.length === 0) return;
+    if (!editable || loading || candidateLoading || candidateError || writeLock.current || selectedCandidateIds.length === 0) return;
     writeLock.current = true;
     setLinking(true);
     setError(null);
@@ -187,7 +229,9 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
     );
   };
 
-  const filteredCandidates = candidates.filter((c) => {
+  const filteredCandidates = spring ? candidates : candidates.filter((c) => {
+    if(candidateStatus && normalizeNoteStatus(c.status)!==candidateStatus)return false;
+    if(candidateType && c.noteTypeName!==candidateType)return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -198,12 +242,16 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
     );
   });
 
+  const candidatePageCount=Math.max(1,Math.ceil(filteredCandidates.length/candidatePageSize));
+  const currentCandidatePage=spring?candidatePage:Math.min(candidatePage,candidatePageCount);
+  const visibleCandidates=spring?candidates:filteredCandidates.slice((currentCandidatePage-1)*candidatePageSize,currentCandidatePage*candidatePageSize);
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={editable ? `ربط المذكرة ${noteNumber ? `(${noteNumber})` : ''} بمذكرة أخرى` : `المذكرات المرتبطة بالمذكرة ${noteNumber ? `(${noteNumber})` : ''}`}
-      maxWidth="4xl"
+      maxWidth="6xl"
     >
       <div className="space-y-5" dir="rtl">
         {/* Instructions banner matching desktop FrmNoteLinks */}
@@ -286,10 +334,10 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                       <td className="px-3 py-2.5">{getStatusBadge(item.status)}</td>
                       <td className="px-3 py-2.5 text-center">
                         <div className="inline-flex items-center gap-2">
-                          {onViewNote && (
+                          {(spring || onViewNote) && (
                             <button
                               type="button"
-                              onClick={() => onViewNote(item.noteId)}
+                              onClick={() => spring ? setPreview(item) : onViewNote?.(item.noteId)}
                               className="px-2.5 py-1 text-[11px] rounded-lg bg-teal-600/20 border border-teal-500/30 text-teal-300 hover:bg-teal-600/30"
                             >
                               عرض المذكرة
@@ -322,23 +370,28 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                 <span>➕</span>
                 <span>اختر مذكرة من هنا للربط</span>
-                <span className="text-xs font-normal text-slate-400">({filteredCandidates.length} متاحة)</span>
+                <span className="text-xs font-normal text-slate-400">({filteredCandidates.length} {spring?'في هذه الصفحة':'متاحة'})</span>
               </h3>
 
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                maxLength={100}
+                onChange={(e) => {setSearchQuery(e.target.value);resetPage(1);}}
                 placeholder="تصفية المذكرات بالرقم أو المصنع..."
                 className="w-full sm:w-64 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-teal-500 focus:outline-none"
               />
             </div>
 
-            {loading ? (
+            <div className="flex flex-wrap gap-2 text-xs">
+              <label>النوع <select aria-label="تصفية نوع المذكرة" className="central-btn" value={candidateType} onChange={e=>{setCandidateType(e.target.value);resetPage(1)}}><option value="">الكل</option>{spring?<><option value="ENTRY">إدخال</option><option value="EXIT">إخراج</option><option value="TRANSFER">مناقلة</option></>:[...new Set(candidates.map(c=>c.noteTypeName))].map(t=><option key={t}>{t}</option>)}</select></label>
+              <label>الحالة <select aria-label="تصفية حالة المذكرة" className="central-btn" value={candidateStatus} onChange={e=>{setCandidateStatus(e.target.value);resetPage(1)}}><option value="">الكل</option>{Object.entries(NOTE_STATUS_LABELS).map(([s,label])=><option key={s} value={s}>{label}</option>)}</select></label>
+            </div>
+            {candidateError ? <div role="alert">تعذر تحميل المذكرات المقابلة. <button type="button" className="central-btn" onClick={()=>setCandidateRetry(n=>n+1)}>إعادة المحاولة</button></div> : loading || candidateLoading ? (
               <div className="py-8 text-center text-xs text-slate-400">جارٍ جلب المذكرات المقابلة...</div>
             ) : filteredCandidates.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500 bg-slate-800/20 rounded-xl border border-dashed border-slate-800">
-                لا توجد مذكرات مقابلة متاحة من النوع الآخر (إدخال/إخراج) تابعة لنفس الشركة.
+                لا توجد نتائج متاحة وفق البحث والفلاتر الحالية.
               </div>
             ) : (
               <div className="max-h-64 overflow-y-auto overflow-x-auto rounded-xl border border-slate-800">
@@ -349,10 +402,10 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                         {isMultiSelect ? (
                           <input
                             type="checkbox"
-                            checked={filteredCandidates.length > 0 && selectedCandidateIds.length === filteredCandidates.length}
+                            checked={visibleCandidates.length > 0 && visibleCandidates.every(c=>selectedCandidateIds.includes(c.noteId))}
                             onChange={toggleSelectAll}
                             className="accent-teal-500 cursor-pointer"
-                            title="تحديد الكل"
+                            title="تحديد الصفحة"
                           />
                         ) : (
                           'اختيار'
@@ -368,7 +421,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800 text-slate-200">
-                    {filteredCandidates.map((cand) => {
+                    {visibleCandidates.map((cand) => {
                       const isSelected = selectedCandidateIds.includes(cand.noteId);
                       return (
                         <tr
@@ -383,6 +436,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                               type={isMultiSelect ? 'checkbox' : 'radio'}
                               name="selectedCandidate"
                               checked={isSelected}
+                              disabled={!isSelected&&(isMultiSelect?selectedCandidateIds.length+linkedNotes.length>=100:linkedNotes.length>0)}
                               onChange={() => toggleCandidate(cand.noteId)}
                               className="accent-teal-500 cursor-pointer"
                             />
@@ -404,12 +458,12 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                           <td className="px-3 py-2">{cand.arrivalAt?.slice(0, 10)}</td>
                           <td className="px-3 py-2">{getStatusBadge(cand.status)}</td>
                           <td className="px-3 py-2 text-center">
-                            {onViewNote && (
+                            {(spring || onViewNote) && (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onViewNote(cand.noteId);
+                                  if(spring) setPreview(cand); else onViewNote?.(cand.noteId);
                                 }}
                                 className="px-2 py-0.5 text-[10px] rounded bg-slate-700 hover:bg-slate-600 text-slate-300"
                               >
@@ -425,18 +479,25 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button type="button" className="central-btn" disabled={candidateLoading||currentCandidatePage<=1} onClick={()=>resetPage(currentCandidatePage-1)}>السابق</button>
+              <span>الصفحة {currentCandidatePage}{!spring&&` / ${candidatePageCount}`}</span>
+              <button type="button" className="central-btn" disabled={candidateLoading||(spring?(!candidateMore||currentCandidatePage>=10000):currentCandidatePage>=candidatePageCount)} onClick={()=>resetPage(currentCandidatePage+1)}>التالي</button>
+              <label>عدد النتائج <select aria-label="عدد النتائج في الصفحة" className="central-btn" value={candidatePageSize} onChange={e=>{setCandidatePageSize(Number(e.target.value));resetPage(1)}}><option>10</option><option>20</option></select></label>
+            </div>
+            {selectedCandidateIds.length>0&&<div className="flex flex-wrap gap-2" aria-label="المذكرات المحددة">{selectedCandidateIds.map(id=><button type="button" key={id} className="central-btn" onClick={()=>setSelectedCandidateIds(prev=>prev.filter(x=>x!==id))}>{(selectedLabels[id]??candidates.find(c=>c.noteId===id))?.noteNumber||id} ×</button>)}</div>}
             <div className="flex items-center justify-between pt-2">
               <span className="text-xs text-slate-400">
                 {selectedCandidateIds.length > 0
                   ? isMultiSelect
-                    ? `تم تحديد ${selectedCandidateIds.length} مذكرة من أصل ${filteredCandidates.length}`
-                    : `تم تحديد المذكرة: ${filteredCandidates.find((c) => c.noteId === selectedCandidateIds[0])?.noteNumber || ''}`
+                    ? `تم تحديد ${selectedCandidateIds.length} مذكرة`
+                    : `تم تحديد المذكرة: ${(selectedLabels[selectedCandidateIds[0]]??candidates.find((c) => c.noteId === selectedCandidateIds[0]))?.noteNumber || ''}`
                   : 'يرجى تحديد مذكرة من الجدول للربط'}
               </span>
 
               <button
                 type="button"
-                disabled={selectedCandidateIds.length === 0 || linking || loading}
+                disabled={selectedCandidateIds.length === 0 || linking || loading || candidateLoading || candidateError}
                 onClick={handleLink}
                 className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-md hover:bg-teal-500 disabled:opacity-40 transition-all cursor-pointer"
               >
@@ -449,6 +510,8 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
             </div>
           </div>
         )}
+
+        {preview && <CounterpartReadOnlyPreview candidate={preview} onClose={()=>setPreview(null)}/>}
 
         {/* Footer */}
         <div className="flex items-center justify-end pt-3 border-t border-slate-800">

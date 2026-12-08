@@ -1,5 +1,7 @@
 -- Disposable/small staging verification only: full table scans, no raw rows emitted.
 \set ON_ERROR_STOP on
+-- Render object definitions with identical qualification on both databases.
+SET search_path TO pg_catalog;
 SET TIME ZONE 'UTC';
 SET DateStyle TO 'ISO, YMD';
 SET bytea_output TO 'hex';

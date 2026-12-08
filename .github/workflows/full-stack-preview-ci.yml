@@ -408,7 +408,8 @@ jobs:
         run: |
           set -euo pipefail
           test "${GITHUB_ACTIONS:-}" = true
-          bash -n deploy/backup-preview.sh deploy/restore-preview-drill.sh
+          bash -n deploy/backup-preview.sh
+          bash -n deploy/restore-preview-drill.sh
           files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
           db=(docker compose "${files[@]}" exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
           test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = memodb_preview:memo_preview
@@ -434,9 +435,9 @@ jobs:
           archive=$(bash deploy/backup-preview.sh ci "$work")
           docker pull postgres:16-bookworm
           bash deploy/restore-preview-drill.sh "$archive" > "$work/restored.txt"
-          cmp -s "$work/source.txt" "$work/restored.txt" || { echo "Restored rows or sequences differ"; exit 1; }
+          python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/restored.txt"
           "${db[@]}" < deploy/tests/backup-fingerprint.sql > "$work/source-after.txt"
-          cmp -s "$work/source.txt" "$work/source-after.txt" || { echo "Source changed during backup/restore"; exit 1; }
+          python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/source-after.txt"
           # Corrupted archive must be rejected before any restore container starts.
           printf 'corruption' >> "$archive/database.dump"
           if bash deploy/restore-preview-drill.sh "$archive" > /dev/null; then

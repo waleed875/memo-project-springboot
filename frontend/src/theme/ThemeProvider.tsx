@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import {
+  isDarkTheme,
   loadSavedTheme,
   saveTheme,
   nextTheme,
@@ -24,9 +25,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const resolved = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode
 
-  useEffect(() => {
+  // Set the document palette before passive effects (including Chart.js color reads).
+  useLayoutEffect(() => {
     saveTheme(mode)
     document.documentElement.dataset.theme = resolved
+    document.documentElement.classList.toggle('dark', isDarkTheme(resolved))
   }, [mode, resolved])
 
   useEffect(() => {

@@ -282,7 +282,7 @@ export const ReviewQueuePage: React.FC = () => {
         <div className={`transition-all duration-200 ${selectedNote ? 'lg:col-span-6' : 'lg:col-span-12'}`}>
           <div className="app-surface rounded-xl border app-border overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full text-right text-sm border-collapse">
+              <table className="olive-data-table w-full text-right text-sm">
                 <thead>
                   <tr className="border-b app-border bg-slate-50/50 dark:bg-slate-900/50 text-xs font-semibold app-text-muted">
                     <th className="p-3">رقم المذكرة</th>
@@ -364,7 +364,7 @@ export const ReviewQueuePage: React.FC = () => {
                                   onClick={() => handleStartReview(item)}
                                   disabled={submittingAction}
                                   title="بدء التدقيق"
-                                  className="px-2 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold"
+                                  className="px-2 py-1 rounded-lg btn-primary text-xs font-semibold"
                                 >
                                   تدقيق
                                 </button>
@@ -479,7 +479,7 @@ export const ReviewQueuePage: React.FC = () => {
                       href={api.getAttachmentUrl(selectedNote.id)}
                       target="_blank"
                       rel="noreferrer"
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg btn-primary transition-colors"
                     >
                       فتح / تحميل المرفق
                     </a>
@@ -507,7 +507,7 @@ export const ReviewQueuePage: React.FC = () => {
                       المؤشرات وحقول التحقق ({selectedNote.fieldValues.length})
                     </h3>
                     <div className="max-h-64 overflow-y-auto border app-border rounded-lg">
-                      <table className="w-full text-right text-xs border-collapse">
+                      <table className="olive-data-table w-full text-right text-xs">
                         <thead className="bg-slate-50 dark:bg-slate-900/60 border-b app-border">
                           <tr>
                             <th className="p-2">المؤشر</th>
@@ -590,7 +590,7 @@ export const ReviewQueuePage: React.FC = () => {
                             type="button"
                             onClick={() => handleStartReview(selectedItem)}
                             disabled={submittingAction}
-                            className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                            className="px-4 py-1.5 text-xs font-semibold rounded-lg btn-primary"
                           >
                             بدء التدقيق الآن
                           </button>

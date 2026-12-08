@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
-import { ProtectedPdfPreview } from './ProtectedPdfPreview';
+import { ProtectedAttachmentPreview } from './ProtectedAttachmentPreview';
 import { AdminNoteIndicatorEditor } from './AdminNoteIndicatorEditor';
 import { AdminApprovedMetadataEditor } from './AdminApprovedMetadataEditor';
 import { AdminAttachmentActions } from './AdminAttachmentActions';
@@ -1020,7 +1020,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
 
               {/* Embedded Inline Viewer */}
               <div className="w-full flex items-center justify-center rounded-xl bg-slate-950/80 border border-slate-800 p-2 min-h-[450px] overflow-auto max-h-[78vh]">
-                {spring ? (isPdf ? <ProtectedPdfPreview noteId={note.id} attachmentId={currentAtt.id} fileName={currentAtt.fileName} /> : <p className="p-4 text-sm text-slate-400">المعاينة في نسخة Spring متاحة لملفات PDF حالياً. يمكنك تنزيل هذا المرفق.</p>) : isPdf ? (
+                {spring ? <ProtectedAttachmentPreview noteId={note.id} attachmentId={currentAtt.id} fileName={currentAtt.fileName} contentType={currentAtt.contentType}/> : isPdf ? (
                   <iframe
                     src={targetUrl}
                     title={currentAtt?.fileName || 'عرض مستند PDF'}

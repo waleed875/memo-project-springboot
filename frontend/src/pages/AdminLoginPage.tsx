@@ -87,11 +87,11 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
   };
 
   return (
-    <div className="app-bg flex min-h-screen items-center justify-center px-4 py-8" dir={dir}>
-      <div className="app-surface w-full max-w-md rounded-2xl border app-border p-7 shadow-lg">
+    <div className="olive-login app-bg flex min-h-screen items-center justify-center px-4 py-8" dir={dir}>
+      <div className="olive-login-card app-surface w-full max-w-md rounded-xl border app-border p-7 shadow-sm">
         {/* Header */}
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-4 h-20 w-20 flex items-center justify-center p-2 rounded-2xl border border-amber-400/50 bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-transparent shadow-md">
+          <div className="mx-auto mb-4 h-24 w-24 flex items-center justify-center p-2">
             <img
               src={SyrianLogo}
               alt="الشعار الرسمي للجمهورية العربية السورية"
@@ -113,7 +113,7 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
                 maxLength={128}
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
-                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
                 autoComplete="username"
                 dir="auto"
               />
@@ -127,7 +127,7 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
                 autoComplete="current-password"
                 dir="ltr"
               />
@@ -162,7 +162,7 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
                 placeholder="8 محارف على الأقل"
-                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
                 dir="ltr"
               />
             </label>
@@ -176,7 +176,7 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 placeholder="أعد إدخال كلمة المرور"
-                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
                 dir="ltr"
               />
             </label>

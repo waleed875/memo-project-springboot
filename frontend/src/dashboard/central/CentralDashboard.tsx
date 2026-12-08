@@ -171,8 +171,10 @@ export function CentralDashboard({ config, onEditConnection }: CentralDashboardP
   const dir = language === 'ar' ? 'rtl' : 'ltr'
 
   return (
-    <div className="app-bg min-h-screen app-text central-board" dir={dir}>
+    <div className={"app-bg min-h-screen app-text central-board" + (isDisplayMode ? " display-mode" : " olive-app-shell olive-analytics-shell")} dir={dir}>
       <Header
+        sidebar={!isDisplayMode}
+        activeView="analytics"
         isConnected={isConnected}
         isLoading={isLoading}
         lastUpdated={lastUpdated}
@@ -183,8 +185,8 @@ export function CentralDashboard({ config, onEditConnection }: CentralDashboardP
         organizationName={config?.organizationName}
         subOrganizationName={config?.subOrganizationName}
       />
-      {!isConnected && <OfflineBanner message={t('common.connectionFailed')} />}
-      <main className="mx-auto max-w-[1800px] space-y-4 px-4 py-4">
+      <main className={"mx-auto max-w-[1800px] space-y-4 px-4 py-4" + (isDisplayMode ? "" : " olive-main w-full")}>
+        {!isConnected && <OfflineBanner message={t('common.connectionFailed')} />}
         <section className="central-hero" aria-labelledby="central-title">
           <div className="central-hero-copy">
             <p className="central-eyebrow">{t('central.subtitle')}</p>
@@ -242,7 +244,7 @@ export function CentralDashboard({ config, onEditConnection }: CentralDashboardP
           <DashboardSnapshotError error={snapshotError} onRetry={refreshNow} isLoading={isLoading} />
         )}
       </main>
-      <footer className="app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted">
+      <footer className={(isDisplayMode ? "" : "olive-footer ") + "app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted"}>
         {t('app.footer', { yearRange: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}` })}
       </footer>
     </div>

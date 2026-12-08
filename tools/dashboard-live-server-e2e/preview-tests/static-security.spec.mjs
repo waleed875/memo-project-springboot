@@ -14,6 +14,7 @@ test('static Nginx security headers do not break frontend or protected API', asy
   expect(index.status()).toBe(200);
   expectStaticProtection(index);
   expect(index.headers()['content-type']).toContain('text/html');
+  expect(index.headers()['cache-control']).toContain('no-cache');
   const html = await index.text();
   const script = html.match(/<script[^>]*src="(\/assets\/[^"]+\.js)"/)?.[1];
   expect(script).toBeTruthy();

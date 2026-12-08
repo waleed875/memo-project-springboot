@@ -172,7 +172,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
       {/* Table */}
       <div className="app-surface rounded-xl border app-border overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-sm border-collapse">
+          <table className="olive-data-table w-full text-right text-sm">
             <thead>
               <tr className="border-b app-border bg-slate-50/50 dark:bg-slate-900/50 text-xs font-semibold app-text-muted">
                 <th className="p-3">رقم المذكرة</th>

@@ -244,6 +244,42 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await owner.page.unroute(matchPreview, failOnce);
     }
     expect(downloads).toEqual([]);
+    await test.step('real raster image preview uses authorized bytes and supports rotation and zoom',async()=>{
+      const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAP0lEQVR4nO3OIQHAIAAAQSDeKqDpX2F+5iUTdwlu7vOMP1m3A19CRagIFaEiVISKUBEqQkWoCBWhIlSEilB5ASqYAUrDe5aOAAAAAElFTkSuQmCC','base64');
+      const detail=await json(page,'/api/notes/'+id);
+      const {token}=await json(page,'/api/admin/csrf');
+      const upload=await page.request.post('/api/internal/notes/'+id+'/admin/attachments',{
+        headers:{'X-CSRF-TOKEN':token},
+        multipart:{expectedUpdatedAt:detail.updatedAt,file:{name:'scan.png',mimeType:'image/png',buffer:png}},
+      });
+      expect(upload.status()).toBe(200);
+      const imageId=(await upload.json()).id;
+      const path=base+'/'+imageId+'?preview=true';
+      const imageResponse=await owner.page.request.get(path);
+      expect(imageResponse.status()).toBe(200);
+      expect(imageResponse.headers()['content-type']).toContain('image/png');
+      expect(await imageResponse.body()).toEqual(png);
+      expect((await guest.request.get(path)).status()).toBe(401);
+      expect((await foreign.page.request.get(path)).status()).toBe(404);
+      await owner.page.goto('/?view=memos');
+      await owner.page.getByPlaceholder('بحث بالرقم...').fill(number);
+      await owner.page.getByRole('button',{name:number,exact:true}).click();
+      await owner.page.getByRole('button',{name:'معاينة مباشرة في الموقع'}).click();
+      const image=owner.page.getByRole('img',{name:'scan.png',exact:true});
+      await owner.page.getByRole('button',{name:/scan\.png/}).click();
+      await expect(image).toHaveAttribute('data-image-ready','true');
+      expect(await image.evaluate(el=>[el.naturalWidth,el.naturalHeight])).toEqual([48,32]);
+      await owner.page.getByRole('button',{name:'تكبير',exact:true}).click();
+      await expect.poll(()=>image.evaluate(el=>el.width)).toBe(60);
+      await owner.page.getByRole('button',{name:'تدوير الصورة',exact:true}).click();
+      await expect.poll(()=>image.evaluate(el=>el.style.transform)).toContain('rotate(90deg)');
+      await test.info().attach('raster-preview',{body:await image.screenshot(),contentType:'image/png'});
+      await owner.page.getByRole('button',{name:/first\.pdf/}).click();
+      await expect(image).toHaveCount(0);
+      await assertPreview(files[0]);
+      await owner.page.getByRole('button',{name:'إغلاق المعاينة'}).click();
+      expect(downloads).toEqual([]);
+    });
     await test.step('historical-only attachment through the same protected preview', async () => {
       const legacyId = '88064402-0000-4000-8000-000000000001';
       const historical = pdf('Historical synthetic document');
@@ -280,6 +316,7 @@ test('real Docker PDF preview: authorized bytes, switching, no automatic downloa
       await expect(reviewer.page.getByRole('heading', { name: 'تفاصيل المذكرة رقم ' + number })).toBeVisible();
       await expect(reviewer.page.getByRole('region', { name: 'إدارة مرفقات المذكرة' })).toHaveCount(0);
       await reviewer.page.getByRole('button', { name: 'معاينة مباشرة في الموقع' }).click();
+      await reviewer.page.getByRole('button',{name:new RegExp(first.name.replace('.','\\.'))}).click();
       await assertPreview(first, reviewer.page);
       await reviewer.page.getByRole('button', { name: 'إغلاق المعاينة' }).click();
       await expect(reviewer.page.getByRole('img', { name: first.name, exact: true })).toHaveCount(0);

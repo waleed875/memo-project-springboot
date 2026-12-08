@@ -198,8 +198,10 @@ export function LegacyDashboard({ config, onEditConnection }: LegacyDashboardPro
   const activeFilterCount = Object.values(filters).filter((value) => value !== '').length
 
   return (
-    <div className={'legacy-dashboard app-bg min-h-screen app-text' + (isDisplayMode ? ' display-mode' : '')} dir={dir}>
+    <div className={'legacy-dashboard app-bg min-h-screen app-text' + (isDisplayMode ? ' display-mode' : ' olive-app-shell olive-analytics-shell')} dir={dir}>
       <Header
+        sidebar={!isDisplayMode}
+        activeView="analytics"
         isConnected={isConnected}
         isLoading={isLoading}
         lastUpdated={lastUpdated}
@@ -210,8 +212,8 @@ export function LegacyDashboard({ config, onEditConnection }: LegacyDashboardPro
         subOrganizationName={setupConfig?.subOrganizationName}
         onPrint={printDashboard}
       />
-      {!isConnected && <OfflineBanner message={isConnected ? null : t('common.connectionFailed')} />}
-      <main className={'mx-auto max-w-[1800px] space-y-5 px-4 py-4' + (isDisplayMode ? ' dashboard-display' : '')}>
+      <main className={'mx-auto max-w-[1800px] space-y-5 px-4 py-4' + (isDisplayMode ? ' dashboard-display' : ' olive-main w-full')}>
+        {!isConnected && <OfflineBanner message={isConnected ? null : t('common.connectionFailed')} />}
         {!isDisplayMode && (
           <section className="app-surface rounded-2xl border app-border p-4 shadow-sm" aria-label={t('central.title')}>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -274,7 +276,7 @@ export function LegacyDashboard({ config, onEditConnection }: LegacyDashboardPro
           <DashboardSnapshotError error={snapshotError} onRetry={refreshNow} isLoading={isLoading} />
         )}
       </main>
-      <footer className="app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted">
+      <footer className={(isDisplayMode ? "" : "olive-footer ") + "app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted"}>
         {t('app.footer', {
           yearRange: String(new Date().getFullYear()) + '-' + String(new Date().getFullYear() + 1),
         })}
