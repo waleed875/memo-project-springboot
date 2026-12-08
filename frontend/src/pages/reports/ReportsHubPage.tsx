@@ -472,7 +472,7 @@ export const ReportsHubPage: React.FC = () => {
                   type="button"
                   onClick={handleExportDocx}
                   disabled={exporting !== null || loadingData || (spring && !(isAdmin && companyReportData && (formEfficiency.trim()==='' || formValue!==null)))}
-                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg btn-primary transition-colors flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <span>📝</span>
                   <span>{exporting === 'docx' ? 'جارٍ التصدير...' : 'تصدير Word'}</span>
@@ -716,7 +716,7 @@ export const ReportsHubPage: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto flex-1">
-              <table className="w-full text-right text-xs border-collapse">
+              <table className="olive-data-table w-full text-right text-xs">
                 <thead>
                   <tr className="border-b app-border bg-slate-50 dark:bg-slate-900/50 font-semibold app-text-muted">
                     <th className="p-2.5 w-10 text-center">#</th>

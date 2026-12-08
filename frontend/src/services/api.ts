@@ -636,8 +636,13 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify(request),
     })
   },
-  getNoteLinkSnapshot(id: string): Promise<{ updatedAt: string; sourceTypeCode: string; canChange: boolean; linked: NoteLinkCandidateModel[]; candidates: NoteLinkCandidateModel[] }> {
-    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/link-snapshot`, { cache: 'no-store' })
+  getNoteLinkSnapshot(id: string, includeCandidates = true): Promise<{ updatedAt: string; sourceTypeCode: string; canChange: boolean; linked: NoteLinkCandidateModel[]; candidates: NoteLinkCandidateModel[] }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/link-snapshot${includeCandidates ? "" : "?includeCandidates=false"}`, { cache: 'no-store' })
+  },
+  getNoteLinkCandidatePage(id:string,search:string,type:string,status:string,page:number,pageSize:number,signal?:AbortSignal):Promise<{items:NoteLinkCandidateModel[];page:number;pageSize:number;hasMore:boolean}> {
+    const q=new URLSearchParams({search,type,page:String(page),pageSize:String(pageSize)})
+    if(status)q.set('status',status)
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/link-candidates/page?${q}`,{cache:'no-store',signal})
   },
   syncAdminNoteLinks(id: string, expectedUpdatedAt: string, expectedRelatedNoteIds: string[], relatedNoteIds: string[]): Promise<{ id: string; relatedNoteIds: string[]; updatedAt: string; added: number; removed: number; message: string }> {
     return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/links`, {
@@ -654,6 +659,11 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
   searchCreateLinkCandidates(companyId: string, noteTypeId: string, noteNumberSearch: string): Promise<NoteLinkCandidateModel[]> {
     const q = new URLSearchParams({ companyId, noteTypeId, noteNumberSearch })
     return requestJson<NoteLinkCandidateModel[]>(`/api/internal/notes/create-link-candidates?${q}`, { cache: 'no-store' })
+  },
+  getCreateLinkCandidatePage(companyId: string, noteTypeId: string, filters: { noteNumberSearch: string; targetType: string; factoryId: string; status: string; from: string; to: string }, page: number, pageSize: number, signal?: AbortSignal): Promise<{items: NoteLinkCandidateModel[]; page: number; pageSize: number; hasMore: boolean}> {
+    const q = new URLSearchParams({companyId,noteTypeId,page:String(page),pageSize:String(pageSize)})
+    Object.entries(filters).forEach(([key,value])=>{if(value.trim()) q.set(key,value.trim())})
+    return requestJson(`/api/internal/notes/create-link-candidates/page?${q}`, {cache:'no-store',signal})
   },
   getAvailableLinkCandidates(companyId: string, noteTypeId: string, currentNoteId?: string): Promise<NoteLinkCandidateModel[]> {
     const q = new URLSearchParams({ companyId, noteTypeId })
@@ -726,6 +736,33 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     if (!blob.size || blob.size > limit) throw new Error('حجم ملف PDF غير صالح للمعاينة.')
     if (await blob.slice(0, 5).text() !== '%PDF-') throw new Error('محتوى الملف لا يطابق PDF.')
     return new Blob([blob], { type: 'application/pdf' })
+  },
+  async getImagePreview(id: string, attachmentId: string, signal: AbortSignal, invoice = false): Promise<Blob> {
+    const url = invoice
+      ? `/api/internal/notes/${encodeURIComponent(id)}/source/invoices/${encodeURIComponent(attachmentId)}/attachment?preview=true`
+      : `/api/internal/notes/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}?preview=true`
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal })
+    if (!response.ok) {
+      if ([401,403,404].includes(response.status)) throw new Error('المرفق غير متاح أو لا تملك صلاحية الوصول إليه.')
+      if (response.status === 415) throw new Error('الصورة غير صالحة للمعاينة أو نوعها غير مدعوم.')
+      throw new Error('تعذر تحميل الصورة.')
+    }
+    const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() || ''
+    const signatures: Record<string, number[][]> = {
+      'image/png': [[137,80,78,71,13,10,26,10]],
+      'image/jpeg': [[255,216,255]],
+      'image/gif': [[71,73,70,56,55,97],[71,73,70,56,57,97]],
+      'image/bmp': [[66,77]],
+    }
+    const limit = 10 * 1024 * 1024
+    if (!Object.prototype.hasOwnProperty.call(signatures,mime) || Number(response.headers.get('Content-Length')) > limit)
+      throw new Error('نوع المرفق أو حجمه غير صالح للمعاينة.')
+    const blob = await response.blob()
+    if (!blob.size || blob.size > limit) throw new Error('حجم الصورة غير صالح للمعاينة.')
+    const header = new Uint8Array(await blob.slice(0,8).arrayBuffer())
+    if (!signatures[mime].some(signature => signature.every((byte,i)=>header[i]===byte)))
+      throw new Error('محتوى الصورة لا يطابق نوع الملف.')
+    return new Blob([blob], {type:mime})
   },
   uploadAdminAttachment(id: string, expectedUpdatedAt: string, file: File): Promise<{ id: string; updatedAt: string; contentType: string; fileSize: number; message: string }> {
     const form = new FormData()

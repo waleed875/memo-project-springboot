@@ -1,4 +1,7 @@
-﻿import React, { useEffect } from 'react';
+﻿import React, { useEffect, useId, useRef } from 'react';
+
+const openDialogs: symbol[] = [];
+let previousOverflow = '';
 
 interface ModalProps {
   isOpen: boolean;
@@ -15,19 +18,31 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = '2xl',
 }) => {
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) {
+    if (!isOpen) return;
+    const token = Symbol();
+    if (!openDialogs.length) {
+      previousOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
     }
-    return () => {
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
+    openDialogs.push(token);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && openDialogs[openDialogs.length - 1] === token) {
+        e.stopImmediatePropagation();
+        closeRef.current();
+      }
     };
-  }, [isOpen, onClose]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      const index = openDialogs.indexOf(token);
+      if (index >= 0) openDialogs.splice(index, 1);
+      if (!openDialogs.length) document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -42,18 +57,20 @@ export const Modal: React.FC<ModalProps> = ({
   }[maxWidth];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm" dir="rtl">
+    <div className="olive-modal-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm" dir="rtl">
       <div
-        className={`relative w-full ${maxWidthClass} rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl transition-all my-8 max-h-[90vh] flex flex-col`}
+        role="dialog"
+        aria-labelledby={titleId}
+        className={`olive-modal relative w-full ${maxWidthClass} rounded-xl border app-border app-surface shadow-2xl my-8 max-h-[90vh] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-          <h2 className="text-lg font-bold text-slate-100">{title}</h2>
+        <div className="olive-modal-heading flex items-center justify-between border-b app-border px-5 py-3">
+          <h2 id={titleId} className="text-lg font-bold app-text">{title}</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition-colors"
+            className="rounded-lg p-1.5 app-text-muted app-hover transition-colors"
             title="إغلاق"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -63,7 +80,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="overflow-y-auto p-6 flex-1 text-slate-200">
+        <div className="olive-modal-content overflow-y-auto p-5 flex-1 app-text">
           {children}
         </div>
       </div>

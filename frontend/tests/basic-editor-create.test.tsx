@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getProductionLines').mockResolvedValue([])
   vi.spyOn(api, 'getNoteTypeFields').mockResolvedValue([field])
   vi.spyOn(api, 'getAvailableLinkCandidates').mockResolvedValue([])
+  vi.spyOn(api, 'getCreateLinkCandidatePage').mockImplementation(async (_company,_type,_filters,page,pageSize)=>({items:[],page,pageSize,hasMore:false}))
   vi.spyOn(api, 'checkDuplicates').mockResolvedValue([])
   vi.spyOn(api, 'saveNote')
   vi.spyOn(api, 'createBasicNote').mockImplementation(async command => ({ id: command.noteId, message: 'saved' }))
@@ -100,48 +101,79 @@ describe('basic Spring editor creation', () => {
     return callbacks
   }
 
-  it('selects two counterpart memos from successive searches and saves both atomically', async () => {
-    const candidate = (id: string, number: string) => ({
-      noteId: id, noteNumber: number, companyName: 'شركة تجريبية', noteTypeName: 'إخراج',
-      arrivalAt: '2026-11-24', status: 'COMPLETE' as const, isLinked: false, isInvoice: false,
-    })
-    const search = vi.spyOn(api, 'searchCreateLinkCandidates')
-      .mockResolvedValueOnce([candidate('exit-one','81001')])
-      .mockResolvedValueOnce([candidate('exit-two','81002')])
-    const callbacks = await openEditor()
-    await screen.findByText('بند تجريبي')
-    const input = screen.getByRole('textbox', {name: 'البحث عن مذكرة مقابلة'})
-    fireEvent.change(input, {target: {value: '81001'}})
-    await screen.findByRole('option', {name: /81001/})
-    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'), {target: {value: 'exit-one'}})
-    fireEvent.change(input, {target: {value: '81002'}})
-    await screen.findByRole('option', {name: /81002/})
-    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'), {target: {value: 'exit-two'}})
-    expect(screen.getByText(/مذكرة رقم 81001/, {selector: 'span'})).toBeVisible()
-    expect(search).toHaveBeenCalledWith('company','entry','81002')
+  const candidate = (id:string,number:string,noteTypeName='إخراج') => ({
+    noteId:id,noteNumber:number,companyName:'شركة تجريبية',noteTypeName,arrivalAt:'2026-11-24',
+    status:'COMPLETE' as const,isLinked:false,isInvoice:false,
+  })
+  const openPicker=()=>fireEvent.click(screen.getByRole('button',{name:'اختيار المذكرات المقابلة'}))
+  const confirm=(count:number)=>fireEvent.click(screen.getByRole('button',{name:'تأكيد الاختيار ('+count+')'}))
+
+  it('lists eligible counterparts without a number and stages before saving', async () => {
+    vi.mocked(api.getCreateLinkCandidatePage).mockResolvedValue({items:[candidate('exit-initial','81003')],page:1,pageSize:10,hasMore:false})
+    const callbacks=await openEditor()
+    openPicker()
+    fireEvent.click(await screen.findByRole('checkbox',{name:'اختيار مذكرة 81003'}))
+    expect(api.getCreateLinkCandidatePage).toHaveBeenCalledWith('company','entry',expect.objectContaining({noteNumberSearch:''}),1,10,expect.any(AbortSignal))
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+    confirm(1)
+    expect(screen.getByPlaceholderText('أرقام فقط مثال: 1234 أو ٥٦٧٨')).toHaveValue('12345')
     fireEvent.click(draftButton())
-    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    await waitFor(()=>expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-initial']}))
+  })
+
+  it('retains selections across server pages and searches, and saves both atomically',async()=>{
+    vi.mocked(api.getCreateLinkCandidatePage).mockImplementation(async(_company,_type,filters,page,pageSize)=>({
+      items:filters.noteNumberSearch==='81002'||page===2?[candidate('exit-two','81002')]:[candidate('exit-one','81001')],
+      page,pageSize,hasMore:page===1&&!filters.noteNumberSearch,
+    }))
+    const callbacks=await openEditor()
+    openPicker()
+    fireEvent.click(await screen.findByRole('checkbox',{name:'اختيار مذكرة 81001'}))
+    fireEvent.click(screen.getByRole('button',{name:'التالي',exact:true}))
+    fireEvent.click(await screen.findByRole('checkbox',{name:'اختيار مذكرة 81002'}))
+    fireEvent.change(screen.getByRole('textbox',{name:'البحث عن مذكرة مقابلة'}),{target:{value:'81002'}})
+    expect(await screen.findByRole('checkbox',{name:'اختيار مذكرة 81002'})).toBeChecked()
+    expect(screen.getByRole('button',{name:'إزالة مذكرة 81001'})).toBeVisible()
+    confirm(2)
+    fireEvent.click(draftButton())
+    await waitFor(()=>expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
     expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','exit-two']}))
   })
 
-  it('selects an exit and a transfer together when the schema capability is enabled', async () => {
+  it('selects exit and transfer together when capability enabled; Escape cancels only picker',async()=>{
     vi.mocked(api.getNoteLinkCapabilities).mockResolvedValue({transferLinksEnabled:true})
-    const candidate = (id:string, number:string, noteTypeName:string) => ({
-      noteId:id, noteNumber:number, companyName:'شركة تجريبية', noteTypeName,
-      arrivalAt:'2026-11-24',status:'COMPLETE' as const,isLinked:false,isInvoice:false,
-    })
-    vi.spyOn(api,'searchCreateLinkCandidates').mockResolvedValue([
-      candidate('exit-one','81001','إخراج'),candidate('transfer-one','81002','مناقلة'),
-    ])
+    vi.mocked(api.getCreateLinkCandidatePage).mockResolvedValue({items:[candidate('exit-one','81001'),candidate('transfer-one','81002','مناقلة')],page:1,pageSize:10,hasMore:false})
     const callbacks=await openEditor()
     await screen.findByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')
-    fireEvent.change(screen.getByLabelText('البحث عن مذكرة مقابلة'),{target:{value:'810'}})
-    await screen.findByRole('option',{name:/81002.*مناقلة/})
-    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'),{target:{value:'exit-one'}})
-    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'),{target:{value:'transfer-one'}})
+    openPicker()
+    fireEvent.click(await screen.findByRole('checkbox',{name:'اختيار مذكرة 81001'}))
+    fireEvent.keyDown(window,{key:'Escape'})
+    expect(callbacks.onClose).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog',{name:'اختيار المذكرات المقابلة'})).not.toBeInTheDocument()
+    openPicker()
+    const first=await screen.findByRole('checkbox',{name:'اختيار مذكرة 81001'})
+    expect(first).not.toBeChecked()
+    fireEvent.click(first)
+    fireEvent.click(screen.getByRole('checkbox',{name:'اختيار مذكرة 81002'}))
+    confirm(2)
     fireEvent.click(draftButton())
     await waitFor(()=>expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
     expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','transfer-one']}))
+  })
+
+  it('shows denied detail preview without requesting attachments or links',async()=>{
+    vi.mocked(api.getCreateLinkCandidatePage).mockResolvedValue({items:[candidate('other','81004')],page:1,pageSize:10,hasMore:false})
+    vi.spyOn(api,'getNote').mockRejectedValue(new ApiRequestError('forbidden',403,null,null))
+    const attachments=vi.spyOn(api,'getNoteAttachments')
+    const links=vi.spyOn(api,'getNoteLinkSnapshot')
+    await openEditor()
+    openPicker()
+    fireEvent.click(await screen.findByRole('button',{name:'معاينة مذكرة 81004'}))
+    await screen.findByText(/لا تملك صلاحية قراءة التفاصيل/)
+    expect(attachments).not.toHaveBeenCalled()
+    expect(links).not.toHaveBeenCalled()
+    expect(api.createBasicNote).not.toHaveBeenCalled()
   })
 
   it('creates a distinct memo only after explicit selection and save', async () => {

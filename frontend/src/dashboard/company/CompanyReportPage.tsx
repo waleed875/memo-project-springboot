@@ -371,8 +371,10 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
   }), [colors])
 
   return (
-    <div className="app-bg min-h-screen app-text company-report" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+    <div className={"app-bg min-h-screen app-text company-report" + (isDisplayMode ? " display-mode" : " olive-app-shell olive-analytics-shell")} dir={language === 'ar' ? 'rtl' : 'ltr'}>
       <Header
+        sidebar={!isDisplayMode}
+        activeView="reports"
         isConnected={isConnected}
         isLoading={isLoading}
         lastUpdated={lastUpdated}
@@ -382,8 +384,8 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
         organizationName={config?.organizationName}
         subOrganizationName={config?.subOrganizationName}
       />
-      {!isConnected && <OfflineBanner message={t('common.connectionFailed')} />}
-      <main className="company-dashboard-shell">
+      <main className={"company-dashboard-shell" + (isDisplayMode ? "" : " olive-main w-full")}>
+        {!isConnected && <OfflineBanner message={t('common.connectionFailed')} />}
         <section className="company-toolbar app-surface report-toolbar print:hidden" aria-labelledby="company-report-title">
           <div className="company-toolbar-copy">
             <p className="company-eyebrow">{t('report.subtitle')}</p>
@@ -653,7 +655,7 @@ export function CompanyReportPage({ config, onEditConnection }: CompanyReportPag
           </p>
         )}
       </main>
-      <footer className="app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted">{t('app.footer', { yearRange: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}` })}</footer>
+      <footer className={(isDisplayMode ? "" : "olive-footer ") + "app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted"}>{t('app.footer', { yearRange: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}` })}</footer>
     </div>
   )
 }

@@ -228,7 +228,7 @@ export const AdminConsolePage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 p-6 min-h-screen app-bg" dir="rtl">
+    <div className="olive-admin flex flex-col gap-5 app-bg" dir="rtl">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b app-border pb-4">
         <div>
@@ -243,37 +243,28 @@ export const AdminConsolePage: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b app-border pb-1">
+      <div className="olive-admin-tabs" aria-label="أقسام لوحة الإدارة">
         <button
           type="button"
           onClick={() => setActiveTab('users')}
-          className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors border-b-2 ${
-            activeTab === 'users'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/20'
-              : 'border-transparent app-text-muted hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+          aria-pressed={activeTab === 'users'}
+          className="olive-admin-tab"
         >
           المستخدمون والصلاحيات ({users.length})
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('audit')}
-          className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors border-b-2 ${
-            activeTab === 'audit'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/20'
-              : 'border-transparent app-text-muted hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+          aria-pressed={activeTab === 'audit'}
+          className="olive-admin-tab"
         >
           سجل التدقيق والرقابة ({totalLogs})
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('system')}
-          className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors border-b-2 ${
-            activeTab === 'system'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/20'
-              : 'border-transparent app-text-muted hover:text-slate-900 dark:hover:text-slate-200'
-          }`}
+          aria-pressed={activeTab === 'system'}
+          className="olive-admin-tab"
         >
           وضع التشغيل وإعدادات الأمان
         </button>
@@ -298,16 +289,16 @@ export const AdminConsolePage: React.FC = () => {
                   mustChangePassword: false,
                 })
               }
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+              className="px-4 py-2 text-xs font-semibold rounded-lg btn-primary transition-colors"
             >
               + إضافة مستخدم جديد
             </button>
           </div>
 
-          <div className="app-surface rounded-xl border app-border overflow-hidden shadow-sm">
-            <table className="w-full text-right text-sm border-collapse">
+          <div className="app-surface rounded-xl border app-border overflow-x-auto shadow-sm">
+            <table className="olive-data-table w-full text-right text-sm">
               <thead>
-                <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 text-xs font-semibold app-text-muted">
+                <tr className="border-b app-border app-surface-muted text-xs font-semibold app-text-muted">
                   <th className="p-3">اسم المستخدم</th>
                   <th className="p-3">الاسم الكامل</th>
                   <th className="p-3">الدور الوظيفي</th>
@@ -323,11 +314,11 @@ export const AdminConsolePage: React.FC = () => {
                   </tr>
                 ) : (
                   users.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="p-3 font-mono font-bold text-blue-600 dark:text-blue-400">{u.username}</td>
+                    <tr key={u.id} className="app-hover">
+                      <td className="p-3 font-mono font-bold olive-admin-primary">{u.username}</td>
                       <td className="p-3 font-semibold app-text">{u.fullName}</td>
                       <td className="p-3">
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold olive-admin-role border">
                           {u.roleNameAr || u.roleCode}
                         </span>
                       </td>
@@ -400,7 +391,7 @@ export const AdminConsolePage: React.FC = () => {
                 aria-label="نوع العملية"
                 value={filterAction}
                 onChange={(e) => {setLogPage(1);setFilterAction(e.target.value);}}
-                className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
+                className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text "
               >
                 <option value="">جميع أنواع العمليات</option>
                 {actionTypes.map((a) => (
@@ -416,7 +407,7 @@ export const AdminConsolePage: React.FC = () => {
                 value={filterTable}
                 onChange={(e) => {setLogPage(1);setFilterTable(e.target.value);}}
                 placeholder="core.notes, system.users..."
-                className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
+                className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text "
               />
             </div>
             <div>
@@ -458,7 +449,7 @@ export const AdminConsolePage: React.FC = () => {
                   setAuditRetry(n=>n+1);
                 }}
                 disabled={loadingLogs}
-                className="w-full px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                className="w-full px-4 py-2 text-xs font-semibold rounded-lg btn-primary"
               >
                 {loadingLogs ? 'جارٍ البحث...' : 'تحديث سجل التدقيق'}
               </button>
@@ -468,9 +459,9 @@ export const AdminConsolePage: React.FC = () => {
           {lookupError && <p role="alert" className="app-text-muted">تعذر تحميل قوائم الفلاتر. استخدم زر التحديث لإعادة المحاولة.</p>}
           {currentAudit?.error && <p role="alert" className="app-text">{currentAudit.error}</p>}
           <div className="app-surface rounded-xl border app-border overflow-x-auto shadow-sm">
-            <table aria-label="سجل التدقيق والرقابة" className="w-full text-right text-xs border-collapse">
+            <table aria-label="سجل التدقيق والرقابة" className="olive-data-table w-full text-right text-xs">
               <thead>
-                <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 font-semibold app-text-muted">
+                <tr className="border-b app-border app-surface-muted font-semibold app-text-muted">
                   <th className="p-3">التاريخ والوقت</th>
                   <th className="p-3">المستخدم</th>
                   <th className="p-3">نوع الإجراء</th>
@@ -487,7 +478,7 @@ export const AdminConsolePage: React.FC = () => {
                   </tr>
                 ) : (
                   logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                    <tr key={log.id} className="app-hover">
                       <td className="p-3 font-mono text-slate-500 whitespace-nowrap">
                         {log.createdAt ? log.createdAt.replace('T', ' ').slice(0, 19) : '—'}
                       </td>
@@ -547,10 +538,10 @@ export const AdminConsolePage: React.FC = () => {
               يتحكم وضع التشغيل في قدرة المستخدمين على إجراء تعديلات، إنشاء مذكرات، أو قفل النظام في وضع القراءة فقط لأغراض التدقيق أو الصيانة.
             </p>
 
-            <div className="p-4 rounded-xl border app-border bg-slate-50 dark:bg-slate-900/40 flex items-center justify-between">
+            <div className="p-4 rounded-xl border app-border app-surface-muted flex items-center justify-between">
               <div>
                 <span className="text-xs font-semibold app-text-muted block">الوضع الحالي:</span>
-                <span className="text-lg font-bold text-blue-600 dark:text-blue-400">
+                <span className="text-lg font-bold olive-admin-primary">
                   {loadingMode
                     ? 'جارٍ التحقق...'
                     : systemMode === 'SERVER'
@@ -606,7 +597,7 @@ export const AdminConsolePage: React.FC = () => {
               disabled={Boolean(userModal.id)}
               value={userModal.username}
               onChange={(e) => setUserModal({ ...userModal, username: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
+              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text  disabled:opacity-60"
             />
           </div>
 
@@ -617,7 +608,7 @@ export const AdminConsolePage: React.FC = () => {
               required
               value={userModal.fullName}
               onChange={(e) => setUserModal({ ...userModal, fullName: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text "
             />
           </div>
 
@@ -627,7 +618,7 @@ export const AdminConsolePage: React.FC = () => {
               required
               value={userModal.roleId}
               onChange={(e) => setUserModal({ ...userModal, roleId: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text "
             >
               <option value="">-- اختر الدور --</option>
               {roles.map((r) => (
@@ -647,7 +638,7 @@ export const AdminConsolePage: React.FC = () => {
                 value={userModal.password}
                 onChange={(e) => setUserModal({ ...userModal, password: e.target.value })}
                 placeholder="8 محارف على الأقل"
-                className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text "
               />
             </div>
           )}
@@ -691,7 +682,7 @@ export const AdminConsolePage: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60"
+              className="px-5 py-2 text-sm font-semibold rounded-lg btn-primary disabled:opacity-60"
             >
               {submitting ? 'جارٍ الحفظ...' : 'حفظ بيانات المستخدم'}
             </button>
@@ -717,7 +708,7 @@ export const AdminConsolePage: React.FC = () => {
               value={resetModal.newPassword}
               onChange={(e) => setResetModal({ ...resetModal, newPassword: e.target.value })}
               placeholder="8 محارف على الأقل"
-              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text "
             />
           </div>
           <div className="flex justify-end gap-3 pt-3 border-t app-border">

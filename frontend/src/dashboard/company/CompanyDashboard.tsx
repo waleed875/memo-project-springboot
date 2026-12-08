@@ -99,8 +99,10 @@ export function CompanyDashboard({ config, onEditConnection, selectedCompanyId }
   const isDisplayMode = new URLSearchParams(window.location.search).get('display') === '1'
 
   return (
-    <div className={'app-bg min-h-screen app-text company-dashboard' + (isDisplayMode ? ' display-mode' : '')} dir="rtl">
+    <div className={'app-bg min-h-screen app-text company-dashboard' + (isDisplayMode ? ' display-mode' : ' olive-app-shell olive-analytics-shell')} dir="rtl">
       <Header
+        sidebar={!isDisplayMode}
+        activeView="analytics"
         isConnected={isConnected}
         isLoading={isLoading}
         lastUpdated={lastUpdated}
@@ -110,8 +112,8 @@ export function CompanyDashboard({ config, onEditConnection, selectedCompanyId }
         organizationName={config?.organizationName}
         subOrganizationName={config?.subOrganizationName}
       />
-      {!isConnected && <OfflineBanner message={isConnected ? null : t('common.connectionFailed')} />}
-      <main className="company-dashboard-shell">
+      <main className={"company-dashboard-shell" + (isDisplayMode ? "" : " olive-main w-full")}>
+        {!isConnected && <OfflineBanner message={isConnected ? null : t('common.connectionFailed')} />}
         <section className="company-toolbar app-surface" aria-labelledby="company-dashboard-title">
           <div className="company-toolbar-copy">
             <p className="company-eyebrow">{t('company.eyebrow')}</p>
@@ -296,7 +298,7 @@ export function CompanyDashboard({ config, onEditConnection, selectedCompanyId }
           </>
         ) : isLoading ? <SkeletonLoader /> : <DashboardSnapshotError error={snapshotError} onRetry={refreshNow} isLoading={isLoading} />}
       </main>
-      <footer className="app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted">{t('app.footer', { yearRange: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}` })}</footer>
+      <footer className={(isDisplayMode ? "" : "olive-footer ") + "app-surface border-t app-border py-4 text-center text-sm font-bold app-text-muted"}>{t('app.footer', { yearRange: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}` })}</footer>
     </div>
   )
 }
