@@ -46,8 +46,8 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
 
   const handleChangePasswordAndLogin = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (newPassword.length < 8) {
-      setMessage('كلمة المرور الجديدة يجب أن تكون 8 محارف على الأقل.');
+    if (!newPassword.trim() || new TextEncoder().encode(newPassword).length > 72 || newPassword.includes('\0')) {
+      setMessage('أدخل كلمة مرور غير فارغة لا تتجاوز 72 بايت UTF-8.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -111,6 +111,7 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
               <input
                 required
                 maxLength={128}
+                dir="auto"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
@@ -161,7 +162,7 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
                 type="password"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
-                placeholder="8 محارف على الأقل"
+                placeholder="كلمة مرور من اختيارك"
                 className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
                 dir="ltr"
               />

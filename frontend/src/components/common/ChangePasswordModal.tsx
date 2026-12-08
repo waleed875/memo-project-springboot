@@ -22,8 +22,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
     setError(null);
     setSuccess(null);
 
-    if (newPassword.length < 8) {
-      setError('كلمة المرور الجديدة يجب ألا تقل عن 8 محارف.');
+    if (!newPassword.trim() || new TextEncoder().encode(newPassword).length > 72 || newPassword.includes('\0')) {
+      setError('أدخل كلمة مرور غير فارغة لا تتجاوز 72 بايت UTF-8.');
       return;
     }
 
@@ -81,7 +81,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ isOpen
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-300 mb-1">كلمة المرور الجديدة (8 محارف على الأقل)</label>
+          <label className="block text-sm font-medium text-slate-300 mb-1">كلمة المرور الجديدة</label>
           <input
             type="password"
             required
