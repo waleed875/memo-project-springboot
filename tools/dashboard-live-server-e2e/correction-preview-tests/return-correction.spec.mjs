@@ -183,8 +183,30 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       // default, but still within the existing 10 MiB business limit.
       const large = memoFile('large-scan.pdf', pdf('x'.repeat(2 * 1024 * 1024)));
       expect(large.buffer.length).toBeGreaterThan(1024 * 1024);
-      await editor.locator('input[type=file]').setInputFiles(large);
       await captureMemoCreates(view);
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAP0lEQVR4nO3OIQHAIAAAQSDeKqDpX2F+5iUTdwlu7vOMP1m3A19CRagIFaEiVISKUBEqQkWoCBWhIlSEilB5ASqYAUrDe5aOAAAAAElFTkSuQmCC','base64');
+      await editor.locator('input[type=file]').setInputFiles([large, {name:'local-scan.png',mimeType:'image/png',buffer:png}]);
+      const localPane = view.getByRole('region', {name:'معاينة المرفق قبل الحفظ'});
+      await expect(localPane).toBeVisible();
+      await expect(localPane.locator('canvas')).toHaveAttribute('data-pdf-ready','true');
+      await localPane.getByRole('button',{name:'2. local-scan.png',exact:true}).click();
+      const localImage = localPane.getByRole('img',{name:'local-scan.png',exact:true});
+      await expect(localImage).toHaveAttribute('data-image-ready','true');
+      await localPane.getByRole('button',{name:'تدوير الصورة',exact:true}).click();
+      await expect(localImage).toHaveCSS('transform', /matrix/);
+      await localPane.getByRole('button',{name:'توسيع المعاينة',exact:true}).click();
+      await expect(localPane.getByRole('button',{name:'عرض متوازن',exact:true})).toBeVisible();
+      // Remove only the active image; the PDF remains staged and becomes active again.
+      await editor.getByTitle('إلغاء هذا الملف',{exact:true}).nth(1).click();
+      await expect(localPane.locator('canvas')).toHaveAttribute('data-pdf-ready','true');
+      await expect(localImage).toHaveCount(0);
+      expect((await readMemoCreates(view)).commands).toHaveLength(0);
+      await expect(numberInput).toHaveValue(number);
+      await localPane.getByRole('button',{name:'إغلاق المعاينة',exact:true}).click();
+      await expect(localPane).toHaveCount(0);
+      await editor.getByRole('button',{name:'معاينة '+large.name,exact:true}).click();
+      await expect(localPane.locator('canvas')).toHaveAttribute('data-pdf-ready','true');
+      await expect(numberInput).toHaveValue(number);
       const response = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
       await editor.getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
       const saved = await response;
@@ -241,9 +263,18 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
         expect(box.width).toBeGreaterThanOrEqual(44);
       }
       await row.getByRole('button', { name: 'معاينة', exact: true }).click();
-      const preview = view.getByRole('dialog', { name: 'معاينة المرفق: ' + large.name });
+      const detailsDialog = view.getByRole('dialog', { name: 'تفاصيل المذكرة رقم ' + number });
+      const preview = detailsDialog.getByRole('region', { name: 'معاينة المرفق: ' + large.name });
+      const dataPane = detailsDialog.getByRole('region', { name: 'بيانات المذكرة', exact: true });
       await expect(preview).toBeVisible();
-      await preview.getByTitle('إغلاق', { exact: true }).click();
+      await expect(dataPane).toBeVisible();
+      await expect(dataPane.getByText('20/11/2026', {exact:true})).toBeVisible();
+      const dataRect = await dataPane.boundingBox(), previewRect = await preview.boundingBox();
+      if (view.viewportSize().width >= 1024) {
+        expect(previewRect.x + previewRect.width).toBeLessThanOrEqual(dataRect.x + 1);
+      }
+      await preview.getByRole('button', {name:'إغلاق المعاينة',exact:true}).click();
+      await expect(preview).toHaveCount(0);
       await view.getByRole('dialog', { name: 'تفاصيل المذكرة رقم ' + number }).getByTitle('إغلاق', { exact: true }).click();
 
       // Oversized requests still fail before persistence; do not remove the

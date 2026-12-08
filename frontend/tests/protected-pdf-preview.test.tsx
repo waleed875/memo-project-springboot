@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ProtectedPdfPreview } from '../src/pages/memos/ProtectedPdfPreview'
+import { ProtectedPdfPreview, LocalPdfPreview } from '../src/pages/memos/ProtectedPdfPreview'
 import { MemoViewModal } from '../src/pages/memos/MemoViewModal'
 import { AuthProvider } from '../src/context/AuthContext'
 import { api } from '../src/services/api'
@@ -46,6 +46,16 @@ const ready = async (fileName: string) => {
 }
 
 describe('protected PDF.js preview', () => {
+  it('renders an unsaved local PDF without an attachment request', async () => {
+    const request = vi.spyOn(api, 'getPdfPreview')
+    const file = new File(['%PDF-1.4'], 'local.pdf', { type: 'application/pdf' })
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new TextEncoder().encode('%PDF-1.4').buffer })
+    const view = render(<LocalPdfPreview file={file}/>)
+    await ready('local.pdf')
+    expect(request).not.toHaveBeenCalled()
+    view.unmount()
+    expect(mocks.destroy).toHaveBeenCalledTimes(1)
+  })
   it('discards late bytes after switching attachments and destroys the document on close', async () => {
     let finish!: (value: Blob) => void
     const request = vi.spyOn(api, 'getPdfPreview')

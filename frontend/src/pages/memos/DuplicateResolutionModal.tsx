@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 ﻿import React, { useState } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
@@ -109,9 +110,9 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
                       <td className="px-3 py-2 text-slate-300">
                         {dup.factoryName || 'غير محدد'} {dup.productionLineName ? `(${dup.productionLineName})` : ''}
                       </td>
-                      <td className="px-3 py-2 text-slate-400">{dup.writingDate || '-'}</td>
-                      <td className="px-3 py-2">{dup.arrivalAt?.slice(0, 10)}</td>
-                      <td className="px-3 py-2 text-[11px] text-slate-400">{dup.createdAt?.slice(0, 10)}</td>
+                      <td className="px-3 py-2 text-slate-400">{formatShortDate(dup.writingDate)}</td>
+                      <td className="px-3 py-2">{formatShortDate(dup.arrivalAt)}</td>
+                      <td className="px-3 py-2 text-[11px] text-slate-400">{formatShortDate(dup.createdAt)}</td>
                     </tr>
                   );
                 })}
@@ -146,9 +147,9 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
                 {currentNote.factoryName || '-'} {currentNote.productionLineName ? `(${currentNote.productionLineName})` : ''}
               </div>
               <div className="text-slate-400">تاريخ التحرير:</div>
-              <div className="text-slate-200">{currentNote.writingDate || '-'}</div>
+              <div className="text-slate-200">{formatShortDate(currentNote.writingDate)}</div>
               <div className="text-slate-400">تاريخ الورود:</div>
-              <div className="text-slate-200">{currentNote.arrivalAt || '-'}</div>
+              <div className="text-slate-200">{formatShortDate(currentNote.arrivalAt)}</div>
             </div>
 
             {/* Current Attachment Preview if exists */}
@@ -200,9 +201,9 @@ export const DuplicateResolutionModal: React.FC<DuplicateResolutionModalProps> =
                     {selectedDuplicate.factoryName || '-'} {selectedDuplicate.productionLineName ? `(${selectedDuplicate.productionLineName})` : ''}
                   </div>
                   <div className="text-slate-400">تاريخ التحرير:</div>
-                  <div className="text-slate-200">{selectedDuplicate.writingDate || '-'}</div>
+                  <div className="text-slate-200">{formatShortDate(selectedDuplicate.writingDate)}</div>
                   <div className="text-slate-400">تاريخ الورود:</div>
-                  <div className="text-slate-200">{selectedDuplicate.arrivalAt?.slice(0, 10)}</div>
+                  <div className="text-slate-200">{formatShortDate(selectedDuplicate.arrivalAt)}</div>
                 </div>
 
                 <div className="border-t border-amber-500/20 pt-2">

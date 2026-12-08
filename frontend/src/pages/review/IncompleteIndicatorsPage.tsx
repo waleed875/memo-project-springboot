@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -220,7 +221,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
                         <span>{item.fieldName}</span>
                       </span>
                     </td>
-                    <td className="p-3 font-mono text-xs app-text-muted">{item.arrivalAt?.slice(0, 10)}</td>
+                    <td className="p-3 font-mono text-xs app-text-muted">{formatShortDate(item.arrivalAt)}</td>
                     <td className="p-3">
                       <span className={`text-xs px-2.5 py-1 rounded-full border font-medium ${statusBadgeClass(item.status)}`}>
                         {translateStatus(item.status)}

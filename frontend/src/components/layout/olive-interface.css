@@ -222,3 +222,16 @@
 .olive-register-table .memo-register-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:.78rem;font-weight:600;white-space:nowrap;cursor:pointer}
 .olive-register-table .memo-register-action:hover{background:var(--surface-muted)}
 .olive-register-table .memo-register-action:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+/* A single dialog: source document and memo details can be read together. */
+.memo-detail-split{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.memo-preview-pane,.memo-detail-pane{min-width:0;overflow-wrap:anywhere}
+@media(min-width:1024px){
+  .memo-detail-split{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:stretch;height:calc(90vh - 115px);min-height:0}
+  .memo-detail-split>.memo-detail-pane,.memo-detail-split>.memo-preview-pane{overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-color:var(--border) transparent}
+  .memo-detail-split>.memo-detail-pane{padding-inline-end:8px}
+  .memo-detail-split>.memo-detail-pane .grid.lg\\:grid-cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .memo-detail-split>.memo-detail-pane .grid.lg\\:grid-cols-5{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+@media(min-width:1024px){.memo-detail-split.memo-detail-split-wide{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}}

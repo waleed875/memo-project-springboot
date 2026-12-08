@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -336,7 +337,7 @@ export const ReviewQueuePage: React.FC = () => {
                           </td>
                           <td className="p-3 app-text-muted text-xs">{item.noteTypeName}</td>
                           <td className="p-3 font-mono text-xs app-text-muted">
-                            {item.arrivalAt ? item.arrivalAt.slice(0, 10) : '—'}
+                            {formatShortDate(item.arrivalAt)}
                           </td>
                           <td className="p-3">{getStatusBadge(item.status)}</td>
                           <td className="p-3 text-xs">
@@ -450,7 +451,7 @@ export const ReviewQueuePage: React.FC = () => {
                     </div>
                     <div>
                       <span className="app-text-muted block">تاريخ الوصول:</span>
-                      <span className="font-mono app-text">{selectedNote.arrivalAt ? selectedNote.arrivalAt.slice(0, 10) : '—'}</span>
+                      <span className="font-mono app-text">{formatShortDate(selectedNote.arrivalAt)}</span>
                     </div>
                     <div>
                       <span className="app-text-muted block">المدخل:</span>

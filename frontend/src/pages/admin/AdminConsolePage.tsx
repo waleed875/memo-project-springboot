@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../services/format';
 import React, { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
 import { Modal } from '../../components/common/Modal';
@@ -480,7 +481,7 @@ export const AdminConsolePage: React.FC = () => {
                   logs.map((log) => (
                     <tr key={log.id} className="app-hover">
                       <td className="p-3 font-mono text-slate-500 whitespace-nowrap">
-                        {log.createdAt ? log.createdAt.replace('T', ' ').slice(0, 19) : '—'}
+                        {formatDateTime(log.createdAt)}
                       </td>
                       <td className="p-3 font-medium app-text whitespace-nowrap">{log.userName || 'النظام'}</td>
                       <td className="p-3 whitespace-nowrap">

@@ -71,7 +71,7 @@ try{
   const report={users:10,iterations:cfg.iterations,filter:{from:cfg.from,to:cfg.to},visibleMemoCounts:ready.map(c=>({role:c.session.role,total:c.totalCount})),elapsedSeconds,operations};
   console.log(JSON.stringify(report,null,2));
   if(!Object.values(operations).every(v=>v.passed))process.exitCode=1;
-}catch(e){console.error('Load test stopped:',e instanceof Error?e.message:'unknown error');process.exitCode=1;}
+}catch(e){console.error('Load test stopped: check the isolated server, account readiness and fixture visibility. Request details suppressed to avoid leaking credentials.');process.exitCode=1;}
 finally{
   await Promise.allSettled(clients.map(async ctx=>{
     try{const {token}=await get(ctx,'/api/admin/csrf');const r=await ctx.post('/api/admin/logout',{headers:{'X-CSRF-TOKEN':token}});await r.dispose();}catch{}

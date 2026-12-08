@@ -1,3 +1,4 @@
+import { formatShortDate } from '../../services/format';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview';
 import { Modal } from '../../components/common/Modal';
@@ -330,7 +331,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                         <div>{item.companyName}</div>
                         {item.factoryName && <div className="text-[10px] text-slate-400">{item.factoryName}</div>}
                       </td>
-                      <td className="px-3 py-2.5">{item.arrivalAt?.slice(0, 10)}</td>
+                      <td className="px-3 py-2.5">{formatShortDate(item.arrivalAt)}</td>
                       <td className="px-3 py-2.5">{getStatusBadge(item.status)}</td>
                       <td className="px-3 py-2.5 text-center">
                         <div className="inline-flex items-center gap-2">
@@ -454,8 +455,8 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                             {cand.factoryName || 'غير محدد'}
                             {cand.productionLineName && ` - ${cand.productionLineName}`}
                           </td>
-                          <td className="px-3 py-2 text-slate-400">{cand.writingDate?.slice(0, 10) || '-'}</td>
-                          <td className="px-3 py-2">{cand.arrivalAt?.slice(0, 10)}</td>
+                          <td className="px-3 py-2 text-slate-400">{formatShortDate(cand.writingDate)}</td>
+                          <td className="px-3 py-2">{formatShortDate(cand.arrivalAt)}</td>
                           <td className="px-3 py-2">{getStatusBadge(cand.status)}</td>
                           <td className="px-3 py-2 text-center">
                             {(spring || onViewNote) && (
