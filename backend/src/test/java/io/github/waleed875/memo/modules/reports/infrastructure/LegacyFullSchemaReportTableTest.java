@@ -232,7 +232,11 @@ class LegacyFullSchemaReportTableTest {
             assertEquals(0,row.cells().get(1));
             assertNull(row.cells().get(2));
         }
-        assertFalse(new ReportHtmlService().company(excluded).contains("class=\"rate-bar\""));
+        String emptyHtml=new ReportHtmlService().company(excluded);
+        String emptyTiming=emptyHtml.substring(emptyHtml.indexOf("<h2>توزيع التأخير والالتزام الزمني</h2>"),
+            emptyHtml.indexOf("<h2>التطور الشهري</h2>"));
+        assertFalse(emptyTiming.contains("class=\"rate-bar\""));
+        assertTrue(emptyTiming.contains("غير منطبق"));
         assertThrows(MasterDataForbiddenException.class,()->companyReports.read(
             new UserProfile(owner,"entry","Entry","DATA_ENTRY"),filter,null,null,null,null,null,null,null,null));
     }
