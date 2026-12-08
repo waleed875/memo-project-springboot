@@ -4,10 +4,18 @@ on:
     paths:
       - 'tools/dashboard-live-server-e2e/read-load*.mjs'
       - '.github/workflows/performance-harness-ci.yml'
+      - 'deploy/performance/**'
+      - 'deploy/compose.performance.yaml'
+      - 'database/migrations/**'
+      - 'database/spring-migrations/**'
   pull_request:
     paths:
       - 'tools/dashboard-live-server-e2e/read-load*.mjs'
       - '.github/workflows/performance-harness-ci.yml'
+      - 'deploy/performance/**'
+      - 'deploy/compose.performance.yaml'
+      - 'database/migrations/**'
+      - 'database/spring-migrations/**'
 permissions:
   contents: read
 jobs:
@@ -20,3 +28,47 @@ jobs:
           node-version: '22'
       - run: node --check tools/dashboard-live-server-e2e/read-load.mjs
       - run: node --test tools/dashboard-live-server-e2e/read-load-metrics.test.mjs
+  postgres-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Initialize dedicated PostgreSQL sandbox
+        run: |
+          umask 077
+          printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > deploy/.env.performance
+          docker compose -p memo-springboot-performance --env-file deploy/.env.performance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.performance.yaml up --build -d --wait postgres
+      - name: Seed and validate synthetic fixture and replay guard
+        env:
+          MEMO_CONFIRM_ISOLATED_LOAD: 'YES'
+        run: |
+          bash -n deploy/performance/seed.sh
+          bash deploy/performance/seed.sh 1000 "$RUNNER_TEMP/memo-perf-private.json"
+          node --input-type=module - "$RUNNER_TEMP/memo-perf-private.json" <<'JS'
+          import {readFileSync, statSync} from 'node:fs'
+          import assert from 'node:assert/strict'
+          import {validateConfig} from './tools/dashboard-live-server-e2e/read-load-metrics.mjs'
+          const file=process.argv[2]
+          const c=validateConfig(JSON.parse(readFileSync(file,'utf8')))
+          assert.equal(statSync(file).mode & 0o777,0o600)
+          assert.equal(new Set(c.accounts.map(x=>x.password)).size,10)
+          JS
+          if bash deploy/performance/seed.sh 1000 "$RUNNER_TEMP/memo-perf-replay.json"; then
+            echo "Fixture unexpectedly allowed replay" >&2
+            exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/memo-perf-replay.json"
+          compose=(-p memo-springboot-performance --env-file deploy/.env.performance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.performance.yaml)
+          result="$(docker compose "${compose[@]}" exec -T postgres psql -XAt -U memo_preview -d memodb_preview -c "select count(*) from core.notes")"
+          test "$result" = 1000
+      - name: Remove private test credentials and stop ephemeral services
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/memo-perf-private.json" "$RUNNER_TEMP/memo-perf-replay.json"
+          if test -f deploy/.env.performance; then
+            docker compose -p memo-springboot-performance --env-file deploy/.env.performance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.performance.yaml down
+            rm -f deploy/.env.performance
+          fi
