@@ -22,6 +22,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe('memo register read-state', () => {
@@ -132,6 +133,7 @@ describe('memo register read-state', () => {
     ['VIEWER', 'DRAFT', 'test-user', false],
     ['ADMIN', 'APPROVED', 'other-user', true],
   ] as const)('source editor matches write access for %s / %s / %s', async (role, status, owner, writable) => {
+    vi.stubEnv('VITE_MEMO_BACKEND', 'spring')
     vi.spyOn(api, 'getNoteSource').mockResolvedValue(null)
     vi.mocked(api.searchNotes).mockResolvedValue({ ...empty, totalCount: 1, items: [{
       noteId: 'source', noteNumber: '123', noteTypeName: 'إدخال', companyName: 'شركة',
