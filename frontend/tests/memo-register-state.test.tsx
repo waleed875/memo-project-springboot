@@ -121,6 +121,34 @@ describe('memo register read-state', () => {
     expect(screen.getByText('ملاحظة قديمة', { exact: false })).toBeVisible()
   })
 
+  it.each([
+    ['DATA_ENTRY', 'DRAFT', 'test-user', true],
+    ['DATA_ENTRY', 'RETURNED_FOR_CORRECTION', 'test-user', true],
+    ['DATA_ENTRY', 'COMPLETE', 'test-user', false],
+    ['DATA_ENTRY', 'UNDER_REVIEW', 'test-user', false],
+    ['DATA_ENTRY', 'APPROVED', 'test-user', false],
+    ['DATA_ENTRY', 'DRAFT', 'other-user', false],
+    ['REVIEWER', 'DRAFT', 'test-user', false],
+    ['VIEWER', 'DRAFT', 'test-user', false],
+    ['ADMIN', 'APPROVED', 'other-user', true],
+  ] as const)('source editor matches write access for %s / %s / %s', async (role, status, owner, writable) => {
+    vi.spyOn(api, 'getNoteSource').mockResolvedValue(null)
+    vi.mocked(api.searchNotes).mockResolvedValue({ ...empty, totalCount: 1, items: [{
+      noteId: 'source', noteNumber: '123', noteTypeName: 'إدخال', companyName: 'شركة',
+      arrivalAt: '2026-11-24', status, createdBy: owner, createdAt: '2026-11-24T10:00:00',
+      updatedAt: '2026-11-24T11:00:00', totalFields: 1, activeCount: 1, inactiveCount: 0,
+      unknownCount: 0, accuracyPercentage: 100, errorPercentage: 0,
+    }] })
+    renderRole(role)
+    await screen.findByRole('button', { name: '123', exact: true })
+    fireEvent.click(screen.getByTitle('مصدر مذكرة الإدخال (فواتير/إخراج/غنائم)'))
+    await screen.findByRole('heading', { name: 'مصدر مذكرة الإدخال (123)' })
+    await waitFor(() => expect(api.getNoteSource).toHaveBeenCalledWith('source'))
+    const save = screen.queryByRole('button', { name: 'حفظ المصدر', exact: true })
+    if (writable) await waitFor(() => expect(save).toBeEnabled())
+    else expect(save).not.toBeInTheDocument()
+  })
+
   it('retains the creator filter for an administrator', async () => {
     renderRole('ADMIN')
     await screen.findByText('لا توجد مذكرات مطابقة لشروط البحث الحالية.')

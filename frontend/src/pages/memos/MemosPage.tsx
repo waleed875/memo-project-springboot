@@ -706,7 +706,7 @@ export const MemosPage: React.FC = () => {
           }}
           noteId={sourceNote.id}
           noteNumber={sourceNote.number}
-          readOnly={!canEdit}
+          readOnly={spring ? !hasRole('ADMIN') && !notes.some(n => n.noteId === sourceNote.id && canEditOwnDraft(user?.role, user?.id, n)) : !canEdit}
           onOpenLinksModal={() => {
             setIsSourceOpen(false);
             handleOpenLinks(sourceNote.id, sourceNote.number);
