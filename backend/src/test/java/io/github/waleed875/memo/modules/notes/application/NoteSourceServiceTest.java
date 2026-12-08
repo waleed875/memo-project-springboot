@@ -27,6 +27,10 @@ class NoteSourceServiceTest {
         find(UUID id, UUID actor, boolean ownOnly) {
             throw new AssertionError("Never load attachment data to authorize source read");
         }
+        @Override public Optional<io.github.waleed875.memo.modules.notes.domain.NoteDetails>
+        findMetadata(UUID id, UUID actor, boolean ownOnly) {
+            throw new AssertionError("Ownership lookup alone must authorize source read");
+        }
     }
     static class Store implements NoteSourceStore {
         int reads, writes, deletes;

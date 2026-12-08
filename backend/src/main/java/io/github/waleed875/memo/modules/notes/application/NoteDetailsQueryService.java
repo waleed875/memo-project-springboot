@@ -22,6 +22,10 @@ public final class NoteDetailsQueryService {
     }
 
     public Optional<NoteDetails> find(UserProfile actor, UUID noteId) {
+        return find(actor, noteId, true);
+    }
+
+    public Optional<NoteDetails> find(UserProfile actor, UUID noteId, boolean includeAttachmentData) {
         if (actor == null || actor.id() == null || actor.role() == null) {
             throw new UnauthenticatedMasterDataAccess();
         }
@@ -37,6 +41,8 @@ public final class NoteDetailsQueryService {
         if (!policy.canRead(role, actor.id(), ownership.get().createdBy())) {
             throw new NoteAccessDenied();
         }
-        return reader.find(noteId, actor.id(), role == MemoRole.DATA_ENTRY);
+        return includeAttachmentData
+            ? reader.find(noteId, actor.id(), role == MemoRole.DATA_ENTRY)
+            : reader.findMetadata(noteId, actor.id(), role == MemoRole.DATA_ENTRY);
     }
 }
