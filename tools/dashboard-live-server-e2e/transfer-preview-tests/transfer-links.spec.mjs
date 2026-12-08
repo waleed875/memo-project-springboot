@@ -184,5 +184,44 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       expect((await json(page,'/api/notes/'+t)).relatedNoteIds).not.toContain(createdId);
       expect((await json(page,'/api/notes/'+createdId+'/source')).exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
     });
+    await test.step('administrator deletion respects ownership, revision, confirmation and remaining links', async () => {
+      const target = '88064504';
+      const route = '/api/notes/' + t2;
+      const stamp = (await json(page, route)).updatedAt;
+      const url = route + '?expectedUpdatedAt=' + encodeURIComponent(stamp);
+      const ownerToken = (await json(view, '/api/admin/csrf')).token;
+      expect((await view.request.delete(url, { headers: { 'X-CSRF-TOKEN': ownerToken } })).status()).toBe(403);
+      const adminToken = (await json(page, '/api/admin/csrf')).token;
+      const stale = route + '?expectedUpdatedAt=2000-01-01T00%3A00%3A00';
+      expect((await page.request.delete(stale, { headers: { 'X-CSRF-TOKEN': adminToken } })).status()).toBe(409);
+      expect((await json(page, '/api/notes/' + createdId)).relatedNoteIds.sort()).toEqual([x,t2].sort());
+
+      await view.goto('/?view=memos');
+      await view.getByPlaceholder('بحث بالرقم...').fill(target);
+      const ownerRow = view.getByRole('row').filter({ has: view.getByRole('button', { name: target, exact: true }) });
+      await expect(ownerRow).toBeVisible();
+      await expect(ownerRow.getByTitle('حذف المذكرة (مدير النظام)')).toHaveCount(0);
+
+      await page.goto('/?view=memos');
+      await page.getByPlaceholder('بحث بالرقم...').fill(target);
+      const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: target, exact: true }) });
+      const remove = row.getByTitle('حذف المذكرة (مدير النظام)');
+      await expect(remove).toBeVisible();
+      page.once('dialog', dialog => dialog.dismiss());
+      await remove.click();
+      await expect(row).toBeVisible();
+      expect((await json(page, route)).updatedAt).toBe(stamp);
+
+      page.once('dialog', dialog => dialog.accept());
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'DELETE');
+      await remove.click();
+      expect((await response).status()).toBe(200);
+      await expect(row).toHaveCount(0);
+      expect((await page.request.get(route)).status()).toBe(404);
+      expect((await view.request.get(route)).status()).toBe(404);
+      expect((await json(view, '/api/notes/' + createdId)).relatedNoteIds).toEqual([x]);
+      expect((await json(view, '/api/notes/' + createdId + '/source')).exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
+      expect((await json(page, '/api/notes/' + x)).relatedNoteIds).toContain(createdId);
+    });
   } finally { await owner.context.close(); }
 });
