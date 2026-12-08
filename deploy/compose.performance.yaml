@@ -1,0 +1,26 @@
+# Dedicated synthetic performance sandbox. Never combine with compose.acceptance.yaml.
+name: memo-springboot-performance
+services:
+  postgres:
+    volumes: !override
+      - performance_data:/var/lib/postgresql/data
+      - ../database/migrations:/opt/memo-migrations:ro
+      - ../database/spring-migrations/001_review_field_corrections.sql:/docker-entrypoint-initdb.d/10-spring-review-corrections.sql:ro
+      - ./performance/isolated-marker.sql:/docker-entrypoint-initdb.d/20-performance-marker.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U memo_preview -d memodb_preview >/dev/null &&
+          psql -XAt -U memo_preview -d memodb_preview -c "select database_version from system.database_settings where singleton is true and to_regclass('system.memo_performance_fixture_guard') is not null" 2>/dev/null | grep -qx 070
+  memo-api:
+    environment:
+      SPRING_APPLICATION_JSON: '{"memo":{"masterdata":{"writes-enabled":true,"connection-profile-type":"SERVER"}}}'
+    ports: !override
+      - "127.0.0.1:8085:8080"
+  memo-frontend:
+    ports: !override
+      - "127.0.0.1:8086:80"
+volumes:
+  performance_data:
+    name: memo-springboot-performance-data

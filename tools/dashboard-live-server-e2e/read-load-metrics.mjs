@@ -8,9 +8,9 @@ export function summarize(samples, targetMs) {
 
 export function validateConfig(config) {
   const url = new URL(config.baseURL);
-  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.port !== '8084' ||
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !['8084','8086'].includes(url.port) ||
       url.pathname !== '/' || url.search || url.hash || url.username || url.password)
-    throw new Error('Only isolated loopback acceptance frontend on port 8084 is allowed');
+    throw new Error('Only isolated loopback acceptance frontend on port 8084 or dedicated performance port 8086 is allowed');
   if (!Array.isArray(config.accounts) || config.accounts.length!==10 ||
       config.accounts.some(a=>typeof a.username!=='string'||!a.username.trim()||typeof a.password!=='string'||!a.password) ||
       new Set(config.accounts.map(a=>a.username.trim().toLowerCase())).size!==10)
