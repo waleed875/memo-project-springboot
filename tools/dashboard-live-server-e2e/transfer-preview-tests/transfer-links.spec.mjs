@@ -149,14 +149,51 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
         await expect(select.locator('option[value="'+id+'"]')).toHaveCount(1);
         await select.selectOption(id);
       }
-      const response=view.waitForResponse(r=>new URL(r.url()).pathname==='/api/internal/notes'&&r.request().method()==='POST');
-      await view.getByRole('button',{name:'حفظ كمسودة',exact:true}).click();
-      const saved=await response;
-      expect(saved.status(),await saved.text()).toBe(200);
-      createdId=(await saved.json()).id;
-      expect(createdId).toBeTruthy();
-      await expect(view.getByRole('heading',{name:'إدخال مذكرة تدقيق جديدة'})).toHaveCount(0);
-      expect((await json(view,'/api/notes/'+createdId)).relatedNoteIds.sort()).toEqual([x,t].sort());
+      // The actual server commits the note and its links, but the browser loses
+      // the response. Retry the identical command, never create another note.
+      const routePath='/api/internal/notes';
+      const isCreate=request=>new URL(request.url()).pathname===routePath&&request.method()==='POST';
+      const commands=[];
+      const capture=request=>{if(isCreate(request)) commands.push(request.postDataJSON());};
+      view.on('request',capture);
+      let committed;
+      const loseResponse=async route=>{
+        const response=await route.fetch({maxRetries:0});
+        expect(response.status(),await response.text()).toBe(200);
+        committed=await response.json();
+        await route.abort('failed');
+      };
+      await view.route('**/api/internal/notes',loseResponse,{times:1});
+      const save=view.getByRole('button',{name:'حفظ كمسودة',exact:true});
+      try {
+        await save.click();
+        await expect(view.getByText(/نتيجة العملية غير مؤكدة/)).toBeVisible();
+        expect(commands).toHaveLength(1);
+        expect(committed.id).toBe(commands[0].noteId);
+        createdId=committed.id;
+        const detailPath='/api/notes/'+createdId;
+        const original=await json(view,detailPath);
+        expect(original).toMatchObject({id:createdId,status:'DRAFT',createdBy:owner.id});
+        expect(original.relatedNoteIds.sort()).toEqual([x,t].sort());
+        const replay=view.waitForResponse(r=>isCreate(r.request()));
+        await save.click();
+        const saved=await replay;
+        expect(saved.status(),await saved.text()).toBe(200);
+        expect((await saved.json()).id).toBe(createdId);
+        await expect(view.getByRole('heading',{name:'إدخال مذكرة تدقيق جديدة'})).toHaveCount(0);
+        expect(commands).toHaveLength(2);
+        expect(commands[1]).toEqual(commands[0]);
+        const persisted=await json(view,detailPath);
+        expect(persisted.updatedAt).toBe(original.updatedAt);
+        expect(persisted.reviewHistory).toEqual(original.reviewHistory);
+        expect(persisted.relatedNoteIds.sort()).toEqual([x,t].sort());
+        const register=await json(view,'/api/notes?noteNumber='+number+'&pageNumber=1&pageSize=25');
+        expect(register.totalCount).toBe(1);
+        expect(register.items.map(item=>item.noteId)).toEqual([createdId]);
+      } finally {
+        view.off('request',capture);
+        await view.unroute('**/api/internal/notes',loseResponse);
+      }
       const source=await json(view,'/api/notes/'+createdId+'/source');
       expect(source.exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
     });
