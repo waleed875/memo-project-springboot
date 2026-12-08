@@ -655,6 +655,11 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     const q = new URLSearchParams({ companyId, noteTypeId, noteNumberSearch })
     return requestJson<NoteLinkCandidateModel[]>(`/api/internal/notes/create-link-candidates?${q}`, { cache: 'no-store' })
   },
+  getCreateLinkCandidatePage(companyId: string, noteTypeId: string, filters: { noteNumberSearch: string; targetType: string; factoryId: string; status: string; from: string; to: string }, page: number, pageSize: number, signal?: AbortSignal): Promise<{items: NoteLinkCandidateModel[]; page: number; pageSize: number; hasMore: boolean}> {
+    const q = new URLSearchParams({companyId,noteTypeId,page:String(page),pageSize:String(pageSize)})
+    Object.entries(filters).forEach(([key,value])=>{if(value.trim()) q.set(key,value.trim())})
+    return requestJson(`/api/internal/notes/create-link-candidates/page?${q}`, {cache:'no-store',signal})
+  },
   getAvailableLinkCandidates(companyId: string, noteTypeId: string, currentNoteId?: string): Promise<NoteLinkCandidateModel[]> {
     const q = new URLSearchParams({ companyId, noteTypeId })
     if (currentNoteId) q.set('currentNoteId', currentNoteId)

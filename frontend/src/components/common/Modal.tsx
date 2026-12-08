@@ -1,4 +1,7 @@
-﻿import React, { useEffect, useId } from 'react';
+﻿import React, { useEffect, useId, useRef } from 'react';
+
+const openDialogs: symbol[] = [];
+let previousOverflow = '';
 
 interface ModalProps {
   isOpen: boolean;
@@ -16,19 +19,30 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = '2xl',
 }) => {
   const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) {
+    if (!isOpen) return;
+    const token = Symbol();
+    if (!openDialogs.length) {
+      previousOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
     }
-    return () => {
-      document.body.style.overflow = 'unset';
-      window.removeEventListener('keydown', handleKeyDown);
+    openDialogs.push(token);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && openDialogs[openDialogs.length - 1] === token) {
+        e.stopImmediatePropagation();
+        closeRef.current();
+      }
     };
-  }, [isOpen, onClose]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      const index = openDialogs.indexOf(token);
+      if (index >= 0) openDialogs.splice(index, 1);
+      if (!openDialogs.length) document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

@@ -317,6 +317,17 @@ class LegacyFullSchemaNoteCreateParityTest {
         assertTrue(reader.search(other, company, entryType, number).stream().anyMatch(c -> c.noteId().equals(first)));
         assertTrue(reader.search(admin, company, entryType, "").stream().anyMatch(c -> c.noteId().equals(first)));
         assertTrue(reader.search(admin, UUID.randomUUID(), entryType, "").isEmpty());
+        var filters = new io.github.waleed875.memo.modules.notes.application.CreateNoteLinkCandidateReader.Filters("", "EXIT", null, io.github.waleed875.memo.modules.notes.domain.NoteStatus.COMPLETE, ARRIVAL, ARRIVAL);
+        var firstPage=reader.page(admin,company,entryType,filters,1,1);
+        var secondPage=reader.page(admin,company,entryType,filters,2,1);
+        assertEquals(1,firstPage.items().size());
+        assertTrue(firstPage.hasMore());
+        assertEquals(1,secondPage.items().size());
+        assertFalse(secondPage.hasMore());
+        assertNotEquals(firstPage.items().get(0).noteId(),secondPage.items().get(0).noteId());
+        assertTrue(reader.page(other,company,entryType,filters,1,10).items().isEmpty());
+        assertTrue(reader.page(admin,UUID.randomUUID(),entryType,filters,1,10).items().isEmpty());
+        assertThrows(IllegalArgumentException.class,()->reader.page(admin,company,entryType,filters,1,51));
         assertTrue(reader.search(user, UUID.randomUUID(), entryType, number).isEmpty());
         assertTrue(reader.search(user, company, exitType, number).isEmpty());
         var command = command(true, false, List.of(first, second), List.of());

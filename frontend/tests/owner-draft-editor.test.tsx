@@ -78,16 +78,18 @@ describe('owner correction editor', () => {
     vi.spyOn(api,'getNoteLinkSnapshot').mockResolvedValue({
       updatedAt:original.updatedAt,sourceTypeCode:'ENTRY',canChange:false,linked:[],candidates:[],
     })
-    vi.spyOn(api,'searchCreateLinkCandidates').mockResolvedValue([{
+    vi.spyOn(api,'getFactories').mockResolvedValue([])
+    vi.spyOn(api,'getCreateLinkCandidatePage').mockResolvedValue({items:[{
       noteId:'transfer',noteNumber:'81002',companyName:'شركة',noteTypeName:'مناقلة',
       arrivalAt:'2026-11-24',status:'COMPLETE',isLinked:false,isInvoice:false,
-    }])
+    }],page:1,pageSize:10,hasMore:false})
     renderEditor()
     fireEvent.click(await screen.findByRole('button',{name:'تعديل روابط المذكرة'}))
     await screen.findByText('رابط محفوظ existing')
-    fireEvent.change(screen.getByLabelText('البحث عن مذكرة مقابلة للتصحيح'),{target:{value:'81002'}})
-    await screen.findByRole('option',{name:'81002 (مناقلة)'})
-    fireEvent.change(screen.getByLabelText('إضافة مذكرة مقابلة للتصحيح'),{target:{value:'transfer'}})
+    fireEvent.click(screen.getByRole('button',{name:'اختيار المذكرات المقابلة'}))
+    fireEvent.click(await screen.findByRole('checkbox',{name:'اختيار مذكرة 81002'}))
+    expect(api.editOwnerDraft).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button',{name:'تأكيد الاختيار (1)'}))
     fireEvent.click(screen.getByRole('button',{name:'حفظ التصحيحات مؤقتاً'}))
     await waitFor(()=>expect(api.editOwnerDraft).toHaveBeenCalledWith('memo',expect.objectContaining({
       expectedRelatedNoteIds:['existing-link'],relatedNoteIds:['existing-link','transfer'],saveAsDraft:true,

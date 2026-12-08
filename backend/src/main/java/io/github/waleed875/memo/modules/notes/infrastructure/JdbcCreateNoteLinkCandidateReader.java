@@ -35,6 +35,19 @@ public class JdbcCreateNoteLinkCandidateReader implements CreateNoteLinkCandidat
     @Override
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public List<Candidate> search(UUID actorId, UUID companyId, UUID noteTypeId, String noteNumberSearch) {
+        return query(actorId, companyId, noteTypeId, new Filters(noteNumberSearch,"",null,null,null,null), 0, 100);
+    }
+
+    @Override
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public Page page(UUID actorId, UUID companyId, UUID noteTypeId, Filters filters, int page, int pageSize) {
+        if (page < 1 || page > 10000 || pageSize < 1 || pageSize > 50) throw new IllegalArgumentException("invalid page");
+        var rows = query(actorId, companyId, noteTypeId, filters, (page-1)*pageSize, pageSize+1);
+        return new Page(List.copyOf(rows.subList(0,Math.min(pageSize,rows.size()))),page,pageSize,rows.size()>pageSize);
+    }
+
+    private List<Candidate> query(UUID actorId, UUID companyId, UUID noteTypeId, Filters filters, int offset, int limit) {
+        String noteNumberSearch = filters.number();
         var roles = jdbc.queryForList("""
             select r.code from auth.users u join auth.roles r on r.id=u.role_id
             where u.id=:actor and u.is_active and not u.is_deleted and r.is_active
@@ -63,9 +76,18 @@ public class JdbcCreateNoteLinkCandidateReader implements CreateNoteLinkCandidat
               and (:search<>'' or :admin or n.created_by=:actor)
               and (t.code in ('ENTRY','TRANSFER') or not exists(select 1 from core.v_note_links_compat l
                       where l.source_note_id=n.id or l.related_note_id=n.id))
+              and (:target='' or t.code=:target)
+              and (:factory='' or n.factory_id=cast(nullif(:factory,'') as uuid))
+              and (:status='' or cast(n.status as text)=:status)
+              and (:fromDate='' or n.arrival_at>=cast(nullif(:fromDate,'') as date))
+              and (:toDate='' or n.arrival_at<=cast(nullif(:toDate,'') as date))
             order by n.arrival_at desc, n.note_number, n.id
-            limit 100
-            """, Map.of("company",companyId,"type",noteTypeId,"search",normalized,"admin",admin,"actor",actorId,"transfer",TransferLinkCapability.enabled(jdbc.getJdbcOperations())),
+            limit :limit offset :offset
+            """, Map.ofEntries(Map.entry("company",companyId),Map.entry("type",noteTypeId),Map.entry("search",normalized),
+                Map.entry("admin",admin),Map.entry("actor",actorId),Map.entry("transfer",TransferLinkCapability.enabled(jdbc.getJdbcOperations())),
+                Map.entry("target",filters.targetType()==null?"":filters.targetType()),Map.entry("factory",filters.factoryId()==null?"":filters.factoryId().toString()),
+                Map.entry("status",filters.status()==null?"":filters.status().name()),Map.entry("fromDate",filters.from()==null?"":filters.from().toString()),
+                Map.entry("toDate",filters.to()==null?"":filters.to().toString()),Map.entry("limit",limit),Map.entry("offset",offset)),
             (rs,i)->new Candidate(rs.getObject("id",UUID.class),rs.getString("note_number"),
                 rs.getString("company_name"),rs.getString("type_name"),rs.getString("factory_name"),
                 rs.getString("line_name"),rs.getObject("writing_date",LocalDate.class),
