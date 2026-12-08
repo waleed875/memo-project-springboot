@@ -196,7 +196,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold app-text-muted">إجمالي المذكرات المسجلة</span>
-            <span className="text-xl p-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600">📝</span>
+            <span className="text-xl p-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h11l3 3v15H6z M16 3v4h4 M9 11h8 M9 15h8"/></svg></span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold app-text font-mono">
@@ -214,7 +214,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold app-text-muted">المذكرات المعتمدة</span>
-            <span className="text-xl p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600">✅</span>
+            <span className="text-xl p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3h12l3 3v15H5z M8 12l3 3 6-7"/></svg></span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
@@ -232,7 +232,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold app-text-muted">قيد التدقيق والمراجعة</span>
-            <span className="text-xl p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600">🛡️</span>
+            <span className="text-xl p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3h11v11H5z M8 7h5 M8 10h5 M15 17a3 3 0 1 0 6 0 3 3 0 0 0-6 0z M20 20l2 2"/></svg></span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-amber-600 dark:text-amber-400 font-mono">
@@ -250,7 +250,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold app-text-muted">المنشآت الصناعية الفعالة</span>
-            <span className="text-xl p-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600">🏢</span>
+            <span className="text-xl p-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21V10l6 3V7l6 3V3h5v18z M6 17h2 M11 17h2 M16 17h2"/></svg></span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-bold text-purple-600 dark:text-purple-400 font-mono">
