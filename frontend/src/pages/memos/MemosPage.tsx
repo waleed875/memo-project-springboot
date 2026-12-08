@@ -148,6 +148,11 @@ export const MemosPage: React.FC = () => {
   };
 
   const handleReset = () => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('noteNumber')) {
+      url.searchParams.delete('noteNumber');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
     setNoteNumber('');
     setCompanyId('');
     setNoteTypeId('');
