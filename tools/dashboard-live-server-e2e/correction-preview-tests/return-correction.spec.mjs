@@ -7,7 +7,7 @@ import { memoMultipart, memoFile, captureMemoCreates, readMemoCreates, stopMemoC
 // authorized API; this does not replace MEMO-69 browser creation acceptance.
 const baseURL = 'http://127.0.0.1:8081';
 const number = '88064301';
-const general = 'CI correction general reason';
+const general = 'يرجى تصحيح البنود المحددة وفق الملاحظات المرفقة.';
 const guidance = 'CI reviewer field correction';
 const entryRemark = 'CI owner correction remark';
 
@@ -220,7 +220,25 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       const registered = await json(view, '/api/notes?noteNumber=' + number + '&pageNumber=1&pageSize=25');
       expect(registered.totalCount).toBe(1);
       expect(registered.items.map(item => item.noteId)).toEqual([id]);
-      expect(registered.items[0]).toMatchObject({ hasAttachment: true, createdByName: expect.any(String) });
+      expect(registered.items[0]).toMatchObject({ hasAttachment: true, createdByName: 'CI correction DATA_ENTRY' });
+      const registerView = await owner.context.newPage();
+      try {
+        await registerView.goto('/?view=memos&noteNumber=' + number);
+        const row = registerView.getByRole('row').filter({ has: registerView.getByRole('button', { name: number, exact: true }) });
+        await expect(registerView.getByRole('columnheader', { name: 'مدخل البيانات' })).toBeVisible();
+        await expect(row.getByRole('cell', { name: 'CI correction DATA_ENTRY', exact: true })).toBeVisible();
+        for (const label of ['عرض', 'ربط', 'المصدر', 'معاينة']) {
+          const button = row.getByRole('button', { name: label, exact: true });
+          await expect(button).toBeVisible();
+          const box = await button.boundingBox();
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.width).toBeGreaterThanOrEqual(44);
+        }
+        await row.getByRole('button', { name: 'معاينة', exact: true }).click();
+        await expect(registerView.getByRole('heading', { name: 'معاينة المرفق: ' + large.name })).toBeVisible();
+      } finally {
+        await registerView.close();
+      }
 
       // Oversized requests still fail before persistence; do not remove the
       // bounded proxy limit to fix normal scans.
@@ -269,10 +287,11 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
         await expect(row.getByRole('link',{name:'فتح تقرير الشركة'})).toHaveAttribute('href',new RegExp('companyId='+company.id));
       } finally { await queuePage.close(); }
       await reviewer.page.getByRole('button', { name: 'إعادة للتصحيح', exact: true }).click();
-      await reviewer.page.getByLabel('سبب الإعادة (ملاحظة عامة)').fill(general);
+      await expect(reviewer.page.getByLabel('سبب الإعادة (ملاحظة عامة)')).toHaveValue('');
       await reviewer.page.getByRole('checkbox', { name: field.fieldNameAr, exact: true }).check();
       await expect(reviewer.page.getByRole('button', { name: 'تأكيد الإعادة' })).toBeDisabled();
       await reviewer.page.getByLabel('ملاحظة التصحيح — ' + field.fieldNameAr, { exact: true }).fill(guidance);
+      await expect(reviewer.page.getByRole('button', { name: 'تأكيد الإعادة' })).toBeEnabled();
       await reviewer.page.getByRole('button', { name: 'تأكيد الإعادة' }).click();
       await expect.poll(async () => (await details()).status).toBe('RETURNED_FOR_CORRECTION');
       const returned = await details();
