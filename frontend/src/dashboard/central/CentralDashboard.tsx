@@ -26,6 +26,7 @@ import { DashboardSnapshotError } from '../../components/DashboardSnapshotError'
 import { SkeletonLoader } from '../../components/SkeletonLoader'
 import { useDashboardData } from '../../hooks/useDashboardData'
 import { LineErrorsPanel } from '../company/LineErrorsPanel'
+import { UI_FONT_FAMILY } from '../../theme/typography'
 import { useChartTheme } from '../../hooks/useChartTheme'
 import { t, translateStatus } from '../../i18n'
 import { useLanguage } from '../../i18n/LanguageProvider'
@@ -113,7 +114,7 @@ function MiniKpi({ title, value, hint, tone }: { title: string; value: string; h
 }
 
 function chartFont(colors: { text: string }) {
-  return { family: "'Simplified Arabic','Segoe UI',Tahoma,Arial,sans-serif", size: 12, weight: 700 as const, color: colors.text }
+  return { family: UI_FONT_FAMILY, size: 13, weight: 600 as const, color: colors.text }
 }
 
 interface CentralDashboardProps {

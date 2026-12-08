@@ -16,6 +16,8 @@ test('static Nginx security headers do not break frontend or protected API', asy
   expect(index.headers()['content-type']).toContain('text/html');
   expect(index.headers()['cache-control']).toContain('no-cache');
   const html = await index.text();
+  expect(html).not.toContain('fonts.googleapis.com');
+  expect(html).not.toContain('fonts.gstatic.com');
   const script = html.match(/<script[^>]*src="(\/assets\/[^"]+\.js)"/)?.[1];
   expect(script).toBeTruthy();
   const asset = await page.request.get(script);
@@ -37,7 +39,15 @@ test('static Nginx security headers do not break frontend or protected API', asy
   expect(await health.json()).toEqual({ backend: 'UP' });
 
   await page.goto('/?view=admin');
-  await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+  const login = page.getByRole('button', { name: 'تسجيل الدخول', exact: true });
+  await expect(login).toBeVisible();
+  const fonts = await page.evaluate(async () => {
+    const regular = await document.fonts.load('400 15px "ITF Qomra Arabic"', 'اختبار الخط');
+    const bold = await document.fonts.load('600 15px "ITF Qomra Arabic"', 'اختبار الخط');
+    return {regular:regular.some(f=>f.status==='loaded'),bold:bold.some(f=>f.status==='loaded')};
+  });
+  expect(fonts).toEqual({regular:true,bold:true});
+  await expect(login).toHaveCSS('font-family', /ITF Qomra Arabic/);
 });
 
 test('enforced CSP blocks inline scripts in the actual browser', async ({ page }) => {

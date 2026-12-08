@@ -18,6 +18,7 @@ import { Bar, Doughnut, Line } from 'react-chartjs-2'
 import type { DashboardSnapshot, PerformanceItem, StatusDistributionItem } from '../../types/dashboard'
 import { t, translateStatus, indicatorStateLabel } from '../../i18n'
 import { formatChartNumber, formatNumber, formatPercent, formatMonthYear, hasEnoughSample } from '../../services/format'
+import { UI_FONT_FAMILY } from '../../theme/typography'
 import { useChartTheme } from '../../hooks/useChartTheme'
 import type { LegacySectionKey } from './LegacySectionNav'
 
@@ -244,7 +245,7 @@ export function LegacyChartSections({ group, snapshot, compact = false }: Legacy
   const listColor = (index: number) => palette[index % palette.length]
   const minSample = snapshot.minSample
   // 1.2.2: توحيد الخط — Simplified Arabic في كل شارتات الواجهة الرئيسية أيضًا.
-  const fontFamily = "'Simplified Arabic','Segoe UI',Tahoma,Arial,sans-serif"
+  const fontFamily = UI_FONT_FAMILY
 
   const baseScales = useMemo(
     () => ({
