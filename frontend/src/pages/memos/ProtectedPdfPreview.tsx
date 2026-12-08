@@ -8,7 +8,12 @@ export function ProtectedPdfPreview(props: Props) {
   return <PdfContent key={JSON.stringify([props.noteId, props.attachmentId, props.invoice])} {...props} />
 }
 
-function PdfContent({ noteId, attachmentId, fileName, invoice }: Props) {
+// Reuse the bounded PDF.js renderer for files that have not been uploaded.
+export function LocalPdfPreview({ file }: { file: File }) {
+  return <PdfContent noteId="" attachmentId="" fileName={file.name} localFile={file} />
+}
+
+function PdfContent({ noteId, attachmentId, fileName, invoice, localFile }: Props & { localFile?: File }) {
   const [attempt, setAttempt] = useState(0)
   const [document, setDocument] = useState<PdfDocument | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -30,7 +35,7 @@ function PdfContent({ noteId, attachmentId, fileName, invoice }: Props) {
     setPainted(null)
     void (async () => {
       try {
-        const blob = await (invoice ? api.getPdfPreview(noteId, attachmentId, controller.signal, true) : api.getPdfPreview(noteId, attachmentId, controller.signal))
+        const blob = localFile ?? await (invoice ? api.getPdfPreview(noteId, attachmentId, controller.signal, true) : api.getPdfPreview(noteId, attachmentId, controller.signal))
         const data = new Uint8Array(await blob.arrayBuffer())
         const { loadPdf } = await import('../../services/pdfRendering')
         if (controller.signal.aborted) return
@@ -45,7 +50,7 @@ function PdfContent({ noteId, attachmentId, fileName, invoice }: Props) {
       controller.abort()
       if (task) void task.destroy().catch(() => {})
     }
-  }, [noteId, attachmentId, attempt, invoice])
+  }, [noteId, attachmentId, attempt, invoice, localFile])
 
   useEffect(() => {
     if (!document || !canvas.current) return

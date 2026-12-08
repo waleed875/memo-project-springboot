@@ -233,3 +233,5 @@
   .memo-detail-split>.memo-detail-pane .grid.lg\\:grid-cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}
   .memo-detail-split>.memo-detail-pane .grid.lg\\:grid-cols-5{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+@media(min-width:1024px){.memo-detail-split.memo-detail-split-wide{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}}

@@ -183,8 +183,18 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       // default, but still within the existing 10 MiB business limit.
       const large = memoFile('large-scan.pdf', pdf('x'.repeat(2 * 1024 * 1024)));
       expect(large.buffer.length).toBeGreaterThan(1024 * 1024);
-      await editor.locator('input[type=file]').setInputFiles(large);
       await captureMemoCreates(view);
+      await editor.locator('input[type=file]').setInputFiles(large);
+      const localPane = view.getByRole('region', {name:'معاينة المرفق قبل الحفظ'});
+      await expect(localPane).toBeVisible();
+      await expect(localPane.locator('canvas')).toHaveAttribute('data-pdf-ready','true');
+      expect((await readMemoCreates(view)).commands).toHaveLength(0);
+      await expect(numberInput).toHaveValue(number);
+      await localPane.getByRole('button',{name:'إغلاق المعاينة',exact:true}).click();
+      await expect(localPane).toHaveCount(0);
+      await editor.getByRole('button',{name:'معاينة '+large.name,exact:true}).click();
+      await expect(localPane.locator('canvas')).toHaveAttribute('data-pdf-ready','true');
+      await expect(numberInput).toHaveValue(number);
       const response = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
       await editor.getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
       const saved = await response;
