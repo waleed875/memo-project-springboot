@@ -158,3 +158,10 @@
 :root:is([data-theme="light"],[data-theme="ocean"]) .olive-modal-content :is(button,label):is(.bg-emerald-600,.bg-rose-600,.bg-red-600,.bg-amber-600){color:#fff}
 @media(max-width:540px){.olive-modal-overlay{padding:8px}.olive-modal{margin-block:8px;max-height:94dvh}.olive-modal-heading,.olive-modal-content{padding:12px}.olive-modal-content table{min-width:480px}.olive-modal-content{overflow-x:auto}}
 @media print{.olive-modal-overlay{display:none!important}}
+
+.olive-kpi-icon{width:28px;height:28px}
+#root .olive-register-table .olive-data-table{min-width:850px}
+#root .olive-quick-search{min-width:180px}
+.olive-main .olive-data-table td{font-variant-numeric:tabular-nums}
+.olive-modal-content .olive-data-table th{position:sticky;top:0}
+@media(max-width:540px){#root .olive-modal-content table{min-width:480px}#root .olive-quick-search{min-width:0;max-width:none;flex-basis:100%}.olive-kpi-icon{width:23px;height:23px}.olive-home-kpis>div .font-mono{font-size:1.45rem}}
