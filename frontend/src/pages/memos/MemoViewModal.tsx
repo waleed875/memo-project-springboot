@@ -4,6 +4,7 @@ import { ProtectedPdfPreview } from './ProtectedPdfPreview';
 import { AdminNoteIndicatorEditor } from './AdminNoteIndicatorEditor';
 import { AdminApprovedMetadataEditor } from './AdminApprovedMetadataEditor';
 import { AdminAttachmentActions } from './AdminAttachmentActions';
+import { AdminNoteTextEditor } from './AdminNoteTextEditor';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { calculateNoteDelay } from '../../utils/noteDelay';
@@ -673,6 +674,16 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                   return current;
                 }} />}
 
+              {spring && hasRole('ADMIN') && <AdminNoteTextEditor note={note}
+                disabled={loading || actionLoading}
+                onRefresh={async () => {
+                  const current = await api.getNote(note.id);
+                  if (current.id !== note.id || !current.updatedAt) throw new Error('تعذر التحقق من نسخة المذكرة.');
+                  setNote(current);
+                  onStatusChanged?.();
+                  return current;
+                }} />}
+
               {/* Action Buttons Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-800">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1087,7 +1098,7 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
           onClose={() => setShowNoteSourceModal(false)}
           noteId={note.id}
           noteNumber={note.noteNumber}
-          readOnly={spring ? !(hasRole('ADMIN') && note.status !== 'APPROVED') && !canEditOwnDraft(user?.role, user?.id, note) : !canEdit || note.status === 'APPROVED'}
+          readOnly={spring ? !hasRole('ADMIN') && !canEditOwnDraft(user?.role, user?.id, note) : !canEdit || note.status === 'APPROVED'}
           onOpenLinksModal={() => {
             setShowNoteSourceModal(false);
             setShowLinksModal(true);
