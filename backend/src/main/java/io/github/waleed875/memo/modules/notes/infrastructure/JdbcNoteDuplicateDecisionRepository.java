@@ -11,6 +11,7 @@ import java.sql.Types;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -25,17 +26,19 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcNoteDuplicateDecisionRepository implements NoteDuplicateDecisionRepository {
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
     private final NamedParameterJdbcTemplate named;
     public JdbcNoteDuplicateDecisionRepository(
-        JdbcTemplate jdbc, NamedParameterJdbcTemplate named
+        JdbcTemplate jdbc, NamedParameterJdbcTemplate named, MasterDataWriteGate gate
     ) {
-        this.jdbc = jdbc;
+        this.jdbc = jdbc; this.gate = gate;
         this.named = named;
     }
 
     @Override
     @Transactional
     public void record(NoteDuplicateDecisionCommand command, UUID actorId) {
+        gate.requireWritable();
         if (command == null || command.classification() == null
             || command.classification() == NoteDuplicateClassification.COMPANY_DUPLICATE_NUMBER
             || command.matchedNoteId() == null || command.companyId() == null

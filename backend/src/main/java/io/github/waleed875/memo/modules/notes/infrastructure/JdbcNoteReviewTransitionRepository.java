@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,14 +37,16 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
                                     LocalDate writingDate, LocalDate arrivalAt) {}
 
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcNoteReviewTransitionRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public JdbcNoteReviewTransitionRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) {
+        this.jdbc = jdbc; this.gate = gate;
     }
 
     @Override
     @Transactional
     public void start(UUID noteId, UUID actorId, LocalDateTime expectedUpdatedAt) {
+        gate.requireWritable();
         requireActiveRole(actorId, false);
         State prior = lock(noteId, expectedUpdatedAt);
         if (actorId.equals(prior.createdBy()) || prior.reviewerId() != null
@@ -68,6 +71,7 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
     @Transactional
     public void returnForCorrection(UUID noteId, UUID actorId, String reason,
                                     LocalDateTime expectedUpdatedAt) {
+        gate.requireWritable();
         returnLocked(noteId, actorId, reason, expectedUpdatedAt, null);
     }
 
@@ -75,6 +79,7 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
     @Transactional
     public void returnWithFieldCorrections(UUID noteId, UUID actorId,
         ReviewCorrectionRequest correction, LocalDateTime expectedUpdatedAt) {
+        gate.requireWritable();
         if (correction == null || expectedUpdatedAt == null) {
             throw new NoteSaveValidationException("بيانات التصحيح ونسخة المذكرة مطلوبتان.");
         }
@@ -134,6 +139,7 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
     @Override
     @Transactional
     public void release(UUID noteId, UUID actorId, String reason) {
+        gate.requireWritable();
         requireActiveRole(actorId, true);
         State prior = lock(noteId, null);
         if (!"UNDER_REVIEW".equals(prior.status())) {
@@ -154,6 +160,7 @@ public class JdbcNoteReviewTransitionRepository implements NoteReviewTransitionR
     @Override
     @Transactional
     public void approve(UUID noteId, UUID actorId, LocalDateTime expectedUpdatedAt) {
+        gate.requireWritable();
         requireActiveRole(actorId, false);
         State before = lock(noteId, expectedUpdatedAt);
         // Security decisions happen before loading indicator values, but the

@@ -2,6 +2,7 @@ package io.github.waleed875.memo.modules.reports.infrastructure;
 
 import io.github.waleed875.memo.modules.reports.application.*;
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -13,7 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcReportIdentityStore implements ReportIdentityStore {
     private final JdbcTemplate jdbc;
-    public JdbcReportIdentityStore(JdbcTemplate jdbc) { this.jdbc=jdbc; }
+    private final MasterDataWriteGate gate;
+    public JdbcReportIdentityStore(JdbcTemplate jdbc, MasterDataWriteGate gate) { this.jdbc=jdbc; this.gate=gate; }
 
     private void requireLiveRole(UUID actor,boolean write) {
         var roles=jdbc.query("""
@@ -50,6 +52,7 @@ public class JdbcReportIdentityStore implements ReportIdentityStore {
     }
     @Override @Transactional
     public ReportIdentity save(UUID actor,ReportIdentity identity) {
+        gate.requireWritable();
         requireLiveRole(actor,true);
         // Also serializes the rare missing-singleton case among Spring writers.
         jdbc.query("select pg_advisory_xact_lock(750043)",(rs,row)->rs.getObject(1));

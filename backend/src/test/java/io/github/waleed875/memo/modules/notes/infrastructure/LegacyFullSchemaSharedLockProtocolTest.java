@@ -47,10 +47,11 @@ class LegacyFullSchemaSharedLockProtocolTest {
                 System.getenv("PGPORT") + "/" + System.getenv("PGDATABASE"),
             System.getenv("PGUSER"), System.getenv("PGPASSWORD"));
         jdbc = new JdbcTemplate(ds);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         manager = new JdbcTransactionManager(ds);
         var proxy = new TransactionProxyFactoryBean();
         proxy.setTarget(new JdbcAdminNoteLinkSyncRepository(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(manager);
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteLinkSyncRepository.class});

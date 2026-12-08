@@ -32,7 +32,8 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.POST, "/api/admin/users", "/api/admin/users/{id}/reset-password").permitAll()
             .requestMatchers(HttpMethod.PUT, "/api/admin/users/{id}").permitAll()
             // The controller enforces a DB-validated ADMIN session before any SQL.
-            .requestMatchers(HttpMethod.GET, "/api/system/health", "/api/admin/system-status").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/admin/system-mode").permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/system/health", "/api/admin/system-status", "/api/admin/audit-logs", "/api/admin/audit-actions", "/api/admin/system-mode").permitAll()
             // Public at the filter boundary only: MasterDataQueryService
             // performs application-level session authorization before any SQL.
             .requestMatchers(HttpMethod.GET,
@@ -105,7 +106,7 @@ public class SecurityConfiguration {
                 "/api/internal/notes/{id}/admin/attachments/{attachmentId}",
                 "/api/internal/notes/{id}/owner/attachments/{attachmentId}").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/internal/notes/{id}/link-snapshot").permitAll()
-            .requestMatchers(HttpMethod.GET, "/api/internal/notes/create-link-candidates").permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/internal/notes/create-link-candidates", "/api/internal/notes/link-capabilities").permitAll()
             .requestMatchers(HttpMethod.PUT,
                 "/api/internal/notes/{id}/admin/links").permitAll()
             .requestMatchers(HttpMethod.DELETE, "/api/notes/{id}").permitAll()

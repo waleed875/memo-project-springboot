@@ -69,8 +69,9 @@ class AdminNoteTextEditPostgresIT {
         jdbc.update("insert into core.companies(id, name) values (?, 'Company')", COMPANY);
         jdbc.update("insert into core.note_types(id, code, name_ar) values (?, 'ENTRY', 'Entry')", TYPE);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteTextEditRepository(jdbc));
+        proxy.setTarget(new JdbcAdminNoteTextEditRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteTextEditRepository.class});
@@ -151,5 +152,17 @@ class AdminNoteTextEditPostgresIT {
         assertEquals("before", jdbc.queryForObject("select notes from core.notes where id = ?", String.class, id));
         assertEquals("DRAFT", status(id));
         assertEquals(0, count(id));
+    }
+
+    @Test void textEditRechecksModeAndPreservesRevisionAndAudit() {
+        UUID id=note("APPROVED");
+        var command=command(id);
+        var before=version(id);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.updateText(command,ADMIN));
+        assertEquals(before,version(id));
+        assertEquals("before",jdbc.queryForObject("select notes from core.notes where id=?",String.class,id));
+        assertEquals(0,count(id));
     }
 }

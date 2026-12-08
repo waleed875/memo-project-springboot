@@ -60,7 +60,7 @@ class NoteDefinitionWritePostgresIT {
             .execute(ds);
         jdbc = new JdbcTemplate(ds);
         var factory = new TransactionProxyFactoryBean();
-        factory.setTarget(new JdbcNoteDefinitionWriter(jdbc));
+        factory.setTarget(new JdbcNoteDefinitionWriter(jdbc, new JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         factory.setTransactionManager(new JdbcTransactionManager(ds));
         factory.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         factory.setProxyInterfaces(new Class<?>[]{NoteDefinitionWriter.class});
@@ -79,6 +79,7 @@ class NoteDefinitionWritePostgresIT {
 
     @BeforeEach
     void reset() {
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         jdbc.update("delete from audit.logs");
         jdbc.update("delete from core.note_field_values");
         jdbc.update("delete from core.note_type_fields");
@@ -215,5 +216,18 @@ class NoteDefinitionWritePostgresIT {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test void definitionWritesRecheckModeWithinTransaction() {
+        var saved = writer.save(definition(null, null, "GUARD", "Field", true), ACTOR);
+        long before = jdbc.queryForObject("select count(*) from audit.logs", Long.class);
+        new JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class,
+            () -> writer.save(definition(null, null, "BLOCKED", "Blocked", true), ACTOR));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class,
+            () -> writer.deactivate(saved.id(), ACTOR));
+        assertEquals(before, jdbc.queryForObject("select count(*) from audit.logs", Long.class));
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select is_active from core.note_type_fields where id=?", Boolean.class, saved.id()));
     }
 }

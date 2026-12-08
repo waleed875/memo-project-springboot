@@ -49,6 +49,7 @@ public final class SystemStatusController {
         String database = "UNAVAILABLE";
         String version = null;
         String migrations = "UNKNOWN";
+        String versionRelation = "UNKNOWN";
         try {
             jdbc.queryForObject("select 1", Integer.class);
             database = "CONNECTED";
@@ -57,7 +58,15 @@ public final class SystemStatusController {
                     "select database_version from system.database_settings where singleton = true",
                     String.class
                 );
-                migrations = EXPECTED_SCHEMA.equals(version) ? "CURRENT" : "REQUIRES_REVIEW";
+                // Legacy migration identifiers are three decimal digits, not application releases.
+                // Never echo malformed settings (including arbitrary database text).
+                if (version != null && version.matches("[0-9]{3}")) {
+                    int comparison = version.compareTo(EXPECTED_SCHEMA);
+                    versionRelation = comparison == 0 ? "MATCHING" : comparison < 0 ? "OLDER" : "NEWER";
+                    migrations = comparison == 0 ? "CURRENT" : "REQUIRES_REVIEW";
+                } else {
+                    version = null;
+                }
             } catch (DataAccessException ignored) {
                 // A reachable database may still lack the expected migration metadata.
             }
@@ -66,7 +75,7 @@ public final class SystemStatusController {
         }
 
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .body(new StatusResponse("UP", database, version, EXPECTED_SCHEMA, migrations));
+            .body(new StatusResponse("UP", database, version, EXPECTED_SCHEMA, migrations, versionRelation));
     }
 
     @ExceptionHandler(DataAccessException.class)
@@ -80,6 +89,7 @@ public final class SystemStatusController {
         String database,
         String databaseVersion,
         String expectedDatabaseVersion,
-        String migrations
+        String migrations,
+        String versionRelation
     ) {}
 }

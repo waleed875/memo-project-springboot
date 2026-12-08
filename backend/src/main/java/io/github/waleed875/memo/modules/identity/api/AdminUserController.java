@@ -97,6 +97,12 @@ public final class AdminUserController {
             .body(Map.of("message", ex.getMessage()));
     }
 
+    @ExceptionHandler(io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class)
+    ResponseEntity<Map<String, String>> readOnly(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+            .body(Map.of("message", ex.getMessage()));
+    }
+
     @ExceptionHandler(DuplicateAdminUsername.class)
     ResponseEntity<Map<String, String>> conflict() {
         return ResponseEntity.status(HttpStatus.CONFLICT)

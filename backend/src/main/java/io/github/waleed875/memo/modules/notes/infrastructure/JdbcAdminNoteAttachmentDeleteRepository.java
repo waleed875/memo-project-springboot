@@ -7,6 +7,7 @@ import io.github.waleed875.memo.modules.notes.application.NoteDraftEditConflict;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,9 +35,11 @@ public class JdbcAdminNoteAttachmentDeleteRepository
     private record Primary(String fileName, String contentType, byte[] bytes) {}
 
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcAdminNoteAttachmentDeleteRepository(JdbcTemplate jdbc) {
+    public JdbcAdminNoteAttachmentDeleteRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
     }
 
     @Override
@@ -44,6 +47,7 @@ public class JdbcAdminNoteAttachmentDeleteRepository
     public DeleteResult delete(
         UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt, UUID actorId
     ) {
+        gate.requireWritable();
         requireActiveAdmin(actorId);
         return deleteLocked(noteId, attachmentId, expectedUpdatedAt, actorId);
     }
@@ -51,6 +55,7 @@ public class JdbcAdminNoteAttachmentDeleteRepository
     @Override
     @Transactional
     public DeleteResult deleteOwned(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt, UUID actorId) {
+        gate.requireWritable();
         OwnerAttachmentWriteGuard.require(jdbc, noteId, actorId);
         return deleteLocked(noteId, attachmentId, expectedUpdatedAt, actorId);
     }

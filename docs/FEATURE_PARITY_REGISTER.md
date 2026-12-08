@@ -10,7 +10,7 @@
 |---|---|---|
 | `/api/auth/**` و`/api/admin/login/session` | Verified (preview login/session/rotation/invalidation); Partial overall | #72 browser lifecycle؛ logout المحلي الصريح والأمن الإنتاجي #83 |
 | `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B merged PR #71: HTTP/DB edit/reset, session invalidation and last-admin protection tested; concurrency verified and merged PR #90; real browser lifecycle verified and merged PR #89 (run 46843167238); role/screen read acceptance completed in #72; production security #83 |
-| `/api/admin/audit-logs`, `/audit-actions`, `/system-mode` | Gap | 77 |
+| `/api/admin/audit-logs`, `/audit-actions`, `/system-mode` | Partial — implemented in PR #129; HTTP/DB acceptance, final CI pending | #81 / MEMO-77؛ source-derived audit acceptance and synthetic volume check; production performance and live C# differential pending |
 | `/api/master/**` | Verified preview reads and non-admin write rejection (PR #98); Partial writes | #77؛ قبول CRUD والحقول كاملاً |
 | `GET /api/notes`, `/{id}` | Verified preview reads (PR #94) | #73؛ اكتمال رحلة الإنشاء والتعديل |
 | `POST/PUT /api/notes` | Internal only / legacy denied | 69؛ React SaveNote contract |
@@ -31,3 +31,9 @@
 | Docker/CI/Portainer | Preview CI works; production not deployed | 79–82 |
 
 **لا توسم أي خانة Verified قبل اختبار الواجهة وقاعدة البيانات في نطاقها المحدد.** نجاح القراءة لا يعني قبول الكتابة. جميع الأدلة المرحلية في مصفوفة القبول، والتحقق النهائي لنفس SHA في #72. بيئة Windows المحلية والإنتاج غير معتمدتين من CI.
+
+### MEMO-77 — حدود المطابقة
+
+- سجل التدقيق يعيد المعرفات الكبيرة كنص لمنع فقدان الدقة في JavaScript. البحث في الوصف حرفي (بما فيه `%` و`_`) خلافاً لأنماط `ILIKE` القديمة، ويقبل غياب حدود التاريخ بدلاً من نطاق إلزامي، ويضيف مرشح الجدول.
+- مقارنة المخطط الكامل مشتقة من اختبار C# الأصلي، وليست تشغيل خدمة C# ومقارنة مخرجاتها مباشرة. اختبار 100 ألف سجل اصطناعي يقيس صحة الصفحات ويسجل الزمن؛ لا يُعد اعتماداً لأداء الإنتاج.
+- وضع القراءة فقط يخص معاملات Spring Boot، ولا يمنع أدوات الصيانة والكتابة الخارجية. لا يُفعّل التبديل في الإعدادات المحلية؛ يعيد المدير التفعيل في بيئة الخادم المصرح لها فقط.

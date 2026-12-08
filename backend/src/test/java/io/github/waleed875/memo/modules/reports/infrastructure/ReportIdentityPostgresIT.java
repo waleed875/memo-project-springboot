@@ -27,6 +27,7 @@ class ReportIdentityPostgresIT {
     private JdbcTemplate jdbc;
     private ReportCenterService service;
     private ReportIdentityStore store;
+    private MasterDataWriteGate gate;
     private final UUID admin=UUID.randomUUID(),entry=UUID.randomUUID();
     private UserProfile actor(UUID id,String role) { return new UserProfile(id,"test","Test",role); }
 
@@ -43,14 +44,16 @@ class ReportIdentityPostgresIT {
         UUID ar=UUID.randomUUID(),er=UUID.randomUUID();
         jdbc.update("insert into auth.roles(id,code,name_ar) values (?,'ADMIN','Admin'),(?,'DATA_ENTRY','Entry')",ar,er);
         jdbc.update("insert into auth.users(id,username,password_hash,full_name,role_id) values (?,'admin','x','Admin',?),(?,'entry','x','Entry',?)",admin,ar,entry,er);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
+        gate=new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc,true,"SERVER");
         var proxy=new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcReportIdentityStore(jdbc));
+        proxy.setTarget(new JdbcReportIdentityStore(jdbc,gate));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{ReportIdentityStore.class});
         proxy.afterPropertiesSet();
         store=(ReportIdentityStore)proxy.getObject();
-        service=new ReportCenterService(store,()->{});
+        service=new ReportCenterService(store,gate);
     }
 
     private ReportIdentity edited(ReportIdentity original,String city) {
@@ -87,5 +90,21 @@ class ReportIdentityPostgresIT {
         assertThrows(org.springframework.dao.DataAccessException.class,()->service.save(actor,edited(before,"دمشق")));
         assertEquals(before,service.read(actor));
         assertEquals(0L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
+    }
+
+    @Test void storeRechecksModeWithinTransactionAfterSuccessfulPreflight() {
+        var actor=actor(admin,"ADMIN");
+        var before=service.read(actor);
+        gate.requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        try {
+            assertThrows(MasterDataReadOnlyException.class,()->store.save(admin,edited(before,"حلب")));
+            assertEquals(before,service.read(actor));
+            assertEquals(0L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
+        } finally {
+            jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
+        }
+        assertEquals("حلب",service.save(actor,edited(before,"حلب")).defaultCity());
+        assertEquals(1L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
     }
 }

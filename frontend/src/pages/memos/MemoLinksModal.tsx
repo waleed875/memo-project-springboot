@@ -42,7 +42,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
   const generation = useRef(0);
   const writeLock = useRef(false);
   const editable = allowChanges && (!spring || snapshot?.canChange === true);
-  const isMultiSelect = spring ? snapshot?.sourceTypeCode === 'ENTRY' :
+  const isMultiSelect = spring ? (snapshot?.sourceTypeCode === 'ENTRY' || snapshot?.sourceTypeCode === 'TRANSFER') :
     candidates.some((c) => c.noteTypeName.includes('إخراج') || c.noteTypeName.toUpperCase().includes('EXIT')) ||
     linkedNotes.some((l) => l.noteTypeName.includes('إخراج') || l.noteTypeName.toUpperCase().includes('EXIT'));
 
@@ -209,7 +209,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
         {/* Instructions banner matching desktop FrmNoteLinks */}
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300 leading-relaxed">
           {editable
-            ? '💡 اختر مذكرة أو أكثر من قائمة المذكرات المقابلة (إدخال/إخراج) لنفس الشركة ثم اضغط «ربط المذكرات المحددة». يمكن ربط مذكرة الإدخال بأكثر من مذكرة إخراج في آن واحد مهما كانت حالتهما، بما في ذلك المذكرات المعتمدة.'
+            ? (spring ? '💡 اختر المذكرات المقابلة المتاحة لنفس الشركة ثم احفظ الربط. يحدد الخادم الأنواع المسموحة، بما فيها المناقلة عند تفعيلها.' : '💡 اختر مذكرة أو أكثر من قائمة المذكرات المقابلة (إدخال/إخراج) لنفس الشركة ثم اضغط «ربط المذكرات المحددة». يمكن ربط مذكرة الإدخال بأكثر من مذكرة إخراج في آن واحد مهما كانت حالتهما، بما في ذلك المذكرات المعتمدة.')
             : '💡 تعرض هذه النافذة المذكرات المقابلة المرتبطة بهذه المذكرة في النظام.'}
         </div>
 

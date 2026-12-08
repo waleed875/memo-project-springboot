@@ -56,8 +56,9 @@ class LegacyFullSchemaReviewAuditParityTest {
             System.getenv("PGPORT") + "/" + System.getenv("PGDATABASE"),
             System.getenv("PGUSER"), System.getenv("PGPASSWORD"));
         jdbc = new JdbcTemplate(ds);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc));
+        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteReviewTransitionRepository.class});
@@ -289,7 +290,7 @@ class LegacyFullSchemaReviewAuditParityTest {
         var ds = jdbc.getDataSource();
         var proxy = new TransactionProxyFactoryBean();
         proxy.setTarget(new JdbcNoteDraftEditRepository(jdbc,
-            new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(ds)));
+            new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteDraftEditRepository.class});
