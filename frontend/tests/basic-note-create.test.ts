@@ -128,6 +128,26 @@ describe('restricted basic note create', () => {
     expect(new Headers(init.headers).has('Content-Type')).toBe(false)
     expect(new Headers(init.headers).get('X-CSRF-TOKEN')).toBe('test-csrf')
   })
+  it.each(['<html>413 Request Entity Too Large</html>', '{"message":"Payload Too Large"}'])('recognizes a definitive upload size rejection without a dashboard error', async body => {
+    const { command } = prepareBasicCreate(input(), null)
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => {
+      if (url === '/api/admin/csrf') return new Response(JSON.stringify({ token: 'test-csrf' }))
+      return new Response(body, { status: 413 })
+    }))
+    await expect(api.createBasicNote(command, [defaultFile])).rejects.toMatchObject({
+      status: 413, kind: 'http', code: 'request_too_large',
+    })
+  })
+  it('retains ambiguity and reports HTTP status for an HTML gateway failure', async () => {
+    const { command } = prepareBasicCreate(input(), null)
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => {
+      if (url === '/api/admin/csrf') return new Response(JSON.stringify({ token: 'test-csrf' }))
+      return new Response('<html>Bad Gateway</html>', { status: 502 })
+    }))
+    await expect(api.createBasicNote(command, [defaultFile])).rejects.toMatchObject({
+      status: 502, kind: 'invalid-json', message: expect.stringContaining('502'),
+    })
+  })
   it('uses the authenticated CSRF-protected internal route and validates returned identity', async () => {
     const { command } = prepareBasicCreate(input(), null)
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {

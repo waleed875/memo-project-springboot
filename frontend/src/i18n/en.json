@@ -9,6 +9,8 @@
   "app.unknownStatus": "Unknown",
   "app.unknownClassification": "Unclassified",
   "app.noData": "No data yet",
+  "common.requestTooLarge": "The request exceeds the server size limit. Reduce attachment sizes and try again.",
+  "common.invalidServerResponse": "The server returned an invalid response (HTTP {status}).",
   "common.requestFailed": "Request failed ({status})",
   "common.connectionFailed": "Could not reach the server",
   "snapshot.failedTitle": "Dashboard data could not be loaded",

@@ -9,6 +9,8 @@
   "app.unknownStatus": "غير معروف",
   "app.unknownClassification": "غير مصنف",
   "app.noData": "لا توجد بيانات بعد",
+  "common.requestTooLarge": "حجم الطلب يتجاوز الحد المسموح به لدى الخادم. قلّل حجم المرفقات ثم أعد المحاولة.",
+  "common.invalidServerResponse": "استجابة الخادم غير صالحة (HTTP {status}).",
   "common.requestFailed": "فشل الطلب ({status})",
   "common.connectionFailed": "تعذر الاتصال بالخادم",
   "snapshot.failedTitle": "تعذر تحميل بيانات لوحة المؤشرات",
