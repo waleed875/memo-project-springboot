@@ -92,12 +92,12 @@ async function verifySystemStatus(ownerPage, role) {
           // connection credentials or internal diagnostics.
           expect(await detailsResponse.json()).toEqual({
             backend: 'UP', database: 'CONNECTED', databaseVersion: '070',
-            expectedDatabaseVersion: '070', migrations: 'CURRENT',
+            expectedDatabaseVersion: '070', migrations: 'CURRENT', versionRelation: 'MATCHING',
           });
           await expect(field('قاعدة البيانات')).toHaveText('متصلة');
           await expect(field('إصدار قاعدة البيانات')).toHaveText('070');
           await expect(field('إصدار المخطط المتوقع')).toHaveText('070');
-          await expect(field('الترحيلات')).toHaveText('مكتملة');
+          await expect(field('الترحيلات')).toHaveText('الإصدار مطابق');
         } else {
           // Chromium DevTools may not retain a body for empty 401/403
           // responses. Check the actual browser response status above and
