@@ -92,3 +92,15 @@
 @media(max-width:900px){.olive-app-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto 1fr auto;grid-template-areas:"notice" "sidebar" "top" "main" "footer"}.olive-sidebar{position:static;height:auto;padding:8px 12px;border-inline-end:0;border-bottom:1px solid var(--border)}.olive-sidebar-brand{flex-direction:row;justify-content:center;gap:10px;margin:0 0 6px;padding:0 0 6px}.olive-sidebar-brand img{width:38px;height:32px}.olive-sidebar-brand small{display:none}.olive-nav-items{flex-direction:row;overflow-x:auto}.olive-nav-link{flex:0 0 auto;width:auto;white-space:nowrap;padding:8px}.olive-main{padding:12px}.olive-kpis,.olive-dashboard-filters,.olive-register .olive-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){.olive-chart-grid,.olive-dashboard-filters{grid-template-columns:1fr}.olive-chart-grid>section:last-child{grid-column:auto}.olive-kpis{gap:8px}.olive-kpi strong{font-size:1.4rem}.olive-kpi svg{width:30px;height:30px}.olive-register .olive-filter-grid{grid-template-columns:1fr}.olive-topbar{padding:8px 12px}}
 @media print{.olive-app-shell{display:block;min-height:0}.olive-sidebar,.olive-topbar,.olive-footer,.olive-readonly{display:none!important}.olive-main{padding:0;max-width:none}}
+
+.olive-topbar-date{font-size:.75rem;color:var(--text-muted);white-space:nowrap}
+.olive-home-kpis>div{padding:14px;border-radius:10px}
+.olive-home-kpis>div .font-mono{font-family:inherit;font-variant-numeric:tabular-nums}
+.olive-home-kpis>div>div:first-child>span:last-child{padding:5px;border-radius:7px}
+:root[data-theme="light"] .olive-home :is(.text-blue-600,.text-purple-600,.text-cyan-600){color:var(--primary)}
+:root[data-theme="light"] .olive-home :is(.bg-blue-50,.bg-purple-50,.bg-cyan-50){background:var(--surface-muted)}
+:root[data-theme="light"] .olive-home .text-emerald-600{color:var(--success)}
+:root[data-theme="light"] .olive-home .text-amber-600{color:var(--warning)}
+:root[data-theme="light"] .olive-home .olive-data-table tbody tr:hover{background:var(--surface-muted)}
+:root[data-theme="light"] .olive-topbar .text-blue-600{color:var(--primary)}
+@media(max-width:540px){.olive-topbar-date{flex-basis:100%}}
