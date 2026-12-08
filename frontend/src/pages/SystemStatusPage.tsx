@@ -6,6 +6,7 @@ type AdminStatus = {
   databaseVersion: string | null
   expectedDatabaseVersion: string
   migrations: 'CURRENT' | 'REQUIRES_REVIEW' | 'UNKNOWN'
+  versionRelation?: 'MATCHING' | 'OLDER' | 'NEWER' | 'UNKNOWN'
 }
 
 export function SystemStatusPage({ onClose }: { onClose: () => void }) {
@@ -63,16 +64,18 @@ export function SystemStatusPage({ onClose }: { onClose: () => void }) {
         <p className="mt-2 text-sm app-text-muted">يُدار اتصال PostgreSQL من خادم Spring Boot وDocker، وليس من المتصفح. لا تُعرض بيانات الاتصال السرية هنا.</p>
         <dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {field('الخادم الخلفي', backend === 'UP' ? 'متصل' : backend === 'DOWN' ? 'غير متاح' : 'جارٍ الفحص')}
-          {field('قاعدة البيانات', detailState === 'READY' ? (details?.database === 'CONNECTED' ? 'متصلة' : 'غير متاحة') : 'يتطلب صلاحية المدير')}
+          {field('قاعدة البيانات', detailState === 'READY' ? (details?.database === 'CONNECTED' ? 'متصلة' : 'غير متاحة') : detailState === 'CHECKING' ? 'جارٍ الفحص' : detailState === 'UNAVAILABLE' ? 'تعذر التحقق' : 'يتطلب صلاحية المدير')}
           {field('إصدار قاعدة البيانات', detailState === 'READY' ? (details?.databaseVersion ?? 'غير معروف') : '—')}
           {field('إصدار المخطط المتوقع', detailState === 'READY' ? (details?.expectedDatabaseVersion ?? '—') : '—')}
-          {field('الترحيلات', detailState === 'READY' ? (details?.migrations === 'CURRENT' ? 'مكتملة' : details?.migrations === 'REQUIRES_REVIEW' ? 'تحتاج مراجعة' : 'غير معروفة') : '—')}
+          {field('الترحيلات', detailState === 'READY' ? (details?.versionRelation === 'OLDER' ? 'المخطط أقدم من المطلوب' : details?.versionRelation === 'NEWER' ? 'المخطط أحدث من المدعوم' : details?.migrations === 'CURRENT' ? 'الإصدار مطابق' : details?.migrations === 'REQUIRES_REVIEW' ? 'تحتاج مراجعة' : 'غير معروفة') : '—')}
         </dl>
+        {detailState === 'READY' && details?.versionRelation === 'OLDER' && <p role="status" className="mt-5 text-sm app-text-muted">إصدار المخطط أقدم من المتوقع. راجع خطة الترحيل وخذ نسخة احتياطية قبل تطبيق التحديثات من الخادم.</p>}
+        {detailState === 'READY' && details?.versionRelation === 'NEWER' && <p role="status" className="mt-5 text-sm app-text-muted">إصدار المخطط أحدث من المتوقع. لا تنفذ ترحيلاً عكسياً تلقائياً؛ تحقق من إصدار التطبيق وتوافقه.</p>}
         {detailState === 'LOGIN_REQUIRED' && <p className="mt-5 text-sm app-text-muted">سجّل الدخول بصلاحية مدير النظام لعرض حالة قاعدة البيانات والترحيلات.</p>}
         {detailState === 'FORBIDDEN' && <p className="mt-5 text-sm app-text-muted">هذه المعلومات متاحة لمدير النظام فقط.</p>}
         {detailState === 'UNAVAILABLE' && <p className="mt-5 text-sm app-text-muted">تعذر قراءة حالة قاعدة البيانات حاليًا. تحقق من تشغيل Spring Boot وPostgreSQL.</p>}
         <div className="mt-7 flex flex-wrap gap-3">
-          <button type="button" onClick={() => void refresh()} className="btn-primary rounded-lg px-4 py-2 text-sm font-semibold">تحديث الحالة</button>
+          <button type="button" onClick={() => void refresh()} disabled={detailState === 'CHECKING'} className="btn-primary disabled:opacity-60 rounded-lg px-4 py-2 text-sm font-semibold">تحديث الحالة</button>
           <button type="button" onClick={onClose} className="rounded-lg border app-border px-4 py-2 text-sm font-semibold app-text">العودة</button>
         </div>
       </section>
