@@ -23,10 +23,15 @@ def read(path):
         raise ValueError("Empty fingerprint")
     return rows
 
+def comparable(key, value):
+    if key[0] == 'constraint' and value is not None and len(value) == 2:
+        return value[:1]  # second field is optional raw diagnostic text only
+    return value
+
 def compare(source, target):
     a, b = read(source), read(target)
     changes = [(key, "missing" if key not in b else "unexpected" if key not in a else "different")
-               for key in sorted(a.keys() | b.keys()) if a.get(key) != b.get(key)]
+               for key in sorted(a.keys() | b.keys()) if comparable(key, a.get(key)) != comparable(key, b.get(key))]
     if changes:
         print(f"Fingerprint comparison failed: {len(changes)} object(s) differ.", file=sys.stderr)
         for key, status in changes[:30]:

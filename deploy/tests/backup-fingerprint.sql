@@ -29,11 +29,27 @@ SELECT 'large_object_metadata',count(*),coalesce(md5(string_agg(oid::text,',' OR
 FROM pg_catalog.pg_largeobject_metadata;
 -- Compare schema contracts too, not only stored values. OIDs and ownership
 -- deliberately excluded because the target is a newly initialized cluster.
-SELECT 'constraint',n.nspname,c.relname,k.conname,md5(pg_get_constraintdef(k.oid,false)),
-       case when :'ci_schema_diagnostics' = 'on' and k.contype='c' then replace(encode(convert_to(pg_get_constraintdef(k.oid,false),'UTF8'),'base64'),E'\n','') else '' end
-FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
-ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C",k.conname COLLATE "C";
+-- pg_dump/restore may rewrite a varchar[] -> text[] cast as individual
+-- varchar -> text casts on constant array elements. Recognize ONLY the exact
+-- scalar membership forms observed in the nine legacy CHECK constraints.
+-- Keep column, literal values, order, and all other definitions unchanged.
+WITH constraints AS (
+  SELECT k.*,n.nspname,c.relname,pg_get_constraintdef(k.oid,false) AS definition
+  FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+)
+SELECT 'constraint',nspname,relname,conname,md5((CASE
+  WHEN definition ~ $membership$^CHECK \(\(\(([a-z_][a-z_0-9]*)\)::text = ANY \(\(ARRAY\[('[A-Za-z0-9_]+'::character varying(?:, '[A-Za-z0-9_]+'::character varying)*)\]\)::text\[\]\)\)\)$membership$
+    THEN 'varchar-membership-v1:' || regexp_replace(definition,$membership$^CHECK \(\(\(([a-z_][a-z_0-9]*)\)::text = ANY \(\(ARRAY\[('[A-Za-z0-9_]+'::character varying(?:, '[A-Za-z0-9_]+'::character varying)*)\]\)::text\[\]\)\)\)$membership$,$replacement$\1|\2$replacement$)
+  WHEN definition ~ $membership$^CHECK \(\(\(([a-z_][a-z_0-9]*)\)::text = ANY \(ARRAY\[(\('[A-Za-z0-9_]+'::character varying\)::text(?:, \('[A-Za-z0-9_]+'::character varying\)::text)*)\]\)\)\)$membership$
+    THEN 'varchar-membership-v1:' || regexp_replace(
+        regexp_replace(definition,$membership$^CHECK \(\(\(([a-z_][a-z_0-9]*)\)::text = ANY \(ARRAY\[(\('[A-Za-z0-9_]+'::character varying\)::text(?:, \('[A-Za-z0-9_]+'::character varying\)::text)*)\]\)\)\)$membership$,$replacement$\1|\2$replacement$),
+        $item$\(('[A-Za-z0-9_]+'::character varying)\)::text$item$,$replacement$\1$replacement$,'g')
+  ELSE 'exact-v1:' || definition
+END) || ':' || convalidated::text || ':' || connoinherit::text),
+       case when :'ci_schema_diagnostics' = 'on' and contype='c' then replace(encode(convert_to(definition,'UTF8'),'base64'),E'\n','') else '' end
+FROM constraints
+ORDER BY nspname COLLATE "C",relname COLLATE "C",conname COLLATE "C";
 SELECT 'index',n.nspname,c.relname,md5(pg_get_indexdef(c.oid))
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE c.relkind='i' AND n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'

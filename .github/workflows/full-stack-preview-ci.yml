@@ -413,6 +413,7 @@ jobs:
           files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
           db=(docker compose "${files[@]}" exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
           test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = memodb_preview:memo_preview
+          test "$("${db[@]}" < deploy/tests/check-backup-constraint-canonicalization.sql)" = t
           # Freeze the synthetic source after all browser tests. No production data.
           docker compose "${files[@]}" stop memo-api
           # The invoice lifecycle removes its invoice; add one explicit archival
