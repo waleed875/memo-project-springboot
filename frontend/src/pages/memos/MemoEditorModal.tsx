@@ -192,7 +192,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     return () => { active = false; };
   }, [isOpen, noteTypeId, basicCreate, lookupRetry]);
 
-  // New-note searches are bounded by number, not a bulk list of other users' notes.
+  // Initial candidates are bounded and role-scoped by the server; search by number remains available.
   useEffect(() => {
     if (!basicCreate) return;
     setLinkCandidates([]);
@@ -209,7 +209,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     setLinkSearchError(false);
     setLinkSearchBusy(false);
     const type = noteTypes.find(t => t.id === noteTypeId)?.code;
-    if (!isOpen || !companyId || !noteTypeId || isLoot || !(['ENTRY','EXIT'].includes(type ?? '') || (transferLinksEnabled && type === 'TRANSFER')) || !linkFilterQuery.trim()) return;
+    if (!isOpen || !companyId || !noteTypeId || isLoot || !(['ENTRY','EXIT'].includes(type ?? '') || (transferLinksEnabled && type === 'TRANSFER'))) return;
     setLinkSearchBusy(true);
     const timer = setTimeout(async () => {
       try {
@@ -971,7 +971,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                       </span>
                     </label>
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-teal-400 font-semibold">({linkCandidates.length} متاحة)</span>
+                      <span className="text-[11px] text-teal-400 font-semibold">({basicCreate && linkSearchBusy ? "جارٍ التحميل" : basicCreate && linkSearchError ? "تعذر التحميل" : `${linkCandidates.length} نتيجة`})</span>
                       {noteId && (
                         <button
                           type="button"
@@ -1035,7 +1035,8 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                     )}
                     {basicCreate && linkSearchBusy && <p role="status" className="text-xs app-text-muted">جارٍ البحث عن المذكرات المقابلة...</p>}
                     {basicCreate && linkSearchError && <div role="alert" className="text-xs app-text">تعذر البحث عن المذكرات المقابلة. <button type="button" onClick={() => setLinkSearchRetry(n => n+1)}>إعادة البحث</button></div>}
-                    {basicCreate && !linkSearchBusy && !linkSearchError && linkFilterQuery.trim() && linkCandidates.length === 0 && <p className="text-xs app-text-muted">لا توجد مذكرات مقابلة مطابقة.</p>}
+                    {basicCreate && !linkSearchBusy && !linkSearchError && linkCandidates.length === 0 && <p className="text-xs app-text-muted">{linkFilterQuery.trim() ? 'لا توجد مذكرات مقابلة مطابقة.' : 'لا توجد مذكرات متاحة في القائمة الأولية. ابحث برقم المذكرة المقابلة.'}</p>}
+                    {basicCreate && !linkSearchBusy && !linkSearchError && !linkFilterQuery.trim() && <p className="text-xs app-text-muted">تُعرض أحدث 100 نتيجة متاحة حسب صلاحياتك. يمكنك البحث بالرقم عن مذكرات أخرى.</p>}
                     <select
                       aria-label="اختيار المذكرة المقابلة"
                       disabled={basicCreate && (linkSearchBusy || linkSearchError)}

@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getProductionLines').mockResolvedValue([])
   vi.spyOn(api, 'getNoteTypeFields').mockResolvedValue([field])
   vi.spyOn(api, 'getAvailableLinkCandidates').mockResolvedValue([])
+  vi.spyOn(api, 'searchCreateLinkCandidates').mockResolvedValue([])
   vi.spyOn(api, 'checkDuplicates').mockResolvedValue([])
   vi.spyOn(api, 'saveNote')
   vi.spyOn(api, 'createBasicNote').mockImplementation(async command => ({ id: command.noteId, message: 'saved' }))
@@ -100,14 +101,27 @@ describe('basic Spring editor creation', () => {
     return callbacks
   }
 
+  it('lists eligible counterparts immediately after company and type selection without entering a number', async () => {
+    vi.mocked(api.searchCreateLinkCandidates).mockResolvedValue([{
+      noteId: 'exit-initial', noteNumber: '81003', companyName: 'شركة تجريبية', noteTypeName: 'إخراج',
+      arrivalAt: '2026-11-24', status: 'COMPLETE', isLinked: false, isInvoice: false,
+    }])
+    const callbacks = await openEditor()
+    await screen.findByRole('option', { name: /81003/ })
+    expect(api.searchCreateLinkCandidates).toHaveBeenCalledWith('company','entry','')
+    fireEvent.change(screen.getByLabelText('اختيار المذكرة المقابلة'), { target: {value:'exit-initial'} })
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-initial']}))
+  })
+
   it('selects two counterpart memos from successive searches and saves both atomically', async () => {
     const candidate = (id: string, number: string) => ({
       noteId: id, noteNumber: number, companyName: 'شركة تجريبية', noteTypeName: 'إخراج',
       arrivalAt: '2026-11-24', status: 'COMPLETE' as const, isLinked: false, isInvoice: false,
     })
     const search = vi.spyOn(api, 'searchCreateLinkCandidates')
-      .mockResolvedValueOnce([candidate('exit-one','81001')])
-      .mockResolvedValueOnce([candidate('exit-two','81002')])
+      .mockImplementation(async (_company, _type, query) => query === '81001' ? [candidate('exit-one','81001')] : query === '81002' ? [candidate('exit-two','81002')] : [])
     const callbacks = await openEditor()
     await screen.findByText('بند تجريبي')
     const input = screen.getByRole('textbox', {name: 'البحث عن مذكرة مقابلة'})
