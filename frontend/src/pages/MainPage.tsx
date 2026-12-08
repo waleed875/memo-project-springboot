@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import SyrianLogo from '../assets/Syrian_logo_icon_gold.svg';
+import { OliveDashboardAnalytics } from '../components/layout/OliveDashboardAnalytics';
 import { normalizeNoteStatus, type NoteDetailsModel } from '../types/memo';
 import type { ActiveNavView } from '../components/layout/AppLayout';
 import { MemoEditorModal } from './memos/MemoEditorModal';
@@ -127,20 +127,12 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
   }).format(new Date());
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-[1600px] mx-auto min-h-screen" dir="rtl">
+    <div className="olive-dashboard olive-home max-w-[1900px] mx-auto" dir="rtl">
       {/* Welcome Hero Banner */}
-      <section className="app-surface rounded-2xl border app-border p-6 shadow-sm relative overflow-hidden">
+      <section className="olive-heading relative overflow-hidden py-2">
         <div className="absolute top-0 left-0 w-48 h-full bg-gradient-to-r from-amber-500/5 to-transparent pointer-events-none" />
         <div className="flex flex-wrap items-center justify-between gap-6 relative z-10">
           <div className="flex items-center gap-4 min-w-0">
-            <div className="shrink-0 h-16 w-16 flex items-center justify-center p-2 rounded-2xl border border-amber-400/40 bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-transparent shadow-sm">
-              <img
-                src={SyrianLogo}
-                alt="الشعار الرسمي"
-                className="h-full w-full object-contain"
-                onError={(e) => { e.currentTarget.src = '/brand/Syrian_logo_icon_gold.svg'; }}
-              />
-            </div>
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-amber-700 dark:text-amber-400 tracking-wide">الجمهورية العربية السورية</span>
@@ -148,7 +140,8 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
                   الإصدار 2.0.2
                 </span>
               </div>
-              <h1 className="text-2xl font-bold app-text mt-1">نظام تدقيق المذكرات والرقابة والتفتيش الصناعي</h1>
+              <h1 className="text-2xl font-bold app-text mt-1">لوحة المعلومات</h1>
+              <h2 className="text-xs app-text-muted">نظام تدقيق المذكرات والرقابة والتفتيش الصناعي</h2>
               <p className="text-xs app-text-muted mt-1">
                 مرحباً بك، <strong className="app-text font-bold">{user?.fullName || user?.username}</strong> ({getRoleArabicName(role)}) — اليوم هو {todayStr}
               </p>
@@ -193,8 +186,9 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         </p>
       )}
 
+      <h2 className="text-sm font-bold app-text">ملخص المذكرات العام</h2>
       {/* Summary KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="olive-kpis olive-home-kpis">
         {/* Card 1: Total Memos */}
         <div
           onClick={() => onNavigate('memos')}
@@ -266,6 +260,73 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           </div>
           {canOpenMaster && <p className="mt-2 text-[11px] text-purple-600 dark:text-purple-400 group-hover:underline">إدارة البيانات الأساسية ←</p>}
         </div>
+      </section>
+
+      {isAdmin && import.meta.env.VITE_MEMO_BACKEND === 'spring' && <OliveDashboardAnalytics />}
+
+      {/* Recent Activity Mini-Feed */}
+      <section className="olive-panel space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-lg">🕒</span>
+            <h3 className="text-sm font-bold app-text">أحدث مذكرات التفتيش المسجلة بالنظام</h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('memos')}
+            className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
+          >
+            عرض الكل ({loading ? '—' : stats.totalMemos ?? '—'}) ←
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="p-8 text-center app-text-muted text-xs">جارٍ تحميل المذكرات الأخيرة...</div>
+        ) : stats.totalMemos === null ? (
+          <div className="p-8 text-center app-text-muted text-xs">تعذر تحميل المذكرات الأخيرة.</div>
+        ) : recentNotes.length === 0 ? (
+          <div className="p-8 text-center app-text-muted text-xs">لا توجد مذكرات مسجلة بعد.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="olive-data-table">
+              <thead>
+                <tr className="border-b app-border bg-slate-50/50 dark:bg-slate-900/50 text-slate-500 font-semibold">
+                  <th className="p-3">رقم المذكرة</th>
+                  <th className="p-3">نوع المذكرة</th>
+                  <th className="p-3">الشركة / المعمل</th>
+                  <th className="p-3">تاريخ الوصول</th>
+                  <th className="p-3">الحالة</th>
+                  <th className="p-3 text-center">الإجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y app-border">
+                {recentNotes.map((note) => (
+                  <tr key={note.noteId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="p-3 font-mono font-bold text-blue-600 dark:text-blue-400">{note.noteNumber}</td>
+                    <td className="p-3 font-medium app-text">{note.noteTypeName}</td>
+                    <td className="p-3 app-text-muted">
+                      <span>{note.companyName}</span>
+                      {note.factoryName && <span className="text-[11px] block text-slate-400">{note.factoryName}</span>}
+                    </td>
+                    <td className="p-3 font-mono text-[11px] app-text-muted">
+                      {new Date(note.arrivalAt).toLocaleDateString('ar-SY')}
+                    </td>
+                    <td className="p-3">{getStatusBadge(note.status)}</td>
+                    <td className="p-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('memos')}
+                        className="px-3 py-1 rounded-lg border app-border app-surface-muted app-hover app-text text-[11px] font-semibold"
+                      >
+                        معاينة
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {/* Core Action Navigation Grid */}
@@ -425,71 +486,6 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
             </div>
           </div>}
         </div>
-      </section>
-
-      {/* Recent Activity Mini-Feed */}
-      <section className="app-surface rounded-2xl border app-border p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-lg">🕒</span>
-            <h3 className="text-sm font-bold app-text">أحدث مذكرات التفتيش المسجلة بالنظام</h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('memos')}
-            className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
-          >
-            عرض الكل ({loading ? '—' : stats.totalMemos ?? '—'}) ←
-          </button>
-        </div>
-
-        {loading ? (
-          <div className="p-8 text-center app-text-muted text-xs">جارٍ تحميل المذكرات الأخيرة...</div>
-        ) : stats.totalMemos === null ? (
-          <div className="p-8 text-center app-text-muted text-xs">تعذر تحميل المذكرات الأخيرة.</div>
-        ) : recentNotes.length === 0 ? (
-          <div className="p-8 text-center app-text-muted text-xs">لا توجد مذكرات مسجلة بعد.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs border-collapse">
-              <thead>
-                <tr className="border-b app-border bg-slate-50/50 dark:bg-slate-900/50 text-slate-500 font-semibold">
-                  <th className="p-3">رقم المذكرة</th>
-                  <th className="p-3">نوع المذكرة</th>
-                  <th className="p-3">الشركة / المعمل</th>
-                  <th className="p-3">تاريخ الوصول</th>
-                  <th className="p-3">الحالة</th>
-                  <th className="p-3 text-center">الإجراء</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y app-border">
-                {recentNotes.map((note) => (
-                  <tr key={note.noteId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="p-3 font-mono font-bold text-blue-600 dark:text-blue-400">{note.noteNumber}</td>
-                    <td className="p-3 font-medium app-text">{note.noteTypeName}</td>
-                    <td className="p-3 app-text-muted">
-                      <span>{note.companyName}</span>
-                      {note.factoryName && <span className="text-[11px] block text-slate-400">{note.factoryName}</span>}
-                    </td>
-                    <td className="p-3 font-mono text-[11px] app-text-muted">
-                      {new Date(note.arrivalAt).toLocaleDateString('ar-SY')}
-                    </td>
-                    <td className="p-3">{getStatusBadge(note.status)}</td>
-                    <td className="p-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('memos')}
-                        className="px-3 py-1 rounded-lg border app-border app-surface-muted app-hover app-text text-[11px] font-semibold"
-                      >
-                        معاينة
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </section>
 
       {/* New Memo Modal */}
