@@ -247,6 +247,70 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await expect(owner.page.getByText(guidance, { exact: false })).toBeVisible();
       expect((await details()).reviewHistory.find(h => h.action === 'RETURN_FOR_CORRECTION').fieldCorrections[0].remark).toBe(guidance);
     });
+
+    await test.step('reviewer finds and completes an unreviewed field in the real indicator queue', async () => {
+      const queueNumber = '88064302';
+      const queueId = randomUUID();
+      const route = '/api/notes/incomplete-indicators';
+      await post(owner.page, '/api/internal/notes', {
+        operationId: randomUUID(), noteId: queueId,
+        candidate: {
+          noteNumber: queueNumber, companyId: company.id, noteTypeId: type.id,
+          writingDate: '2026-11-20', arrivalAt: '2026-11-24',
+          saveAsDraft: true, markAllIndicatorsCorrect: false,
+          fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: f.fieldId === field.fieldId ? 'Unreviewed' : 'Correct' })),
+        },
+        notes: 'CI incomplete indicator fixture', relatedNoteIds: [], duplicateResolution: null,
+      });
+      const before = await json(owner.page, '/api/notes/' + queueId);
+      expect(before.status).toBe('DRAFT');
+      const searchRoute = route + '?pageNumber=1&pageSize=1&search=' + queueNumber;
+      const found = await json(reviewer.page, searchRoute);
+      expect(found).toMatchObject({ totalCount: 1, totalPages: 1, items: [{
+        noteId: queueId, fieldId: field.fieldId, noteNumber: queueNumber, currentValue: 'Unreviewed',
+        updatedAt: before.updatedAt, incompleteFieldCount: 1, queueTotalCount: 1,
+      }] });
+      expect((await owner.page.request.get(searchRoute)).status()).toBe(403);
+      const command = { noteId: queueId, fieldId: field.fieldId, value: 2,
+        expectedUpdatedAt: before.updatedAt, reason: 'CI indicator completion reason' };
+      const ownerToken = (await json(owner.page, '/api/admin/csrf')).token;
+      expect((await owner.page.request.post(route + '/complete', {
+        headers: { 'X-CSRF-TOKEN': ownerToken }, data: command,
+      })).status()).toBe(403);
+
+      await reviewer.page.goto('/?view=incomplete');
+      const search = reviewer.page.getByPlaceholder('ابحث برقم المذكرة، الشركة، اسم المؤشر...');
+      await expect(search).toBeVisible();
+      await search.fill(queueNumber);
+      const row = reviewer.page.getByRole('row').filter({
+        has: reviewer.page.getByRole('button', { name: queueNumber, exact: true }),
+      });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(field.fieldNameAr);
+      await row.getByRole('button', { name: 'استكمال التقييم', exact: true }).click();
+      await reviewer.page.getByLabel('التقييم الجديد *').selectOption('2');
+      const save = reviewer.page.getByRole('button', { name: 'حفظ التقييم', exact: true });
+      await expect(save).toBeDisabled();
+      await reviewer.page.getByLabel('سبب التقييم (إلزامي)').fill(command.reason);
+      const saved = reviewer.page.waitForResponse(r => new URL(r.url()).pathname === route + '/complete' && r.request().method() === 'POST');
+      await save.click();
+      expect((await saved).status()).toBe(204);
+      await expect(reviewer.page.getByText('تم تحديث المؤشر بنجاح.')).toBeVisible();
+      await expect(row).toHaveCount(0);
+      expect(await json(reviewer.page, searchRoute)).toMatchObject({ totalCount: 0, items: [] });
+      const after = await json(owner.page, '/api/notes/' + queueId);
+      expect(after.status).toBe(before.status);
+      expect(after.updatedAt).not.toBe(before.updatedAt);
+      expect(after.fieldValues.find(f => f.fieldId === field.fieldId)).toMatchObject({
+        fieldValue: 'Incorrect', inactiveReason: command.reason,
+      });
+      expect(after.reviewHistory.filter(event => event.action === 'COMPLETE_UNREVIEWED_FIELD')).toHaveLength(1);
+      const reviewerToken = (await json(reviewer.page, '/api/admin/csrf')).token;
+      expect((await reviewer.page.request.post(route + '/complete', {
+        headers: { 'X-CSRF-TOKEN': reviewerToken }, data: command,
+      })).status()).toBe(409);
+      expect(await json(owner.page, '/api/notes/' + queueId)).toEqual(after);
+    });
   } finally {
     await reviewer?.context.close();
     await owner.context.close();

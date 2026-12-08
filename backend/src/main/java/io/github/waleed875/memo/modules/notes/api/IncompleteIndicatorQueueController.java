@@ -44,13 +44,14 @@ public final class IncompleteIndicatorQueueController {
         @RequestParam(required=false) UUID createdBy,
         @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
         @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
+        @RequestParam(required=false) String search,
         @RequestParam(defaultValue="1") int pageNumber,
         @RequestParam(defaultValue="50") int pageSize,
         HttpServletRequest request
     ) {
         var actor = sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
         if (!"ADMIN".equals(actor.role()) && !"REVIEWER".equals(actor.role())) throw new NoteAccessDenied();
-        var filter = new IncompleteIndicatorQueueReader.Filter(companyId, noteTypeId, fieldId, createdBy, from, to, pageNumber, pageSize);
+        var filter = new IncompleteIndicatorQueueReader.Filter(companyId, noteTypeId, fieldId, createdBy, from, to, pageNumber, pageSize, search);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(reader.search(actor.id(), filter));
     }
 

@@ -42,6 +42,13 @@ public class JdbcIncompleteIndicatorQueueReader implements IncompleteIndicatorQu
               and (cast(:createdBy as uuid) is null or n.created_by=:createdBy)
               and (cast(:fromDate as date) is null or n.arrival_at::date >= :fromDate)
               and (cast(:toDate as date) is null or n.arrival_at::date <= :toDate)
+        ), matched as (
+            select * from incomplete
+            where :search = ''
+               or strpos(lower(note_number),lower(:search)) > 0
+               or strpos(lower(company_name),lower(:search)) > 0
+               or strpos(lower(field_name),lower(:search)) > 0
+               or strpos(lower(note_type_name),lower(:search)) > 0
         )
         """;
     private final NamedParameterJdbcTemplate jdbc;
@@ -59,14 +66,15 @@ public class JdbcIncompleteIndicatorQueueReader implements IncompleteIndicatorQu
         var params = new MapSqlParameterSource()
             .addValue("companyId", filter.companyId()).addValue("noteTypeId", filter.noteTypeId())
             .addValue("fieldId", filter.fieldId()).addValue("createdBy", filter.createdBy())
-            .addValue("fromDate", filter.from()).addValue("toDate", filter.to());
-        Long total = jdbc.queryForObject(CTE + "select count(*) from incomplete", params, Long.class);
+            .addValue("fromDate", filter.from()).addValue("toDate", filter.to())
+            .addValue("search", filter.search());
+        Long total = jdbc.queryForObject(CTE + "select count(*) from matched", params, Long.class);
         long count = total == null ? 0 : total;
         int pages = Math.max(1, Math.toIntExact((count + filter.pageSize() - 1) / filter.pageSize()));
         int page = Math.min(filter.pageNumber(), pages);
         params.addValue("limit", filter.pageSize()).addValue("offset", (long)(page-1)*filter.pageSize());
         var items = jdbc.query(CTE + """
-            select *, count(*) over()::int as queue_total_count from incomplete
+            select *, count(*) over()::int as queue_total_count from matched
             order by arrival_at desc, created_at desc, note_id desc, sort_order, field_id
             limit :limit offset :offset
             """, params, (rs, row) -> new Item(rs.getObject("note_id", UUID.class), rs.getObject("field_id", UUID.class),

@@ -90,6 +90,19 @@ class IncompleteIndicatorQueuePostgresIT {
         assertEquals(0,reader.search(REVIEWER,new Filter(null,null,null,null,LocalDate.of(2026,12,2),null,1,20)).totalCount());
         assertEquals(1,reader.search(REVIEWER,new Filter(COMPANY,TYPE,ABSENT,ENTRY,null,null,1,20)).totalCount());
     }
+    @Test void textSearchRunsBeforePaginationAndPreservesNoteFieldCount() {
+        assertEquals(ABSENT,reader.search(REVIEWER,filter(1,1)).items().getFirst().fieldId());
+        var result=reader.search(REVIEWER,new Filter(null,null,null,null,null,null,99,1,"  zErO  "));
+        assertEquals(1,result.totalCount());
+        assertEquals(1,result.totalPages());
+        assertEquals(1,result.pageNumber());
+        assertEquals(ZERO,result.items().getFirst().fieldId());
+        assertEquals(2,result.items().getFirst().incompleteFieldCount());
+        assertEquals(1,result.items().getFirst().queueTotalCount());
+        assertEquals(2,reader.search(ADMIN,new Filter(null,null,null,null,null,null,1,20,"test company")).totalCount());
+        assertEquals(2,reader.search(ADMIN,new Filter(null,null,null,null,null,null,1,20,"100")).totalCount());
+        assertEquals(0,reader.search(ADMIN,new Filter(null,null,null,null,null,null,1,20,"%_")).totalCount());
+    }
     private static LocalDateTime revision() {
         return jdbc.queryForObject("select updated_at from core.notes where id=?",LocalDateTime.class,NOTE);
     }
