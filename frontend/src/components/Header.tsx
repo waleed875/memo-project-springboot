@@ -92,7 +92,8 @@ export function Header({
       return
     }
     const params = new URLSearchParams(window.location.search)
-    params.delete('report')
+    // Navigation to a normal application page must leave special presentation routes.
+    for (const key of ['report', 'display', 'dashboardResetPreview', 'systemStatus', 'noteNumber']) params.delete(key)
     if (viewId === 'dashboard') {
       params.delete('view')
     } else {

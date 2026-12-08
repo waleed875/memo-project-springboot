@@ -185,3 +185,13 @@
 :root[data-theme="dark"] :is(.olive-modal-content,.olive-register) :is(button,label):is(.bg-teal-600,.bg-blue-600){background:var(--primary);color:var(--primary-contrast)}
 @media(max-width:900px){.olive-analytics-shell .olive-main{padding:12px}.olive-analytics-shell .central-tabs-bar{position:static}}
 @media print{.olive-analytics-shell{display:block!important}.olive-analytics-shell .olive-main{padding:0!important;max-width:none!important}.olive-analytics-shell :is(.olive-sidebar,.olive-topbar,.olive-footer){display:none!important}}
+
+/* Keep administration consistent with the approved palette in every theme. */
+.olive-admin-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.olive-admin-tab{flex:1 1 180px;border-radius:7px;padding:9px 12px;font-size:.85rem;font-weight:700;color:var(--text-muted);text-align:center}
+.olive-admin-tab:hover{background:var(--surface-muted);color:var(--text)}
+.olive-admin-tab[aria-pressed=true]{background:var(--primary);color:var(--primary-contrast)}
+.olive-admin .olive-admin-primary{color:var(--primary)}
+.olive-admin-role{background:var(--surface-muted);border-color:var(--border);color:var(--text)}
+#root .olive-admin .olive-data-table{min-width:620px}
+.olive-admin :is(input,select,textarea,button):focus-visible{outline:2px solid var(--primary);outline-offset:2px}

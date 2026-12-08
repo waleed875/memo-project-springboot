@@ -62,8 +62,8 @@ export function DashboardRouter({ config, onEditConnection }: DashboardRouterPro
   const navigateTo = (nextView: ActiveNavView) => {
     setCurrent({ view: nextView })
     const params = new URLSearchParams(window.location.search)
-    params.delete('report')
-    params.delete('noteNumber')
+    // Navigation to a normal application page must leave special presentation routes.
+    for (const key of ['report', 'display', 'dashboardResetPreview', 'systemStatus', 'noteNumber']) params.delete(key)
     if (nextView === 'dashboard') {
       params.delete('view')
     } else {
