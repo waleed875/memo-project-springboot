@@ -68,10 +68,10 @@ export async function verifyMasterFields(admin, fixture) {
       expect(res.status(),await res.text()).toBe(200);
       const details=()=>get('/api/notes/'+noteId);
       const recorded=(await details()).fieldValues.find(f=>f.fieldId===saved.fieldId);
-      expect(recorded).toMatchObject({fieldId:saved.fieldId,inactiveReason:'CI historical field reason'});
+      expect(recorded).toMatchObject({fieldId:saved.fieldId,fieldValue:'Incorrect',inactiveReason:'CI historical field reason'});
       const assertHistory=async()=>{
         const actual=(await details()).fieldValues.find(f=>f.fieldId===saved.fieldId);
-        expect(actual).toMatchObject({fieldId:recorded.fieldId,value:recorded.value,inactiveReason:recorded.inactiveReason});
+        expect(actual).toMatchObject({fieldId:recorded.fieldId,fieldValue:recorded.fieldValue,inactiveReason:recorded.inactiveReason});
       };
 
       await row(name).getByRole('button',{name:'تعديل',exact:true}).click();
