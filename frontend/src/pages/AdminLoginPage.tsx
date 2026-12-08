@@ -57,17 +57,27 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
     setBusy(true);
     setMessage(null);
     try {
-      await api.changePassword(password, newPassword, username.trim());
-      // Re-login with new password
-      const session = await api.loginAdmin(username.trim(), newPassword);
-      if (session.authenticated) {
-        setPassword('');
-        setNewPassword('');
-        setConfirmPassword('');
-        onAuthenticated();
-      } else {
-        setMessage('تم تغيير كلمة المرور، يرجى تسجيل الدخول بها الآن.');
-        setMustChangePassword(false);
+      const changed = await api.changePassword(password, newPassword, username.trim());
+      if (!changed.success) {
+        setMessage(changed.message || 'فشل تغيير كلمة المرور.');
+        return;
+      }
+      // Rotation is already committed. A failed re-login must never leave the
+      // old password form active or suggest repeating the committed rotation.
+      setMustChangePassword(false);
+      setPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      try {
+        const session = await api.loginAdmin(username.trim(), newPassword);
+        if (session.authenticated) {
+          onAuthenticated();
+        } else {
+          setMessage('تم تغيير كلمة المرور، يرجى تسجيل الدخول بها الآن.');
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : t('updates.loginFailed');
+        setMessage('تم تغيير كلمة المرور بنجاح. يرجى تسجيل الدخول بكلمة المرور الجديدة. ' + reason);
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'فشل تغيير كلمة المرور.');

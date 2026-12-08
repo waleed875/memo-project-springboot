@@ -68,8 +68,8 @@ class NoteCreatePostgresIT {
         ).execute(ds);
         jdbc = new JdbcTemplate(ds);
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcNoteCreator(jdbc,
-            new NamedParameterJdbcTemplate(ds)));
+        proxy.setTarget(new JdbcNoteCreator(jdbc, new NamedParameterJdbcTemplate(ds),
+            new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteCreator.class});
@@ -103,6 +103,7 @@ class NoteCreatePostgresIT {
 
     @BeforeEach
     void reset() {
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         jdbc.update("delete from core.note_create_operations");
         jdbc.update("delete from audit.logs");
         jdbc.update("delete from core.note_attachments");
@@ -429,4 +430,15 @@ class NoteCreatePostgresIT {
         assertEquals(1L, count("select count(*) from core.notes")); // only seeded EXIT target
     }
 
+
+    @Test void createRechecksModeAfterPreflightWithoutWritingOperationOrAudit() {
+        var command = command("654321", true);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc,true,"SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class,
+            () -> creator.create(command, ACTOR, TODAY));
+        assertEquals(0L, jdbc.queryForObject("select count(*) from core.notes", Long.class));
+        assertEquals(0L, jdbc.queryForObject("select count(*) from core.note_create_operations", Long.class));
+        assertEquals(0L, jdbc.queryForObject("select count(*) from audit.logs", Long.class));
+    }
 }

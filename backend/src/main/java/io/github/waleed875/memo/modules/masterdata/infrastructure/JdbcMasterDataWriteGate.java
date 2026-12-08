@@ -20,9 +20,15 @@ public class JdbcMasterDataWriteGate implements MasterDataWriteGate {
     @Override public void requireWritable() {
         if (!enabled || !"SERVER".equalsIgnoreCase(profileType))
             throw new MasterDataReadOnlyException();
-        String mode = jdbc.query(
-            "select value from system.app_settings where key = 'APP_MODE'",
-            rs -> rs.next() ? rs.getString(1) : null);
+        // A caller already inside a writable transaction holds a shared row lock
+        // until commit/rollback. A concurrent UPDATE of APP_MODE must wait.
+        // Outside a transaction this remains a preflight check only.
+        boolean transactional =
+            org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+            && !org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+        String sql = "select value from system.app_settings where key = 'APP_MODE'"
+            + (transactional ? " for share" : "");
+        String mode = jdbc.query(sql, rs -> rs.next() ? rs.getString(1) : null);
         if (!"SERVER".equalsIgnoreCase(mode)) throw new MasterDataReadOnlyException();
     }
 }

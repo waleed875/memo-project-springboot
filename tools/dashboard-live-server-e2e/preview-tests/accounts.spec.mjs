@@ -1,3 +1,4 @@
+import { verifyAuditLogs } from './audit-logs.mjs';
 import { test, expect } from '@playwright/test';
 import { seedOwnership, verifyOwnership, verifyGuestOwnership } from './note-ownership.mjs';
 import { seedMasterCatalog, verifyMasterCatalog, verifyGuestCatalog } from './master-catalog.mjs';
@@ -93,12 +94,12 @@ async function verifySystemStatus(ownerPage, role) {
           // connection credentials or internal diagnostics.
           expect(await detailsResponse.json()).toEqual({
             backend: 'UP', database: 'CONNECTED', databaseVersion: '070',
-            expectedDatabaseVersion: '070', migrations: 'CURRENT',
+            expectedDatabaseVersion: '070', migrations: 'CURRENT', versionRelation: 'MATCHING',
           });
           await expect(field('قاعدة البيانات')).toHaveText('متصلة');
           await expect(field('إصدار قاعدة البيانات')).toHaveText('070');
           await expect(field('إصدار المخطط المتوقع')).toHaveText('070');
-          await expect(field('الترحيلات')).toHaveText('مكتملة');
+          await expect(field('الترحيلات')).toHaveText('الإصدار مطابق');
         } else {
           // Chromium DevTools may not retain a body for empty 401/403
           // responses. Check the actual browser response status above and
@@ -175,6 +176,7 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     const fixtures = await seedOwnership(page, entry);
     await verifyOwnership(page, 'ADMIN', fixtures);
     await verifyOwnership(entry, 'DATA_ENTRY', fixtures);
+    await verifyAuditLogs(page, entry, browser, fixtures);
     await verifyGuestOwnership(browser, fixtures);
     const catalog = await seedMasterCatalog(page, fixtures.company);
     await verifyMasterCatalog(page, 'ADMIN', catalog);

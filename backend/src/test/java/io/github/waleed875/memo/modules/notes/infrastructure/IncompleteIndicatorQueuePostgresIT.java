@@ -42,7 +42,8 @@ class IncompleteIndicatorQueuePostgresIT {
         new ResourceDatabasePopulator(new ClassPathResource("postgres-masterdata-schema.sql"),
             new ClassPathResource("postgres-notes-detail-schema.sql"), new ClassPathResource("postgres-notes-draft-edit-schema.sql")).execute(ds);
         jdbc = new JdbcTemplate(ds);
-        writer = new JdbcCompleteIndicatorRepository(jdbc);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
+        writer = new JdbcCompleteIndicatorRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER"));
         transactions = new TransactionTemplate(new DataSourceTransactionManager(ds));
         actor(jdbc,ADMIN,"ADMIN");
         actor(jdbc,REVIEWER,"REVIEWER");
@@ -126,5 +127,20 @@ class IncompleteIndicatorQueuePostgresIT {
     @Test void dataEntryAndUnknownUsersAreDenied() {
         assertThrows(NoteAccessDenied.class,()->reader.search(ENTRY,filter(1,20)));
         assertThrows(NoteAccessDenied.class,()->reader.search(UUID.randomUUID(),filter(1,20)));
+    }
+
+    @Test void completionRechecksModeAndKeepsQueueReadable() {
+        var before=revision();
+        var command=new CompleteIndicatorCommand(NOTE,ZERO,1,before,null);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        try {
+            assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> transactions.executeWithoutResult(tx -> writer.complete(command,REVIEWER)));
+            assertEquals(before,revision());
+            assertEquals(2,reader.search(ADMIN,filter(1,20)).totalCount());
+            assertEquals(0,jdbc.queryForObject("select count(*) from audit.logs where record_id=?",Integer.class,NOTE));
+        } finally {
+            jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
+        }
     }
 }

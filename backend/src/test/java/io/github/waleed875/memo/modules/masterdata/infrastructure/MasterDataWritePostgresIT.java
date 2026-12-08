@@ -51,7 +51,7 @@ class MasterDataWritePostgresIT {
         jdbc = new JdbcTemplate(dataSource);
         // Explicit transaction proxy ensures tests exercise @Transactional.
         var factory = new TransactionProxyFactoryBean();
-        factory.setTarget(new JdbcMasterDataWriteRepository(jdbc));
+        factory.setTarget(new JdbcMasterDataWriteRepository(jdbc, new JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         factory.setTransactionManager(new JdbcTransactionManager(dataSource));
         factory.setTransactionAttributeSource(new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource());
         factory.setProxyInterfaces(new Class[] {
@@ -161,5 +161,26 @@ class MasterDataWritePostgresIT {
                 new Factory(UUID.randomUUID(), "معمل", company, null, true),
                 USER, true));
         assertEquals(before, jdbc.queryForObject("select count(*) from audit.logs", Long.class));
+    }
+
+    @Test void repositoryRechecksModeAfterPreflightAndRejectsAllCatalogWrites() {
+        UUID company = UUID.randomUUID(), factory = UUID.randomUUID(), line = UUID.randomUUID();
+        writer.saveCompany(new Company(company, "Company", true), USER, true);
+        writer.saveFactory(new Factory(factory, "Factory", company, null, true), USER, true);
+        writer.saveProductionLine(new ProductionLine(line, factory, null, null, null, "Line", true), USER, true);
+        long before = jdbc.queryForObject("select count(*) from audit.logs", Long.class);
+        new JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.saveCompany(new Company(UUID.randomUUID(), "Blocked", true), USER, true));
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.saveCompany(new Company(company, "Blocked", true), USER, false));
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.deleteCompany(company, USER));
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.saveFactory(new Factory(factory, "Blocked", company, null, true), USER, false));
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.deleteFactory(factory, USER));
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.saveProductionLine(new ProductionLine(line, factory, null, null, null, "Blocked", true), USER, false));
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.deleteProductionLine(line, USER));
+        assertThrows(MasterDataReadOnlyException.class, () -> writer.toggleProductionLine(line, false, USER));
+        assertEquals(before, jdbc.queryForObject("select count(*) from audit.logs", Long.class));
+        assertEquals("Company", jdbc.queryForObject("select name from core.companies where id=?", String.class, company));
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select is_active from core.production_lines where id=?", Boolean.class, line));
     }
 }

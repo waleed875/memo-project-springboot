@@ -1,6 +1,7 @@
 package io.github.waleed875.memo.modules.masterdata.infrastructure;
 
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataOperationException;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import io.github.waleed875.memo.modules.masterdata.application.NoteDefinitionWriter;
 import io.github.waleed875.memo.modules.masterdata.domain.NoteTypeFieldDefinition;
 import java.util.List;
@@ -21,9 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcNoteDefinitionWriter implements NoteDefinitionWriter {
     private static final UUID EMPTY = new UUID(0L, 0L);
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcNoteDefinitionWriter(JdbcTemplate jdbc) {
+    public JdbcNoteDefinitionWriter(JdbcTemplate jdbc, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
     }
 
     private void typeLock(UUID noteTypeId) {
@@ -74,6 +77,7 @@ public class JdbcNoteDefinitionWriter implements NoteDefinitionWriter {
     @Override
     @Transactional
     public NoteTypeFieldDefinition save(NoteTypeFieldDefinition value, UUID actor) {
+        gate.requireWritable();
         UUID noteType = value.noteTypeId();
         typeLock(noteType);
         // Shared dictionary identities are global, even when mappings are type-specific.
@@ -187,6 +191,7 @@ public class JdbcNoteDefinitionWriter implements NoteDefinitionWriter {
     @Override
     @Transactional
     public void deactivate(UUID definitionId, UUID actor) {
+        gate.requireWritable();
         List<UUID> found = jdbc.query("""
             select note_type_id from core.note_type_fields
             where id = ? and not is_deleted

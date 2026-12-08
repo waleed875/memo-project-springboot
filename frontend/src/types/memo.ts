@@ -240,6 +240,9 @@ export interface RoleModel {
 }
 
 export interface AuditLogModel {
+  noteId?: string | null;
+  noteNumber?: string | null;
+  companyName?: string | null;
   id: string;
   userId?: string | null;
   userName?: string | null;

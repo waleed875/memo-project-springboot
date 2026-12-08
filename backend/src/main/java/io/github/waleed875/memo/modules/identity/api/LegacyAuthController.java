@@ -170,6 +170,13 @@ public final class LegacyAuthController {
             .body(Map.of("message", "تعذر تغيير كلمة المرور. تحقق من البيانات."));
     }
 
+    @org.springframework.web.bind.annotation.ExceptionHandler(io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException.class)
+    ResponseEntity<Map<String, String>> readOnly(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of("message", ex.getMessage()));
+    }
+
     private Optional<UserProfile> currentUser(HttpServletRequest request) {
         return sessions.resolve(request);
     }

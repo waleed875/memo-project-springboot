@@ -7,6 +7,7 @@ import io.github.waleed875.memo.modules.notes.application.NoteDraftEditConflict;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,11 +24,13 @@ public class JdbcAdminNoteTextEditRepository implements AdminNoteTextEditReposit
                           LocalDateTime approvedAt, LocalDateTime updatedAt) {}
 
     private final JdbcTemplate jdbc;
-    public JdbcAdminNoteTextEditRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    private final MasterDataWriteGate gate;
+    public JdbcAdminNoteTextEditRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) { this.jdbc = jdbc; this.gate = gate; }
 
     @Override
     @Transactional
     public LocalDateTime updateText(AdminNoteTextEditCommand command, UUID actorId) {
+        gate.requireWritable();
         List<String> roles = jdbc.query("""
             select r.code from auth.users u
             join auth.roles r on r.id = u.role_id

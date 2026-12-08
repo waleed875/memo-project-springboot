@@ -8,6 +8,7 @@ import io.github.waleed875.memo.modules.notes.domain.NoteAttachmentPolicy;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,9 +33,11 @@ public class JdbcAdminNoteAttachmentUploadRepository
     ) {}
 
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcAdminNoteAttachmentUploadRepository(JdbcTemplate jdbc) {
+    public JdbcAdminNoteAttachmentUploadRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
     }
 
     @Override
@@ -42,6 +45,7 @@ public class JdbcAdminNoteAttachmentUploadRepository
     public UploadResult upload(
         UUID noteId, LocalDateTime expectedUpdatedAt, NoteAttachment attachment, UUID actorId
     ) {
+        gate.requireWritable();
         requireActiveAdmin(actorId);
         List<Before> prior = jdbc.query("""
             select attachment_file_name, attachment_content_type, status,
@@ -125,6 +129,7 @@ public class JdbcAdminNoteAttachmentUploadRepository
     @Transactional
     public List<UploadResult> uploadBatch(UUID noteId, LocalDateTime expectedUpdatedAt,
             List<NoteAttachment> attachments, UUID actorId) {
+        gate.requireWritable();
         // Outer transaction covers ALL appends, primary updates and audit events.
         // The note row remains locked through the whole batch; no partial commit.
         io.github.waleed875.memo.modules.notes.application.AdminNoteAttachmentUploadService.validateBatch(attachments);
@@ -144,6 +149,7 @@ public class JdbcAdminNoteAttachmentUploadRepository
     @Transactional
     public UploadResult replace(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt,
         NoteAttachment attachment, UUID actorId) {
+        gate.requireWritable();
         requireActiveAdmin(actorId);
         return replaceLocked(noteId, attachmentId, expectedUpdatedAt, attachment, actorId);
     }
@@ -152,6 +158,7 @@ public class JdbcAdminNoteAttachmentUploadRepository
     @Transactional
     public UploadResult replaceOwned(UUID noteId, UUID attachmentId, LocalDateTime expectedUpdatedAt,
         NoteAttachment attachment, UUID actorId) {
+        gate.requireWritable();
         OwnerAttachmentWriteGuard.require(jdbc, noteId, actorId);
         return replaceLocked(noteId, attachmentId, expectedUpdatedAt, attachment, actorId);
     }

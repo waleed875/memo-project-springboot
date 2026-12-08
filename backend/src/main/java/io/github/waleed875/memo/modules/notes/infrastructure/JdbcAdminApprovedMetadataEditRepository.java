@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -38,12 +39,13 @@ public class JdbcAdminApprovedMetadataEditRepository
     ) {}
 
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
     private final NamedParameterJdbcTemplate named;
 
     public JdbcAdminApprovedMetadataEditRepository(
-        JdbcTemplate jdbc, NamedParameterJdbcTemplate named
+        JdbcTemplate jdbc, NamedParameterJdbcTemplate named, MasterDataWriteGate gate
     ) {
-        this.jdbc = jdbc;
+        this.jdbc = jdbc; this.gate = gate;
         this.named = named;
     }
 
@@ -52,6 +54,7 @@ public class JdbcAdminApprovedMetadataEditRepository
     public LocalDateTime edit(
         AdminApprovedMetadataEditCommand command, UUID actorId, LocalDate today
     ) {
+        gate.requireWritable();
         requireCurrentAdmin(actorId);
         // Cooperative order: shared cross-writer lock before notes FOR UPDATE.
         NoteLinkWriteLock.acquire(jdbc);

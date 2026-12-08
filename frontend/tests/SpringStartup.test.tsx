@@ -53,13 +53,13 @@ describe('Spring Boot startup and system status instead of browser database setu
       if (input === '/api/system/health') return new Response(JSON.stringify({ backend: 'UP' }), { status: 200 })
       if (input === '/api/admin/system-status') return new Response(JSON.stringify({
         backend: 'UP', database: 'CONNECTED', databaseVersion: '070',
-        expectedDatabaseVersion: '070', migrations: 'CURRENT',
+        expectedDatabaseVersion: '070', migrations: 'CURRENT', versionRelation: 'MATCHING',
       }), { status: 200 })
       throw new Error('Unexpected endpoint: ' + input)
     }))
 
     render(<AuthProvider><App /></AuthProvider>)
-    expect(await screen.findByText('مكتملة')).toBeInTheDocument()
+    expect(await screen.findByText('الإصدار مطابق')).toBeInTheDocument()
     expect(screen.getAllByText('070')).toHaveLength(2)
     expect(screen.getByText('متصلة')).toBeInTheDocument()
   })
