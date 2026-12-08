@@ -21,4 +21,22 @@ SELECT 'large_objects',count(*),coalesce(md5(string_agg(md5(to_jsonb(t)::text),'
 FROM pg_catalog.pg_largeobject t;
 SELECT 'large_object_metadata',count(*),coalesce(md5(string_agg(oid::text,',' ORDER BY oid)),'EMPTY')
 FROM pg_catalog.pg_largeobject_metadata;
+-- Compare schema contracts too, not only stored values. OIDs and ownership
+-- deliberately excluded because the target is a newly initialized cluster.
+SELECT 'constraint',n.nspname,c.relname,k.conname,md5(pg_get_constraintdef(k.oid,true))
+FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C",k.conname COLLATE "C";
+SELECT 'index',n.nspname,c.relname,md5(pg_get_indexdef(c.oid))
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE c.relkind='i' AND n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C";
+SELECT 'view',n.nspname,c.relname,md5(pg_get_viewdef(c.oid,true))
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE c.relkind IN ('v','m') AND n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C";
+SELECT 'routine',n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),md5(pg_get_functiondef(p.oid))
+FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE p.prokind IN ('f','p') AND n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema'
+ORDER BY n.nspname COLLATE "C",p.proname COLLATE "C",pg_get_function_identity_arguments(p.oid) COLLATE "C";
 COMMIT;
