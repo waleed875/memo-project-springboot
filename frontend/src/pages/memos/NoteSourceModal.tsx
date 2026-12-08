@@ -30,7 +30,13 @@ interface InvoiceDraftItem {
   hasExistingAttachment?: boolean;
 }
 
-export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
+// A new memo or reopened dialog owns independent source, invoice and file state.
+export const NoteSourceModal: React.FC<NoteSourceModalProps> = props => {
+  if (!props.isOpen || !props.noteId) return null;
+  return <NoteSourceContent key={props.noteId} {...props} />;
+};
+
+const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
   isOpen,
   onClose,
   noteId,
@@ -63,6 +69,8 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   const [draftInvBase64, setDraftInvBase64] = useState<string | null>(null);
 
   const fileReadVersion = useRef(0);
+  const loadGeneration = useRef(0);
+  const writeLock = useRef(false);
   const [fileState, setFileState] = useState<'idle' | 'reading' | 'ready' | 'error'>('idle');
   const [fileInputKey, setFileInputKey] = useState(0);
   const clearDraftFile = useCallback(() => {
@@ -77,12 +85,15 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
 
   const fetchSource = useCallback(async () => {
     if (!noteId) return;
+    const generation = ++loadGeneration.current;
     setPreview(null);
     setSourceVersion(null);
     setLoading(true);
     setError(null);
     try {
       const src = await api.getNoteSource(noteId);
+      if (generation !== loadGeneration.current) return;
+      if (spring && src && (src.noteId !== noteId || !src.id || !src.updatedAt)) throw new Error('تعذر التحقق من نسخة المصدر.');
       setLoadedSource(src);
       setSourceVersion({ noteId, token: src ? `${src.id}:${src.updatedAt}` : 'absent' });
       if (src) {
@@ -109,12 +120,13 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
         setInvoices([]);
       }
     } catch (err: unknown) {
+      if (generation !== loadGeneration.current) return;
       console.error('Failed to load note source', err);
       setError(err instanceof Error ? err.message : 'تعذر تحميل مصدر المذكرة.');
     } finally {
-      setLoading(false);
+      if (generation === loadGeneration.current) setLoading(false);
     }
-  }, [noteId]);
+  }, [noteId, spring]);
 
   useEffect(() => {
     if (isOpen && noteId) {
@@ -126,7 +138,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
       clearDraftFile();
       fetchSource();
     }
-    return () => { fileReadVersion.current++; };
+    return () => { fileReadVersion.current++; loadGeneration.current++; };
   }, [isOpen, noteId, fetchSource, clearDraftFile]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -169,7 +181,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   };
 
   const handleAddInvoice = () => {
-    if (readOnly || loading || saving || fileState === 'reading' || fileState === 'error') return;
+    if (readOnly || loading || saving || writeLock.current || fileState === 'reading' || fileState === 'error') return;
     if (!draftInvNumber.trim()) {
       setError('يرجى إدخال رقم الفاتورة أولاً.');
       return;
@@ -194,16 +206,18 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   };
 
   const handleRemoveInvoice = (index: number) => {
+    if (readOnly || loading || saving || writeLock.current) return;
     setPreview(null);
     setInvoices((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSave = async () => {
-    if (sourceType === 'Invoice' && pendingInvoice) {
+    if (pendingInvoice) {
       setError('أضف الفاتورة الحالية إلى القائمة قبل حفظ المصدر، أو امسح بياناتها.');
       return;
     }
-    if (readOnly || loading || saving || (spring && sourceVersion?.noteId !== noteId)) return;
+    if (readOnly || loading || saving || writeLock.current || (spring && sourceVersion?.noteId !== noteId)) return;
+    writeLock.current = true;
     setPreview(null);
     setSaving(true);
     setError(null);
@@ -245,13 +259,15 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
       if (spring) setSourceVersion(null);
       setError(err instanceof Error ? err.message : 'فشل حفظ مصدر المذكرة.');
     } finally {
+      writeLock.current = false;
       setSaving(false);
     }
   };
 
   const handleRemoveSource = async () => {
-    if (readOnly || loading || saving || (spring && sourceVersion?.noteId !== noteId)) return;
+    if (readOnly || loading || saving || writeLock.current || (spring && sourceVersion?.noteId !== noteId)) return;
     if (!window.confirm('سيتم إزالة مصدر المذكرة وبياناته التابعة بالكامل. هل تريد المتابعة؟')) return;
+    writeLock.current = true;
     setPreview(null);
     setSaving(true);
     setError(null);
@@ -266,16 +282,25 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
       if (spring) setSourceVersion(null);
       setError(err instanceof Error ? err.message : 'فشل إزالة مصدر المذكرة.');
     } finally {
+      writeLock.current = false;
       setSaving(false);
     }
   };
 
+  const close = () => { if (!writeLock.current) onClose(); };
+  const reload = () => {
+    if (writeLock.current || loading || saving) return;
+    if (!window.confirm('سيتم تحميل آخر نسخة وقد تفقد التعديلات غير المحفوظة. هل تريد المتابعة؟')) return;
+    setDraftInvNumber(''); setDraftInvDate(''); setDraftInvDestination(''); clearDraftFile();
+    setSuccessMessage(null);
+    void fetchSource();
+  };
   const modalTitle = `مصدر مذكرة الإدخال ${noteNumber ? `(${noteNumber})` : ''}`;
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={close}
       title={modalTitle}
       maxWidth="4xl"
     >
@@ -312,7 +337,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                   key={tab.type}
                   type="button"
                   disabled={readOnly || loading || saving}
-                  onClick={() => setSourceType(tab.type)}
+                  onClick={() => { if (pendingInvoice && tab.type !== 'Invoice') { setError('أضف الفاتورة الحالية إلى القائمة أو امسح بياناتها قبل تغيير نوع المصدر.'); return; } setPreview(null); setSourceType(tab.type); }}
                   className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
                     sourceType === tab.type
                       ? 'bg-teal-600 border-teal-500 text-white shadow-md'
@@ -337,6 +362,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                 {onOpenLinksModal && (
                   <button
                     type="button"
+                    disabled={loading || saving || writeLock.current}
                     onClick={onOpenLinksModal}
                     className="px-3 py-1.5 rounded-lg bg-teal-600/20 border border-teal-500/40 text-xs font-semibold text-teal-300 hover:bg-teal-600/30 transition-all cursor-pointer"
                   >
@@ -384,6 +410,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                       <label className="block text-[11px] font-semibold text-slate-400 mb-1">رقم الفاتورة *</label>
                       <input
                         type="text"
+                        disabled={saving || loading}
                         value={draftInvNumber}
                         onChange={(e) => setDraftInvNumber(e.target.value)}
                         placeholder="مثال: INV-1049"
@@ -394,6 +421,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                       <label className="block text-[11px] font-semibold text-slate-400 mb-1">تاريخ الفاتورة</label>
                       <input
                         type="date"
+                        disabled={saving || loading}
                         value={draftInvDate}
                         onChange={(e) => setDraftInvDate(e.target.value)}
                         className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
@@ -403,6 +431,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                       <label className="block text-[11px] font-semibold text-slate-400 mb-1">الوجهة</label>
                       <input
                         type="text"
+                        disabled={saving || loading}
                         value={draftInvDestination}
                         onChange={(e) => setDraftInvDestination(e.target.value)}
                         placeholder="اسم الجهة أو المستودع"
@@ -488,6 +517,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                             <td className="px-3 py-2 text-center">
                               <button
                                 type="button"
+                                disabled={saving || loading}
                                 onClick={() => handleRemoveInvoice(idx)}
                                 className="px-2 py-0.5 text-[11px] rounded bg-rose-600/20 text-rose-300 border border-rose-500/30 hover:bg-rose-600/30"
                               >
@@ -513,7 +543,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
               <label className="block text-xs font-semibold text-slate-300">بيانات ووصف الغنائم / المضبوطات:</label>
               <textarea
                 rows={5}
-                disabled={readOnly}
+                disabled={readOnly || saving || loading}
                 value={lootDescription}
                 onChange={(e) => setLootDescription(e.target.value)}
                 placeholder="أدخل تفاصيل الغنائم أو المضبوطات وأي جهات مسؤولة أو أرقام محاضر ضبط..."
@@ -527,7 +557,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
               <label className="block text-xs font-semibold text-slate-300">وصف المصدر الآخر:</label>
               <textarea
                 rows={5}
-                disabled={readOnly}
+                disabled={readOnly || saving || loading}
                 value={otherDescription}
                 onChange={(e) => setOtherDescription(e.target.value)}
                 placeholder="أدخل وصف وبيانات المصدر الاستثنائي الآخر..."
@@ -537,7 +567,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
           )}
         </div>
 
-        {spring && !loading && !saving && sourceVersion?.noteId !== noteId && <button type="button" onClick={() => { if (window.confirm("سيتم تحميل آخر نسخة وقد تفقد التعديلات غير المحفوظة. هل تريد المتابعة؟")) void fetchSource(); }} className="text-xs text-teal-300 underline">إعادة تحميل المصدر</button>}
+        {spring && !loading && !saving && sourceVersion?.noteId !== noteId && <button type="button" onClick={reload} className="text-xs text-teal-300 underline">إعادة تحميل المصدر</button>}
         <div className="flex items-center justify-between pt-3 border-t border-slate-800">
           <div>
             {!readOnly && loadedSource && (
@@ -555,7 +585,8 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
+              disabled={saving}
+              onClick={close}
               className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
             >
               إغلاق
