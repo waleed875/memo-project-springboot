@@ -63,6 +63,7 @@ export function DashboardRouter({ config, onEditConnection }: DashboardRouterPro
     setCurrent({ view: nextView })
     const params = new URLSearchParams(window.location.search)
     params.delete('report')
+    params.delete('noteNumber')
     if (nextView === 'dashboard') {
       params.delete('view')
     } else {
