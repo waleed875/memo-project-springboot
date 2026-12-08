@@ -424,6 +424,56 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(4);
     });
 
+    await test.step('approved number and dates can be corrected without creating another memo', async () => {
+      const before = await details();
+      const replacement = '88064308';
+      const route = '/api/internal/notes/' + id + '/admin/approved-metadata';
+      await openNote(page);
+      const editor = page.getByRole('region', { name: 'تعديل بيانات المذكرة المعتمدة', exact: true });
+      const openEditor = () => editor.getByRole('button', { name: 'تعديل بيانات المذكرة المعتمدة', exact: true }).click();
+      const numberInput = editor.getByRole('textbox', { name: 'رقم المذكرة الإداري', exact: true });
+      const writing = editor.getByLabel('تاريخ التحرير الإداري', { exact: true });
+      const arrival = editor.getByLabel('تاريخ الورود الإداري', { exact: true });
+      const save = editor.getByRole('button', { name: 'حفظ البيانات الإدارية', exact: true });
+      const persist = async () => {
+        const pending = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+        await save.click();
+        const response = await pending;
+        expect(response.status(), await response.text()).toBe(200);
+        await expect(editor.getByText('تم حفظ بيانات المذكرة المعتمدة بنجاح.', { exact: true })).toBeVisible();
+        return response.request().postDataJSON();
+      };
+      await openEditor();
+      await expect(numberInput).toHaveValue(before.noteNumber);
+      await numberInput.fill(replacement);
+      await writing.fill('2026-11-26');
+      await arrival.fill('2026-11-25');
+      await expect(save).toBeDisabled();
+      await writing.fill('2026-11-19');
+      const command = await persist();
+      expect(command).toMatchObject({ expectedUpdatedAt: before.updatedAt, metadata: { noteNumber: replacement, writingDate: '2026-11-19', arrivalAt: '2026-11-25' } });
+      const after = await details();
+      expect(after).toMatchObject({ id, noteNumber: replacement, status: 'APPROVED', approvedAt: before.approvedAt, approvedBy: before.approvedBy, factoryId: before.factoryId, productionLineId: before.productionLineId });
+      expect(after.writingDate.slice(0,10)).toBe('2026-11-19');
+      expect(after.arrivalAt.slice(0,10)).toBe('2026-11-25');
+      expect(after.fieldValues).toEqual(before.fieldValues);
+      expect(after.reviewHistory).toEqual(before.reviewHistory);
+      const register = n => json(page, '/api/notes?noteNumber=' + n + '&pageNumber=1&pageSize=25');
+      expect((await register(number)).totalCount).toBe(0);
+      expect((await register(replacement)).items.map(n => n.noteId)).toEqual([id]);
+      // Restore the shared fixture number/dates through the same UI.
+      await openEditor();
+      await numberInput.fill(before.noteNumber);
+      await writing.fill(before.writingDate?.slice(0,10) ?? '');
+      await arrival.fill(before.arrivalAt.slice(0,10));
+      await persist();
+      const restored = await details();
+      expect(restored).toMatchObject({ id, noteNumber: before.noteNumber, writingDate: before.writingDate, arrivalAt: before.arrivalAt, status: 'APPROVED', approvedAt: before.approvedAt });
+      expect(restored.reviewHistory).toEqual(before.reviewHistory);
+      expect((await register(number)).items.map(n => n.noteId)).toEqual([id]);
+      expect((await register(replacement)).totalCount).toBe(0);
+    });
+
     await test.step('reviewer finds and completes an unreviewed field in the real indicator queue', async () => {
       const queueNumber = '88064302';
       const queueId = randomUUID();
