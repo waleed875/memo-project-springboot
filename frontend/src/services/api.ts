@@ -755,7 +755,7 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       'image/bmp': [[66,77]],
     }
     const limit = 10 * 1024 * 1024
-    if (!Object.hasOwn(signatures,mime) || Number(response.headers.get('Content-Length')) > limit)
+    if (!Object.prototype.hasOwnProperty.call(signatures,mime) || Number(response.headers.get('Content-Length')) > limit)
       throw new Error('نوع المرفق أو حجمه غير صالح للمعاينة.')
     const blob = await response.blob()
     if (!blob.size || blob.size > limit) throw new Error('حجم الصورة غير صالح للمعاينة.')
