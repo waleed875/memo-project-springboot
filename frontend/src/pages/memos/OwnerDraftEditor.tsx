@@ -127,7 +127,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     setLinkLoading(true)
     setLinkError('')
     try {
-      const snapshot = await api.getNoteLinkSnapshot(note.id)
+      const snapshot = await api.getNoteLinkSnapshot(note.id,false)
       if (request !== generation.current) return
       if (snapshot.updatedAt !== note.updatedAt) {
         setReloadRequired(true)
