@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
-import { normalizeNoteStatus, type NoteLinkCandidateModel, type NoteStatus } from '../../types/memo';
+import { NOTE_STATUS_LABELS, normalizeNoteStatus, type NoteLinkCandidateModel, type NoteStatus } from '../../types/memo';
 
 interface MemoLinksModalProps {
   isOpen: boolean;
@@ -37,6 +37,10 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
   const [candidates, setCandidates] = useState<NoteLinkCandidateModel[]>([]);
   const [preview, setPreview] = useState<NoteLinkCandidateModel|null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [candidatePage,setCandidatePage]=useState(1);
+  const [candidatePageSize,setCandidatePageSize]=useState(10);
+  const [candidateStatus,setCandidateStatus]=useState('');
+  const [candidateType,setCandidateType]=useState('');
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
 
   const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
@@ -55,6 +59,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
     setError(null);
     setSnapshot(null);
     setPreview(null);
+    setCandidatePage(1);
     setLinkedNotes([]);
     setCandidates([]);
     setSelectedCandidateIds([]);
@@ -99,19 +104,19 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
   const toggleCandidate = (candId: string) => {
     if (isMultiSelect) {
       setSelectedCandidateIds((prev) =>
-        prev.includes(candId) ? prev.filter((id) => id !== candId) : [...prev, candId]
+        prev.includes(candId) ? prev.filter((id) => id !== candId) : prev.length+linkedNotes.length<100 ? [...prev, candId] : prev
       );
     } else {
-      setSelectedCandidateIds([candId]);
+      if (!linkedNotes.length) setSelectedCandidateIds([candId]);
     }
   };
 
   const toggleSelectAll = () => {
-    if (selectedCandidateIds.length === filteredCandidates.length && filteredCandidates.length > 0) {
-      setSelectedCandidateIds([]);
-    } else {
-      setSelectedCandidateIds(filteredCandidates.map((c) => c.noteId));
-    }
+    setSelectedCandidateIds(prev => {
+      const ids = visibleCandidates.map(c=>c.noteId);
+      if (ids.every(id=>prev.includes(id))) return prev.filter(id=>!ids.includes(id));
+      return [...new Set([...prev,...ids])].slice(0,Math.max(0,100-linkedNotes.length));
+    });
   };
 
   const handleLink = async () => {
@@ -191,6 +196,8 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
   };
 
   const filteredCandidates = candidates.filter((c) => {
+    if(candidateStatus && normalizeNoteStatus(c.status)!==candidateStatus)return false;
+    if(candidateType && c.noteTypeName!==candidateType)return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -200,6 +207,10 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
       (c.productionLineName && c.productionLineName.toLowerCase().includes(q))
     );
   });
+
+  const candidatePageCount=Math.max(1,Math.ceil(filteredCandidates.length/candidatePageSize));
+  const currentCandidatePage=Math.min(candidatePage,candidatePageCount);
+  const visibleCandidates=filteredCandidates.slice((currentCandidatePage-1)*candidatePageSize,currentCandidatePage*candidatePageSize);
 
   return (
     <Modal
@@ -331,12 +342,16 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {setSearchQuery(e.target.value);setCandidatePage(1);}}
                 placeholder="تصفية المذكرات بالرقم أو المصنع..."
                 className="w-full sm:w-64 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-teal-500 focus:outline-none"
               />
             </div>
 
+            <div className="flex flex-wrap gap-2 text-xs">
+              <label>النوع <select aria-label="تصفية نوع المذكرة" className="central-btn" value={candidateType} onChange={e=>{setCandidateType(e.target.value);setCandidatePage(1)}}><option value="">الكل</option>{[...new Set(candidates.map(c=>c.noteTypeName))].map(t=><option key={t}>{t}</option>)}</select></label>
+              <label>الحالة <select aria-label="تصفية حالة المذكرة" className="central-btn" value={candidateStatus} onChange={e=>{setCandidateStatus(e.target.value);setCandidatePage(1)}}><option value="">الكل</option>{[...new Set(candidates.map(c=>normalizeNoteStatus(c.status)))].map(s=><option key={s} value={s}>{NOTE_STATUS_LABELS[s]}</option>)}</select></label>
+            </div>
             {loading ? (
               <div className="py-8 text-center text-xs text-slate-400">جارٍ جلب المذكرات المقابلة...</div>
             ) : filteredCandidates.length === 0 ? (
@@ -352,10 +367,10 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                         {isMultiSelect ? (
                           <input
                             type="checkbox"
-                            checked={filteredCandidates.length > 0 && selectedCandidateIds.length === filteredCandidates.length}
+                            checked={visibleCandidates.length > 0 && visibleCandidates.every(c=>selectedCandidateIds.includes(c.noteId))}
                             onChange={toggleSelectAll}
                             className="accent-teal-500 cursor-pointer"
-                            title="تحديد الكل"
+                            title="تحديد الصفحة"
                           />
                         ) : (
                           'اختيار'
@@ -371,7 +386,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800 text-slate-200">
-                    {filteredCandidates.map((cand) => {
+                    {visibleCandidates.map((cand) => {
                       const isSelected = selectedCandidateIds.includes(cand.noteId);
                       return (
                         <tr
@@ -386,6 +401,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                               type={isMultiSelect ? 'checkbox' : 'radio'}
                               name="selectedCandidate"
                               checked={isSelected}
+                              disabled={!isSelected&&(isMultiSelect?selectedCandidateIds.length+linkedNotes.length>=100:linkedNotes.length>0)}
                               onChange={() => toggleCandidate(cand.noteId)}
                               className="accent-teal-500 cursor-pointer"
                             />
@@ -428,12 +444,19 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button type="button" className="central-btn" disabled={currentCandidatePage<=1} onClick={()=>setCandidatePage(currentCandidatePage-1)}>السابق</button>
+              <span>الصفحة {currentCandidatePage} / {candidatePageCount}</span>
+              <button type="button" className="central-btn" disabled={currentCandidatePage>=candidatePageCount} onClick={()=>setCandidatePage(currentCandidatePage+1)}>التالي</button>
+              <label>عدد النتائج <select aria-label="عدد النتائج في الصفحة" className="central-btn" value={candidatePageSize} onChange={e=>{setCandidatePageSize(Number(e.target.value));setCandidatePage(1)}}><option>10</option><option>20</option></select></label>
+            </div>
+            {selectedCandidateIds.length>0&&<div className="flex flex-wrap gap-2" aria-label="المذكرات المحددة">{selectedCandidateIds.map(id=><button type="button" key={id} className="central-btn" onClick={()=>setSelectedCandidateIds(prev=>prev.filter(x=>x!==id))}>{candidates.find(c=>c.noteId===id)?.noteNumber||id} ×</button>)}</div>}
             <div className="flex items-center justify-between pt-2">
               <span className="text-xs text-slate-400">
                 {selectedCandidateIds.length > 0
                   ? isMultiSelect
-                    ? `تم تحديد ${selectedCandidateIds.length} مذكرة من أصل ${filteredCandidates.length}`
-                    : `تم تحديد المذكرة: ${filteredCandidates.find((c) => c.noteId === selectedCandidateIds[0])?.noteNumber || ''}`
+                    ? `تم تحديد ${selectedCandidateIds.length} مذكرة من أصل ${candidates.length}`
+                    : `تم تحديد المذكرة: ${candidates.find((c) => c.noteId === selectedCandidateIds[0])?.noteNumber || ''}`
                   : 'يرجى تحديد مذكرة من الجدول للربط'}
               </span>
 

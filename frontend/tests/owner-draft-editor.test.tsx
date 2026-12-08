@@ -78,6 +78,7 @@ describe('owner correction editor', () => {
     vi.spyOn(api,'getNoteLinkSnapshot').mockResolvedValue({
       updatedAt:original.updatedAt,sourceTypeCode:'ENTRY',canChange:false,linked:[],candidates:[],
     })
+    vi.spyOn(api,'getFactories').mockResolvedValue([])
     vi.spyOn(api,'getCreateLinkCandidatePage').mockResolvedValue({items:[{
       noteId:'transfer',noteNumber:'81002',companyName:'شركة',noteTypeName:'مناقلة',
       arrivalAt:'2026-11-24',status:'COMPLETE',isLinked:false,isInvoice:false,
