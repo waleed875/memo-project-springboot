@@ -321,6 +321,22 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       const unchanged = await json(view, '/api/notes/' + originalId);
       expect(unchanged.updatedAt).toBe(original.updatedAt);
       expect(unchanged.reviewHistory).toEqual(original.reviewHistory);
+      // Company incidents and operator mistakes have different report semantics.
+      const filter = { companyId: company.id, dateBasis: 'ArrivalDate',
+        from: '2026-11-24', to: '2026-11-24' };
+      for (const actorPage of [page, view]) {
+        const report = await post(actorPage, '/api/reports/Duplicates/data', filter);
+        expect(report.rowCount).toBe(2);
+        expect(report.rows.map(row => row.incident_classification).sort())
+          .toEqual(['COMPANY_DUPLICATE_NUMBER', 'COMPANY_RESEND']);
+        const resend = report.rows.find(row => row.incident_classification === 'COMPANY_RESEND');
+        const distinct = report.rows.find(row => row.incident_classification === 'COMPANY_DUPLICATE_NUMBER');
+        expect(resend).toMatchObject({ affected_note_id: originalId, matched_note_id: originalId, created_note_id: null });
+        expect(distinct).toMatchObject({ affected_note_id: distinctId, matched_note_id: originalId, created_note_id: distinctId });
+        if (actorPage === view) {
+          expect(report.rows.every(row => row.incident_metadata === null)).toBe(true);
+        }
+      }
       const finalAudit = await audit();
       for (const classification of ['COMPANY_RESEND', 'DATA_ENTRY_DUPLICATE_ATTEMPT']) {
         expect(auditCount(finalAudit, classification)).toBe(auditCount(beforeAudit, classification) + 1);
