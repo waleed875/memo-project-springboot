@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,15 @@ public class JdbcNoteDeleteRepository implements NoteDeleteRepository {
     @Transactional
     public void delete(UUID noteId, UUID actorId, LocalDateTime expectedUpdatedAt) {
         gate.requireWritable();
+        // Recheck and lock the live administrator identity before link/note locks.
+        List<String> names = jdbc.query("""
+            select coalesce(nullif(u.full_name, ''), u.username)
+            from auth.users u join auth.roles r on r.id=u.role_id
+            where u.id=? and u.is_active and not u.is_deleted and r.is_active and r.code='ADMIN'
+            for share of u,r
+            """, (rs, n) -> rs.getString(1), actorId);
+        if (names.size()!=1) throw new MasterDataForbiddenException();
+        String actorName = names.getFirst();
         // Global link lock before note row lock; deletion removes links.
         NoteLinkWriteLock.acquire(jdbc);
         List<String> details = jdbc.query("""
@@ -40,11 +50,6 @@ public class JdbcNoteDeleteRepository implements NoteDeleteRepository {
                 "تعذر الحذف لأن حالة المذكرة تغيّرت. أعد تحميلها ثم حاول مجددًا.");
         }
         String noteNumber = details.get(0);
-        List<String> names = jdbc.query("""
-            select coalesce(nullif(full_name, ''), username)
-            from auth.users where id = ?
-            """, (rs, n) -> rs.getString(1), actorId);
-        String actorName = names.isEmpty() ? actorId.toString() : names.get(0);
 
         int count = jdbc.update("""
             delete from core.note_links

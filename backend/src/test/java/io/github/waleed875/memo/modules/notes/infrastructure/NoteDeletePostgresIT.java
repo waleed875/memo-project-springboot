@@ -3,6 +3,7 @@ package io.github.waleed875.memo.modules.notes.infrastructure;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.waleed875.memo.modules.notes.application.NoteDeleteConflict;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataForbiddenException;
 import io.github.waleed875.memo.modules.notes.application.NoteDeleteRepository;
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -145,10 +146,13 @@ class NoteDeletePostgresIT {
 
     @Test
     void auditFailureRollsBackDeleteAndUnlink() {
-        // Referential integrity prevents audit for a nonexistent actor, so
-        // DELETE_LINK insert fails after the attempted link removal.
-        assertThrows(DataIntegrityViolationException.class,
-            () -> repository.delete(NOTE, UUID.randomUUID(), STAMP));
+        jdbc.execute("alter table audit.logs add constraint reject_delete_link check(action_type <> 'DELETE_LINK')");
+        try {
+            assertThrows(DataIntegrityViolationException.class,
+                () -> repository.delete(NOTE, ADMIN, STAMP));
+        } finally {
+            jdbc.execute("alter table audit.logs drop constraint reject_delete_link");
+        }
         assertEquals(1L, links());
         assertEquals(0L, audits());
         assertEquals(Boolean.FALSE, jdbc.queryForObject(
@@ -157,12 +161,53 @@ class NoteDeletePostgresIT {
 
     @Test
     void finalAuditFailureAlsoRollsBackDelete() {
-        jdbc.update("delete from core.note_links");
-        assertThrows(DataIntegrityViolationException.class,
-            () -> repository.delete(NOTE, UUID.randomUUID(), STAMP));
+        jdbc.execute("alter table audit.logs add constraint reject_delete_note check(action_type <> 'DELETE_NOTE')");
+        try {
+            assertThrows(DataIntegrityViolationException.class,
+                () -> repository.delete(NOTE, ADMIN, STAMP));
+        } finally {
+            jdbc.execute("alter table audit.logs drop constraint reject_delete_note");
+        }
+        assertEquals(1L, links());
         assertEquals(0L, audits());
         assertEquals(Boolean.FALSE, jdbc.queryForObject(
             "select is_deleted from core.notes where id = ?", Boolean.class, NOTE));
+    }
+
+    @Test void revokedOrMissingAdministratorCannotDeleteOrUnlink() {
+        assertThrows(MasterDataForbiddenException.class,
+            () -> repository.delete(NOTE, UUID.randomUUID(), STAMP));
+        jdbc.update("update auth.users set is_active=false where id=?", ADMIN);
+        try {
+            assertThrows(MasterDataForbiddenException.class,
+                () -> repository.delete(NOTE, ADMIN, STAMP));
+        } finally {
+            jdbc.update("update auth.users set is_active=true where id=?", ADMIN);
+        }
+        jdbc.update("update auth.roles set is_active=false where id=?", ROLE);
+        try {
+            assertThrows(MasterDataForbiddenException.class,
+                () -> repository.delete(NOTE, ADMIN, STAMP));
+        } finally {
+            jdbc.update("update auth.roles set is_active=true where id=?", ROLE);
+        }
+        UUID viewerRole=UUID.randomUUID();
+        jdbc.update("insert into auth.roles(id,code,name_ar) values (?,'VIEWER','مشاهد')", viewerRole);
+        jdbc.update("update auth.users set role_id=? where id=?", viewerRole, ADMIN);
+        try {
+            assertThrows(MasterDataForbiddenException.class,
+                () -> repository.delete(NOTE, ADMIN, STAMP));
+        } finally {
+            jdbc.update("update auth.users set role_id=? where id=?", ROLE, ADMIN);
+            jdbc.update("delete from auth.roles where id=?", viewerRole);
+        }
+        assertEquals(1L, links());
+        assertEquals(0L, audits());
+        assertEquals(Boolean.FALSE, jdbc.queryForObject(
+            "select is_deleted from core.notes where id=?", Boolean.class, NOTE));
+        repository.delete(NOTE, ADMIN, STAMP);
+        assertEquals(0L, links());
+        assertEquals(2L, audits());
     }
 
     @Test void deletionRechecksModeAndPreservesLinksAndAudit() {
