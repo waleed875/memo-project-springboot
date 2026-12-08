@@ -54,6 +54,8 @@ public class JdbcAdminUserStore implements AdminUserStore {
     // the same transaction. This prevents two concurrent demotions from leaving
     // no active administrator. No session stamp is ever returned to the client.
     private void lockAndAuthorize(UUID actorId) {
+        // Global lock order: APP_MODE, then business/identity locks.
+        gate.requireWritable();
         jdbc.execute("lock table auth.users in share row exclusive mode");
         Boolean allowed = jdbc.queryForObject("""
             select exists(select 1 from auth.users u join auth.roles r on r.id=u.role_id
@@ -63,7 +65,6 @@ public class JdbcAdminUserStore implements AdminUserStore {
         if (!Boolean.TRUE.equals(allowed)) {
             throw new io.github.waleed875.memo.modules.identity.application.AdminOnlyOperation();
         }
-        gate.requireWritable();
     }
 
     private String activeRole(UUID roleId) {

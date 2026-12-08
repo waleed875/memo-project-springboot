@@ -75,7 +75,7 @@ class IdentityPostgresIT {
         jdbc = new JdbcTemplate(dataSource);
         // Isolated fixture for legacy system.app_settings; not a production migration.
         jdbc.execute("create schema if not exists system");
-        jdbc.execute("create table system.app_settings (key varchar(100) primary key, value text not null)");
+        jdbc.execute("create table system.app_settings (key varchar(100) primary key, value text not null, updated_at timestamp not null default now())");
         var operationalGate = new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER");
         io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate = () -> {
             try {
@@ -365,5 +365,43 @@ class IdentityPostgresIT {
         assertEquals(LoginAttempt.Status.AUTHENTICATED,writable.status());
         identity.logout(writable.session());
         assertEquals(2L,jdbc.queryForObject("select count(*) from updates.audit_log where action in ('LOGIN','LOGOUT')",Long.class));
+    }
+
+    private io.github.waleed875.memo.platform.status.SystemModeTransitionService transition(boolean enabled,String profile) {
+        return new io.github.waleed875.memo.platform.status.SystemModeTransitionService(
+            jdbc,manager,Clock.fixed(NOW,ZoneOffset.UTC),enabled,profile);
+    }
+
+    @Test void modeTransitionRequiresDeploymentOptInAndLiveAdminProofAndAuditsOnlyChanges() {
+        jdbc.update("update auth.users set must_change_password=false where id=?",USER_ID);
+        var proof=service().login("admin","initial-password").session();
+        var outcomes=io.github.waleed875.memo.platform.status.SystemModeTransitionService.Outcome.class;
+        var mode=transition(true,"SERVER");
+        assertEquals(Enum.valueOf(outcomes,"DISABLED"),transition(false,"SERVER").change(proof,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"DISABLED"),transition(true,"LOCAL").change(proof,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"FORBIDDEN"),mode.change(null,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"INVALID_MODE"),mode.change(proof,"unknown"));
+        assertEquals(Enum.valueOf(outcomes,"CHANGED"),mode.change(proof,"LOCAL_READONLY"));
+        assertEquals("LOCAL_READONLY",jdbc.queryForObject("select value from system.app_settings where key='APP_MODE'",String.class));
+        assertEquals(Enum.valueOf(outcomes,"UNCHANGED"),mode.change(proof,"LOCAL_READONLY"));
+        assertEquals(Enum.valueOf(outcomes,"CHANGED"),mode.change(proof,"SERVER"));
+        assertEquals(2L,jdbc.queryForObject("select count(*) from updates.audit_log where action='SYSTEM_MODE_CHANGED'",Long.class));
+        jdbc.update("update auth.users set updated_at=updated_at+interval '1 second' where id=?",USER_ID);
+        assertEquals(Enum.valueOf(outcomes,"FORBIDDEN"),mode.change(proof,"LOCAL_READONLY"));
+        assertEquals("SERVER",jdbc.queryForObject("select value from system.app_settings where key='APP_MODE'",String.class));
+        assertEquals(2L,jdbc.queryForObject("select count(*) from updates.audit_log where action='SYSTEM_MODE_CHANGED'",Long.class));
+    }
+
+    @Test void modeTransitionRollsBackWhenAuditCannotBePersisted() {
+        jdbc.update("update auth.users set must_change_password=false where id=?",USER_ID);
+        var proof=service().login("admin","initial-password").session();
+        jdbc.execute("alter table updates.audit_log add constraint reject_mode_it check (action <> 'SYSTEM_MODE_CHANGED')");
+        try {
+            assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> transition(true,"SERVER").change(proof,"LOCAL_READONLY"));
+            assertEquals("SERVER",jdbc.queryForObject("select value from system.app_settings where key='APP_MODE'",String.class));
+        } finally {
+            jdbc.execute("alter table updates.audit_log drop constraint reject_mode_it");
+        }
     }
 }
