@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState, useCallback } from 'react';
+﻿import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
 import { ProtectedPdfPreview } from './ProtectedPdfPreview';
@@ -62,6 +62,19 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   const [draftInvContentType, setDraftInvContentType] = useState('');
   const [draftInvBase64, setDraftInvBase64] = useState<string | null>(null);
 
+  const fileReadVersion = useRef(0);
+  const [fileState, setFileState] = useState<'idle' | 'reading' | 'ready' | 'error'>('idle');
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const clearDraftFile = useCallback(() => {
+    fileReadVersion.current++;
+    setFileState('idle');
+    setDraftInvFileName('');
+    setDraftInvContentType('');
+    setDraftInvBase64(null);
+    setFileInputKey(key => key + 1);
+  }, []);
+  const pendingInvoice = Boolean(draftInvNumber.trim() || draftInvDate || draftInvDestination.trim() || fileState !== 'idle');
+
   const fetchSource = useCallback(async () => {
     if (!noteId) return;
     setPreview(null);
@@ -107,32 +120,56 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
     if (isOpen && noteId) {
       setSuccessMessage(null);
       setError(null);
+      setDraftInvNumber('');
+      setDraftInvDate('');
+      setDraftInvDestination('');
+      clearDraftFile();
       fetchSource();
     }
-  }, [isOpen, noteId, fetchSource]);
+    return () => { fileReadVersion.current++; };
+  }, [isOpen, noteId, fetchSource, clearDraftFile]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 20 * 1024 * 1024) {
-      setError('حجم الملف المرفق يجب ألا يتجاوز 20 ميجابايت.');
+    const version = ++fileReadVersion.current;
+    setDraftInvFileName('');
+    setDraftInvContentType('');
+    setDraftInvBase64(null);
+    setError(null);
+    if (!file) {
+      setFileState('idle');
       return;
     }
-
-    setDraftInvFileName(file.name);
-    setDraftInvContentType(file.type || 'application/octet-stream');
-
+    const maxMiB = spring ? 10 : 20;
+    if (file.size === 0 || file.size > maxMiB * 1024 * 1024) {
+      setFileState('error');
+      setError(file.size === 0 ? 'الملف المختار فارغ.' : `حجم الملف المرفق يجب ألا يتجاوز ${maxMiB} ميغابايت.`);
+      return;
+    }
+    setFileState('reading');
+    const fail = () => {
+      if (fileReadVersion.current !== version) return;
+      setFileState('error');
+      setError('تعذر قراءة مرفق الفاتورة. اختر الملف مجدداً أو أزله.');
+    };
     const reader = new FileReader();
     reader.onload = () => {
-      const result = reader.result as string;
-      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      if (fileReadVersion.current !== version) return;
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.split(',')[1];
+      if (!base64) { fail(); return; }
+      setDraftInvFileName(file.name);
+      setDraftInvContentType(file.type || 'application/octet-stream');
       setDraftInvBase64(base64);
+      setFileState('ready');
     };
-    reader.readAsDataURL(file);
+    reader.onerror = fail;
+    reader.onabort = fail;
+    try { reader.readAsDataURL(file); } catch { fail(); }
   };
 
   const handleAddInvoice = () => {
+    if (readOnly || loading || saving || fileState === 'reading' || fileState === 'error') return;
     if (!draftInvNumber.trim()) {
       setError('يرجى إدخال رقم الفاتورة أولاً.');
       return;
@@ -153,9 +190,7 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
     setDraftInvNumber('');
     setDraftInvDate('');
     setDraftInvDestination('');
-    setDraftInvFileName('');
-    setDraftInvContentType('');
-    setDraftInvBase64(null);
+    clearDraftFile();
   };
 
   const handleRemoveInvoice = (index: number) => {
@@ -164,6 +199,10 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
   };
 
   const handleSave = async () => {
+    if (sourceType === 'Invoice' && pendingInvoice) {
+      setError('أضف الفاتورة الحالية إلى القائمة قبل حفظ المصدر، أو امسح بياناتها.');
+      return;
+    }
     if (readOnly || loading || saving || (spring && sourceVersion?.noteId !== noteId)) return;
     setPreview(null);
     setSaving(true);
@@ -373,6 +412,9 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-400 mb-1">مرفق الفاتورة (اختياري)</label>
                       <input
+                        key={fileInputKey}
+                        aria-label="مرفق الفاتورة"
+                        disabled={saving || loading}
                         type="file"
                         accept=".pdf,.png,.jpg,.jpeg"
                         onChange={handleFileChange}
@@ -380,9 +422,13 @@ export const NoteSourceModal: React.FC<NoteSourceModalProps> = ({
                       />
                     </div>
                   </div>
-                  <div className="flex justify-end">
+                  {fileState === 'reading' && <p role="status" className="text-xs text-slate-300">جارٍ قراءة المرفق...</p>}
+                  <div className="flex justify-end gap-2">
+                    {pendingInvoice && <button type="button" disabled={saving || loading} onClick={() => { setDraftInvNumber(''); setDraftInvDate(''); setDraftInvDestination(''); clearDraftFile(); setError(null); }} className="text-xs text-slate-300 underline">مسح الفاتورة الحالية</button>}
+                    {fileState !== 'idle' && <button type="button" disabled={saving || loading} onClick={() => { clearDraftFile(); setError(null); }} className="text-xs text-slate-300 underline">إزالة الملف المختار</button>}
                     <button
                       type="button"
+                      disabled={saving || loading || fileState === 'reading' || fileState === 'error'}
                       onClick={handleAddInvoice}
                       className="px-3.5 py-1.5 rounded-lg bg-teal-600 text-xs font-semibold text-white hover:bg-teal-500 transition-all cursor-pointer"
                     >
