@@ -132,7 +132,7 @@ export function Header({
     <header className={sidebar ? "olive-shell-header" : "app-surface border-b app-border shadow-sm sticky top-0 z-30 print:hidden"}>
       {/* Top Banner */}
       <div className={sidebar ? "olive-topbar" : "mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-4 px-4 py-3"}>
-        <div className={sidebar ? "olive-legacy-brand-hidden" : "flex min-w-0 items-center gap-3"}>
+        {!sidebar && <div className="flex min-w-0 items-center gap-3">
           <div className="shrink-0 h-11 w-11 flex items-center justify-center p-1 rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-transparent shadow-sm">
             <img
               src={SyrianLogo}
@@ -151,7 +151,7 @@ export function Header({
             {subOrganization && <p className="text-xs app-text-muted">{subOrganization}</p>}
             <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">{t('app.title')}</p>
           </div>
-        </div>
+        </div>}
 
         {sidebar && <form className="olive-quick-search" role="search" onSubmit={event => {
           event.preventDefault()

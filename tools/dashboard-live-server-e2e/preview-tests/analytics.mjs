@@ -86,7 +86,12 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
         await test.info().attach('olive-analytics-dark',{body:await page.screenshot(),contentType:'image/png'});
         await page.emulateMedia({media:'print'});
         await expect(nav).toBeHidden();
-        await expect(summary).toBeVisible();
+        // Print mode renders all sections as named regions, not tabpanels.
+        const stackedSummary = page.getByRole('region',{name:'ملخص',exact:true});
+        await expect(stackedSummary).toBeVisible();
+        await expect(stackedSummary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+        await expect(page.locator('.legacy-section')).toHaveCount(5);
+        await expect(page.locator('.legacy-section-nav')).toHaveCount(0);
         await page.emulateMedia({media:'screen'});
         await page.evaluate(() => localStorage.setItem('memo-dashboard-theme','light'));
         await page.goto('/?view=central&centralTab=general');
@@ -97,7 +102,9 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
         await page.goto('/?view=analytics&display=1&dateBasis=WritingDate&companyId='+catalog.company.id);
         await expect(page.locator('.legacy-dashboard.display-mode')).toBeVisible();
         await expect(nav).toHaveCount(0);
-        await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+        await expect(page.getByRole('region',{name:'ملخص',exact:true}).locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+        await expect(page.locator('.legacy-section')).toHaveCount(5);
+        await expect(page.locator('.legacy-section-nav')).toHaveCount(0);
       });
       expect(unexpected).toEqual([]);
       expect(errors).toEqual([]);
