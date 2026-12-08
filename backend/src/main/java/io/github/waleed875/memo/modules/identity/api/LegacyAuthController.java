@@ -164,7 +164,7 @@ public final class LegacyAuthController {
         }
         if (result == PasswordChangeOutcome.INVALID_NEW_PASSWORD) {
             return ResponseEntity.badRequest()
-                .body(Map.of("message", "كلمة المرور يجب أن تكون من 8 إلى 512 محرفًا."));
+                .body(Map.of("message", "أدخل كلمة مرور غير فارغة لا تتجاوز 72 بايت UTF-8."));
         }
         return ResponseEntity.badRequest()
             .body(Map.of("message", "تعذر تغيير كلمة المرور. تحقق من البيانات."));

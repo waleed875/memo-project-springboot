@@ -40,7 +40,7 @@ final class AdminUserManagementTest {
     }
 
     @Test void validatesPasswordAndUsernameBeforeAnyHashOrWrite() {
-        for (String invalid : List.of("short", " ", "ا".repeat(40))) {
+        for (String invalid : List.of("", " ", "ا".repeat(40), "x\0y")) {
             var request = new AdminUserManagement.NewUserRequest(
                 "entry.user", "Entry User", roleId, true, invalid);
             assertThrows(InvalidAdminUser.class, () -> service.create(admin, request));
@@ -49,6 +49,15 @@ final class AdminUserManagementTest {
             "illegal username", "Name", roleId, true, "long-unique-password-123");
         assertThrows(InvalidAdminUser.class, () -> service.create(admin, invalidName));
         verifyNoInteractions(hasher, store);
+    }
+
+    @Test void arabicUsernameAndShortPasswordAreAccepted() {
+        when(hasher.hash("123")).thenReturn("$2a$hash");
+        when(store.create(admin.id(), "خالد", "خالد أحمد", roleId, true, "$2a$hash")).thenReturn(roleId);
+        assertEquals(roleId, service.create(admin, new AdminUserManagement.NewUserRequest(
+            " خالد ", "خالد أحمد", roleId, true, "123")));
+        service.resetPassword(admin, roleId, "123");
+        verify(store).resetPassword(admin.id(), roleId, "$2a$hash");
     }
 
     @Test void normalizesUsernameAndForcesPasswordRotationInStore() {
