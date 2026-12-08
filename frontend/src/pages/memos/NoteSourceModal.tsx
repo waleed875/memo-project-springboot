@@ -71,6 +71,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
   const fileReadVersion = useRef(0);
   const loadGeneration = useRef(0);
   const writeLock = useRef(false);
+  const mounted = useRef(false);
   const [fileState, setFileState] = useState<'idle' | 'reading' | 'ready' | 'error'>('idle');
   const [fileInputKey, setFileInputKey] = useState(0);
   const clearDraftFile = useCallback(() => {
@@ -84,7 +85,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
   const pendingInvoice = Boolean(draftInvNumber.trim() || draftInvDate || draftInvDestination.trim() || fileState !== 'idle');
 
   const fetchSource = useCallback(async () => {
-    if (!noteId) return;
+    if (!noteId || !mounted.current) return;
     const generation = ++loadGeneration.current;
     setPreview(null);
     setSourceVersion(null);
@@ -129,6 +130,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
   }, [noteId, spring]);
 
   useEffect(() => {
+    mounted.current = true;
     if (isOpen && noteId) {
       setSuccessMessage(null);
       setError(null);
@@ -138,7 +140,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
       clearDraftFile();
       fetchSource();
     }
-    return () => { fileReadVersion.current++; loadGeneration.current++; };
+    return () => { mounted.current = false; fileReadVersion.current++; loadGeneration.current++; };
   }, [isOpen, noteId, fetchSource, clearDraftFile]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -252,9 +254,10 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
       };
 
       const res = await api.saveNoteSource(noteId, request);
+      if (!mounted.current) return;
       setSuccessMessage(res.message || 'تم حفظ مصدر المذكرة بنجاح.');
       await fetchSource();
-      onSourceChanged?.();
+      if (mounted.current) onSourceChanged?.();
     } catch (err: unknown) {
       if (spring) setSourceVersion(null);
       setError(err instanceof Error ? err.message : 'فشل حفظ مصدر المذكرة.');
@@ -275,9 +278,10 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
 
     try {
       const res = await api.removeNoteSource(noteId, spring ? sourceVersion!.token : undefined);
+      if (!mounted.current) return;
       setSuccessMessage(res.message || 'تمت إزالة مصدر المذكرة بنجاح.');
       await fetchSource();
-      onSourceChanged?.();
+      if (mounted.current) onSourceChanged?.();
     } catch (err: unknown) {
       if (spring) setSourceVersion(null);
       setError(err instanceof Error ? err.message : 'فشل إزالة مصدر المذكرة.');
