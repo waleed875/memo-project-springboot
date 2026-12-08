@@ -18,7 +18,7 @@ const note = {
   fieldValues: fields, relatedNoteIds: ['linked-id'], reviewHistory: [],
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 describe('indicator wire compatibility', () => {
   it.each(names.map((name, index) => [name, index] as const))('maps %s and legacy numeric %i without changing UI semantics', (name, index) => {
@@ -38,6 +38,14 @@ describe('indicator wire compatibility', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/notes/memo-id', expect.objectContaining({ credentials: 'same-origin' }))
     expect(result).toEqual({ ...note, fieldValues: fields.map((field, index) => ({ ...field, fieldValue: index })) })
     expect(result.fieldValues[2].fieldValue).toBe(IndicatorValue.Incorrect)
+  })
+
+  it('requests metadata only in Spring and leaves protected downloads separate', async () => {
+    vi.stubEnv('VITE_MEMO_BACKEND', 'spring')
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...note, attachmentData: null }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await api.getNote('memo-id')
+    expect(fetchMock).toHaveBeenCalledWith('/api/notes/memo-id?includeAttachmentData=false', expect.objectContaining({ credentials: 'same-origin' }))
   })
 
   it('accepts numeric legacy getNoteById values as well', async () => {

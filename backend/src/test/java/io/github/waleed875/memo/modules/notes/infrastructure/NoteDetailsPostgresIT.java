@@ -106,6 +106,21 @@ class NoteDetailsPostgresIT {
     }
 
     @Test
+    void metadataProjectionKeepsAllNonBinaryFieldsAndOwnerRestriction() {
+        var full = reader.find(NOTE, OWNER, true).orElseThrow();
+        var light = reader.findMetadata(NOTE, OWNER, true).orElseThrow();
+        assertNotNull(full.attachmentData());
+        assertNull(light.attachmentData());
+        assertEquals(full.attachmentFileName(), light.attachmentFileName());
+        assertEquals(full.attachmentContentType(), light.attachmentContentType());
+        assertEquals(full.fieldValues(), light.fieldValues());
+        assertEquals(full.reviewHistory(), light.reviewHistory());
+        assertEquals(full.relatedNoteIds(), light.relatedNoteIds());
+        assertEquals(full.updatedAt(), light.updatedAt());
+        assertTrue(reader.findMetadata(NOTE, FOREIGN, true).isEmpty());
+    }
+
+    @Test
     void legacyNoteDetailPreservesFieldsHistoryLinksAndAttachment() {
         var note = reader.find(NOTE, FOREIGN, false).orElseThrow();
         assertEquals("23/2026", note.noteNumber());

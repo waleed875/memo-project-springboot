@@ -8,4 +8,5 @@ import java.util.UUID;
 public interface NoteDetailsReader {
     Optional<NoteOwnership> ownership(UUID noteId);
     Optional<NoteDetails> find(UUID noteId, UUID actorId, boolean ownOnly);
+    Optional<NoteDetails> findMetadata(UUID noteId, UUID actorId, boolean ownOnly);
 }

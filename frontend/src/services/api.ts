@@ -483,7 +483,8 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     return requestJson<PagedResult<NoteDetailsModel>>(`/api/notes?${params}`)
   },
   async getNote(id: string): Promise<NoteModel> {
-    const note = await requestJson<Parameters<typeof decodeNoteIndicators>[0]>(`/api/notes/${id}`)
+    const projection = import.meta.env.VITE_MEMO_BACKEND === 'spring' ? '?includeAttachmentData=false' : ''
+    const note = await requestJson<Parameters<typeof decodeNoteIndicators>[0]>(`/api/notes/${id}${projection}`)
     try {
       return decodeNoteIndicators(note)
     } catch (error) {
