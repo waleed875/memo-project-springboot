@@ -144,6 +144,11 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await expect(view.getByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')).toBeVisible();
       const search=view.getByLabel('البحث عن مذكرة مقابلة',{exact:true});
       const select=view.getByLabel('اختيار المذكرة المقابلة',{exact:true});
+      await expect(search).toHaveValue('');
+      for (const id of [x,t,t2]) await expect(select.locator('option[value="'+id+'"]')).toHaveCount(1);
+      const initialPath='/api/internal/notes/create-link-candidates?companyId='+company.id+'&noteTypeId='+entry.id;
+      const initial=await json(page,initialPath);
+      expect(initial.map(c=>c.noteId)).toEqual(expect.arrayContaining([x,t,t2]));
       for(const [target,id] of [['88064502',x],['88064503',t]]) {
         await search.fill(target);
         await expect(select.locator('option[value="'+id+'"]')).toHaveCount(1);

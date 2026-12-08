@@ -99,6 +99,18 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
         await expect(page.locator('.central-kpi-card').first().locator('.central-kpi-value')).toHaveText('2');
         await expect(page.locator('html')).toHaveAttribute('data-theme','light');
         await test.info().attach('olive-central-light',{body:await page.screenshot(),contentType:'image/png'});
+        await nav.getByRole('button',{name:'لوحة الإدارة',exact:true}).click();
+        await expect(page.locator('.olive-admin')).toBeVisible();
+        await expect(nav.getByRole('button',{name:'لوحة الإدارة',exact:true})).toHaveAttribute('aria-current','page');
+        await expect(page.locator('.olive-admin-tab[aria-pressed=true]')).toHaveCount(1);
+        expect(await page.locator('.olive-admin-tab[aria-pressed=true]').evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(91, 101, 74)');
+        await page.goto('/?view=admin&display=1');
+        await nav.getByRole('button',{name:'التحليلات البيانية',exact:true}).click();
+        await expect(page.locator('.legacy-dashboard.olive-analytics-shell')).toBeVisible();
+        await expect(nav).toBeVisible();
+        expect(new URL(page.url()).searchParams.has('display')).toBe(false);
+        await nav.getByRole('button',{name:'لوحة الإدارة',exact:true}).click();
+        await expect(page.locator('.olive-admin')).toBeVisible();
         await page.goto('/?view=analytics&display=1&dateBasis=WritingDate&companyId='+catalog.company.id);
         await expect(page.locator('.legacy-dashboard.display-mode')).toBeVisible();
         await expect(nav).toHaveCount(0);
