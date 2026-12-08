@@ -48,6 +48,17 @@ describe('Spring unreviewed indicator completion', () => {
     expect(await screen.findByText('بند اختبار')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'استكمال التقييم' })).not.toBeInTheDocument()
   })
+  it('searches the complete server queue and resets pagination', async () => {
+    const read = vi.spyOn(api, 'getIncompleteIndicators').mockResolvedValueOnce({ ...result, totalCount: 21, totalPages: 2 })
+      .mockResolvedValueOnce({ ...result, pageNumber: 2, totalCount: 21, totalPages: 2 })
+      .mockResolvedValue({ ...result, items: [{ ...item, noteNumber: '999' }] })
+    render(<IncompleteIndicatorsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'التالي' }))
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith({ pageNumber: 2, pageSize: 20 }))
+    fireEvent.change(screen.getByPlaceholderText(/ابحث برقم المذكرة/), { target: { value: '999' } })
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith({ pageNumber: 1, pageSize: 20, search: '999' }))
+    expect(await screen.findByRole('button', { name: '999', exact: true })).toBeVisible()
+  })
   it('distinguishes failed loading from a successful empty queue', async () => {
     vi.spyOn(api, 'getIncompleteIndicators').mockRejectedValue(new Error('offline'))
     render(<IncompleteIndicatorsPage />)

@@ -53,6 +53,14 @@ class IncompleteIndicatorQueueControllerTest {
             .andExpect(jsonPath("$.items").isArray());
         verify(reader).search(eq(actor),any());
     }
+    @Test void searchIsTrimmedBoundedAndPassedToReader() throws Exception {
+        role("REVIEWER");
+        when(reader.search(eq(actor),any())).thenReturn(new IncompleteIndicatorQueueReader.Page(List.of(),0,1,50,1));
+        mvc.perform(get(URL).param("search","  بند %_  ")).andExpect(status().isOk());
+        verify(reader).search(eq(actor),argThat(f->f.search().equals("بند %_")));
+        mvc.perform(get(URL).param("search","x".repeat(201))).andExpect(status().isBadRequest());
+        verifyNoMoreInteractions(reader);
+    }
     @Test void writeRequiresCsrfAuthorizedRoleAndReason() throws Exception {
         role("ADMIN");
         mvc.perform(post(URL+"/complete").contentType(MediaType.APPLICATION_JSON).content(body(1,"")))

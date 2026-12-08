@@ -10,8 +10,14 @@ public interface IncompleteIndicatorQueueReader {
     Page search(UUID actorId, Filter filter);
 
     record Filter(UUID companyId, UUID noteTypeId, UUID fieldId, UUID createdBy,
-                  LocalDate from, LocalDate to, int pageNumber, int pageSize) {
+                  LocalDate from, LocalDate to, int pageNumber, int pageSize, String search) {
+        public Filter(UUID companyId, UUID noteTypeId, UUID fieldId, UUID createdBy,
+                      LocalDate from, LocalDate to, int pageNumber, int pageSize) {
+            this(companyId, noteTypeId, fieldId, createdBy, from, to, pageNumber, pageSize, null);
+        }
         public Filter {
+            search = search == null ? "" : search.strip();
+            if (search.length() > 200) throw new IllegalArgumentException("نص البحث طويل جداً.");
             pageNumber = Math.max(1, pageNumber);
             pageSize = Math.clamp(pageSize, 1, 200);
             if (from != null && to != null && from.isAfter(to)) {

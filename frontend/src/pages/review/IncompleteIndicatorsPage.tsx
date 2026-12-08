@@ -46,6 +46,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
       const res = await api.getIncompleteIndicators({
         pageNumber,
         pageSize,
+        ...(spring && search.trim() ? { search: search.trim() } : {}),
       });
       if (request !== generation.current) return;
       setItems(res.items);
@@ -62,7 +63,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
     } finally {
       if (request === generation.current) setLoading(false);
     }
-  }, [pageNumber, pageSize]);
+  }, [pageNumber, pageSize, spring, spring ? search : '']);
 
   useEffect(() => {
     fetchItems();
@@ -117,7 +118,7 @@ export const IncompleteIndicatorsPage: React.FC = () => {
   };
 
   const filteredItems = items.filter((item) => {
-    if (!search.trim()) return true;
+    if (spring || !search.trim()) return true;
     const s = search.toLowerCase();
     return (
       item.noteNumber.toLowerCase().includes(s) ||
@@ -161,7 +162,8 @@ export const IncompleteIndicatorsPage: React.FC = () => {
         <input
           type="text"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          maxLength={spring ? 200 : undefined}
+          onChange={(e) => { setSearch(e.target.value); if (spring) setPageNumber(1); }}
           placeholder="ابحث برقم المذكرة، الشركة، اسم المؤشر..."
           className="w-full max-w-lg px-3 py-2 text-sm rounded-lg border app-border app-surface app-text focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
