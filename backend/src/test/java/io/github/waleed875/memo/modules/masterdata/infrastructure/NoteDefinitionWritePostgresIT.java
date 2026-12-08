@@ -170,6 +170,46 @@ class NoteDefinitionWritePostgresIT {
     }
 
     @Test
+    void sharedFieldCannotBeRenamedImplicitlyOrHaveItsGlobalOrderChanged() {
+        UUID other=UUID.randomUUID();
+        jdbc.update("insert into core.note_types(id,code,name_ar) values (?,'TYPE-SHARED','نوع آخر')",other);
+        var original=writer.save(definition(null,null,"SHARED","مؤشر مشترك",true),ACTOR);
+        var second=writer.save(new NoteTypeFieldDefinition(null,other,null,"shared","مؤشر مشترك",
+            null,15,false,true),ACTOR);
+        assertEquals(original.fieldId(),second.fieldId());
+        assertNotEquals(original.id(),second.id());
+        assertEquals("SHARED",second.fieldCode());
+        assertEquals("وصف",second.description());
+        assertEquals(7,jdbc.queryForObject("select default_sort_order from core.note_fields where id=?",Integer.class,original.fieldId()));
+        var updated=writer.save(new NoteTypeFieldDefinition(original.id(),TYPE,original.fieldId(),"SHARED",
+            "مؤشر مشترك",null,22,false,false),ACTOR);
+        assertFalse(updated.isActive());
+        assertEquals(22,updated.sortOrder());
+        assertTrue(jdbc.queryForObject("select is_active from core.note_type_fields where id=?",Boolean.class,second.id()));
+        assertEquals(15,jdbc.queryForObject("select sort_order from core.note_type_fields where id=?",Integer.class,second.id()));
+        assertEquals(7,jdbc.queryForObject("select default_sort_order from core.note_fields where id=?",Integer.class,original.fieldId()));
+        assertThrows(MasterDataOperationException.class,()->writer.save(
+            definition(original.id(),original.fieldId(),"SHARED","تغيير عام غير مقصود",true),ACTOR));
+        assertThrows(MasterDataOperationException.class,()->writer.save(
+            definition(original.id(),original.fieldId(),"WRONG","مؤشر مشترك",true),ACTOR));
+        assertEquals("مؤشر مشترك",jdbc.queryForObject("select name_ar from core.note_fields where id=?",String.class,original.fieldId()));
+        assertEquals(3L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
+    }
+
+    @Test
+    void rejectsDeletedNoteTypeAndPreservesOmittedDescription() {
+        var original=writer.save(definition(null,null,"DESC","مؤشر",true),ACTOR);
+        var saved=writer.save(new NoteTypeFieldDefinition(original.id(),TYPE,original.fieldId(),"DESC",
+            "اسم معدل",null,8,true,true),ACTOR);
+        assertEquals("وصف",saved.description());
+        UUID deleted=UUID.randomUUID();
+        jdbc.update("insert into core.note_types(id,code,name_ar,is_deleted) values (?,'TYPE-DELETED','محذوف',true)",deleted);
+        assertThrows(MasterDataOperationException.class,()->writer.save(new NoteTypeFieldDefinition(
+            null,deleted,null,"NEW","مؤشر",null,1,true,true),ACTOR));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.note_fields where code='NEW'",Long.class));
+    }
+
+    @Test
     void failedAuditRollsBackFieldAndDefinitionInsert() {
         UUID invalidActor = UUID.randomUUID();
         assertThrows(DataIntegrityViolationException.class,

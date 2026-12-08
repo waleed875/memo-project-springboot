@@ -31,6 +31,11 @@ public final class NoteDefinitionCommandService {
             || value.fieldNameAr() == null || value.fieldNameAr().isBlank()) {
             throw new MasterDataOperationException("نوع المذكرة ورمز البند واسمه مطلوبة.");
         }
+        if (value.fieldCode().trim().length() > 80 || value.fieldNameAr().trim().length() > 150
+            || value.sortOrder() < 1 || value.sortOrder() > 9999
+            || EMPTY.equals(value.fieldId())) {
+            throw new MasterDataOperationException("رمز البند أو اسمه أو ترتيبه خارج الحدود المسموحة.");
+        }
         return writer.save(new NoteTypeFieldDefinition(
             value.id(), value.noteTypeId(), value.fieldId(),
             value.fieldCode().trim(), value.fieldNameAr().trim(),

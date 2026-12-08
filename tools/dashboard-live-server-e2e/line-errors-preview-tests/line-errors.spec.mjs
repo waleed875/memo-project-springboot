@@ -114,7 +114,7 @@ test('live company line error ranking matches persisted field values and filters
       });
       const saved=await json(owner.page,'/api/notes/'+id);
       expect(saved).toMatchObject({companyId:c.id,factoryId:parent.id,productionLineId:l.id});
-      expect(saved.fieldValues.find(v=>v.fieldId===weight.fieldId).value).toBe(values[0]??'Correct');
+      expect(saved.fieldValues.find(v=>v.fieldId===weight.fieldId).fieldValue).toBe(values[0]??'Correct');
     }
     await memo(company,a,first,'88064601',['Incorrect','Correct']);
     await memo(company,a,first,'88064602',['Correct','Correct']);
