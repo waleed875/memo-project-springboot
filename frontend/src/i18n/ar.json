@@ -441,12 +441,8 @@
 
   "offline.title": "تعذر التحقق من الاتصال بالخادم. استخدم زر التحديث لإعادة المحاولة.",
 
-  "theme.system": "النظام",
   "theme.light": "نهاري",
   "theme.dark": "ليلي",
-  "theme.ocean": "محيطي",
-  "theme.violet": "بنفسجي",
-  "theme.amber": "كهرماني",
   "theme.cycle": "تبديل الثيم",
 
   "lang.ar": "العربية",

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { NavigationIcon } from '../components/layout/NavigationIcon';
 import { OliveDashboardAnalytics } from '../components/layout/OliveDashboardAnalytics';
 import { normalizeNoteStatus, type NoteDetailsModel } from '../types/memo';
 import type { ActiveNavView } from '../components/layout/AppLayout';
@@ -125,6 +126,15 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
     month: 'long',
     day: 'numeric',
   }).format(new Date());
+
+  const modules: {view:ActiveNavView|'analytics';title:string;description:string;visible:boolean;detail?:string}[] = [
+    {view:'memos',title:'سجل المذكرات',description:'استعراض المذكرات والبحث والمرفقات',visible:true},
+    {view:'review',title:'طابور التدقيق والاعتماد',description:'مراجعة البنود والاعتماد والإرجاع',visible:canReview,detail:loading?'جارٍ التحميل...':stats.pendingReview===null?'غير متاح حالياً':stats.pendingReview>0?`${stats.pendingReview} مذكرة معلقة`:'مكتمل حالياً'},
+    {view:'master',title:'البيانات الأساسية',description:'الشركات والمعامل وخطوط الإنتاج والبنود',visible:canOpenMaster},
+    {view:'reports',title:'مركز التقارير والكشوفات',description:'التقارير الرسمية والتصدير والطباعة',visible:true},
+    {view:'incomplete',title:'استكمال المؤشرات',description:'متابعة بنود التفتيش غير المكتملة',visible:isDataEntry||isReviewer||isAdmin},
+    {view:'analytics',title:'الرسوم البيانية والتحليلات',description:'تحليل المؤشرات ومقارنة الأداء',visible:import.meta.env.VITE_MEMO_BACKEND!=='spring'||isAdmin},
+  ];
 
   return (
     <div className="olive-dashboard olive-home max-w-[1900px] mx-auto" dir="rtl">
@@ -329,162 +339,24 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
         )}
       </section>
 
-      {/* Core Action Navigation Grid */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold app-text flex items-center gap-2">
-            <span>⚡</span>
-            <span>بوابة الوصول السريع للوحدات</span>
-          </h2>
-          <span className="text-xs app-text-muted">اختر القسم المطلوب للمتابعة المباشرة</span>
+      <section className="olive-quick-access" aria-labelledby="quick-access-heading">
+        <div className="olive-quick-access-heading">
+          <h2 id="quick-access-heading">بوابة الوصول السريع للوحدات</h2>
+          <p>الانتقال المباشر إلى أقسام النظام</p>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Action 1: Memos Register */}
-          <div
-            onClick={() => onNavigate('memos')}
-            className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:border-blue-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="text-2xl p-2 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600">📝</span>
-                <div>
-                  <h3 className="text-sm font-bold app-text">سجل المذكرات</h3>
-                  <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold">إدخال، استعراض وبحث</span>
-                </div>
-              </div>
-              <p className="text-xs app-text-muted leading-relaxed">
-                استعراض سجل المذكرات التفتيشية الشامل، البحث المتقدم برقم المذكرة والشركة، وإرفاق الصور والتقارير الميدانية.
-              </p>
-            </div>
-            <div className="mt-4 pt-3 border-t app-border flex justify-between items-center text-xs font-bold text-blue-600 dark:text-blue-400">
-              <span>فتح السجل</span>
-              <span>←</span>
-            </div>
-          </div>
-
-          {/* Action 2: Review Queue */}
-          {(isReviewer || isAdmin) && (
-            <div
-              onClick={() => onNavigate('review')}
-              className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:border-amber-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center gap-3 mb-2">
-                  <span className="text-2xl p-2 rounded-xl bg-amber-50 dark:bg-amber-950 text-amber-600">🛡️</span>
-                  <div>
-                    <h3 className="text-sm font-bold app-text">طابور التدقيق والاعتماد</h3>
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
-                      {loading ? 'جارٍ التحميل...' : stats.pendingReview === null ? 'غير متاح حالياً' : stats.pendingReview > 0 ? `${stats.pendingReview} مذكرة معلقة` : 'مكتمل حالياً'}
-                    </span>
-                  </div>
-                </div>
-                <p className="text-xs app-text-muted leading-relaxed">
-                  تدقيق المذكرات المرفوعة من المفتشين، التحقق من دقة المؤشرات وبنود التفتيش، وإصدار قرارات الاعتماد أو الإرجاع.
-                </p>
-              </div>
-              <div className="mt-4 pt-3 border-t app-border flex justify-between items-center text-xs font-bold text-amber-600 dark:text-amber-400">
-                <span>فتح طابور التدقيق</span>
-                <span>←</span>
-              </div>
-            </div>
-          )}
-
-          {/* Action 3: Master Data */}
-          {(isAdmin || isReviewer) && (
-            <div
-              onClick={() => onNavigate('master')}
-              className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:border-purple-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center gap-3 mb-2">
-                  <span className="text-2xl p-2 rounded-xl bg-purple-50 dark:bg-purple-950 text-purple-600">🏢</span>
-                  <div>
-                    <h3 className="text-sm font-bold app-text">البيانات الأساسية</h3>
-                    <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">هيكلة المنشآت والبنود</span>
-                  </div>
-                </div>
-                <p className="text-xs app-text-muted leading-relaxed">
-                  إدارة الشركات الصناعية، المعامل التابعة، خطوط الإنتاج، وتحديد أنواع مذكرات التفتيش وقوائم بنود الفحص الخاصة بها.
-                </p>
-              </div>
-              <div className="mt-4 pt-3 border-t app-border flex justify-between items-center text-xs font-bold text-purple-600 dark:text-purple-400">
-                <span>إدارة المنشآت والبنود</span>
-                <span>←</span>
-              </div>
-            </div>
-          )}
-
-          {/* Action 4: Reports Hub */}
-          <div
-            onClick={() => onNavigate('reports')}
-            className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:border-emerald-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="text-2xl p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600">📑</span>
-                <div>
-                  <h3 className="text-sm font-bold app-text">مركز التقارير والكشوفات</h3>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">تصدير PDF و Excel</span>
-                </div>
-              </div>
-              <p className="text-xs app-text-muted leading-relaxed">
-                استخراج الكشوفات الرسمية الدورية للمذكرات، سجلات الرقابة، وتقارير أداء المعامل للتصدير والطباعة الورقية المعتمدة.
-              </p>
-            </div>
-            <div className="mt-4 pt-3 border-t app-border flex justify-between items-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
-              <span>فتح مركز التقارير</span>
-              <span>←</span>
-            </div>
-          </div>
-
-          {/* Action 5: Incomplete Indicators */}
-          {(isDataEntry || isReviewer || isAdmin) && (
-            <div
-              onClick={() => onNavigate('incomplete')}
-              className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:border-orange-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-center gap-3 mb-2">
-                  <span className="text-2xl p-2 rounded-xl bg-orange-50 dark:bg-orange-950 text-orange-600">⚠️</span>
-                  <div>
-                    <h3 className="text-sm font-bold app-text">استكمال المؤشرات</h3>
-                    <span className="text-[11px] text-orange-600 dark:text-orange-400 font-semibold">متابعة البنود الناقصة</span>
-                  </div>
-                </div>
-                <p className="text-xs app-text-muted leading-relaxed">
-                  حصر وتدقيق المذكرات التي تحتوي على مؤشرات فنية غير مكتملة أو لم تتم مراجعتها بشكل نهائي لضمان شمولية التفتيش.
-                </p>
-              </div>
-              <div className="mt-4 pt-3 border-t app-border flex justify-between items-center text-xs font-bold text-orange-600 dark:text-orange-400">
-                <span>استكمال البنود</span>
-                <span>←</span>
-              </div>
-            </div>
-          )}
-
-          {/* Action 6: Advanced Analytics */}
-          {(import.meta.env.VITE_MEMO_BACKEND !== 'spring' || isAdmin) && <div
-            onClick={() => onNavigate('analytics')}
-            className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:border-cyan-500/60 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="text-2xl p-2 rounded-xl bg-cyan-50 dark:bg-cyan-950 text-cyan-600">📊</span>
-                <div>
-                  <h3 className="text-sm font-bold app-text">الرسوم البيانية والتحليلات</h3>
-                  <span className="text-[11px] text-cyan-600 dark:text-cyan-400 font-semibold">إحصائيات تخصصية ومؤشرات تراكمية</span>
-                </div>
-              </div>
-              <p className="text-xs app-text-muted leading-relaxed">
-                لمن يرغب في استعراض الرسوم البيانية التخصصية، تحليل نسب العيوب، وتوزيع المذكرات ومقارنات الأداء عبر الزمن.
-              </p>
-            </div>
-            <div className="mt-4 pt-3 border-t app-border flex justify-between items-center text-xs font-bold text-cyan-600 dark:text-cyan-400">
-              <span>الانتقال للرسوم البيانية</span>
-              <span>←</span>
-            </div>
-          </div>}
+        <div className="olive-module-grid">
+          {modules.filter(item=>item.visible).map(item=>(
+            <button type="button" key={item.view} className="olive-module" onClick={()=>onNavigate(item.view)}
+              aria-label={item.title}>
+              <span className="olive-module-icon"><NavigationIcon view={item.view}/></span>
+              <span className="olive-module-copy">
+                <span className="olive-module-title">{item.title}</span>
+                <span className="olive-module-description">{item.description}</span>
+                {item.detail&&<span className="olive-module-detail">{item.detail}</span>}
+              </span>
+              <svg className="olive-module-arrow" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m14 6-6 6 6 6"/></svg>
+            </button>
+          ))}
         </div>
       </section>
 

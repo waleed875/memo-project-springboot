@@ -441,12 +441,8 @@
 
   "offline.title": "Could not verify the server connection. Use Refresh to try again.",
 
-  "theme.system": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",
-  "theme.ocean": "Ocean",
-  "theme.violet": "Violet",
-  "theme.amber": "Amber",
   "theme.cycle": "Switch theme",
 
   "lang.ar": "العربية",
