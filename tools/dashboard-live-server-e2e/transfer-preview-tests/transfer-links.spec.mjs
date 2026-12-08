@@ -217,10 +217,12 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await openNote(view,number);
       await view.getByText('تعديل المذكرة',{exact:true}).click();
       await view.getByRole('button',{name:'تعديل روابط المذكرة',exact:true}).click();
-      await view.getByLabel('البحث عن مذكرة مقابلة للتصحيح').fill('88064504');
-      const select=view.getByLabel('إضافة مذكرة مقابلة للتصحيح');
-      await expect(select.locator('option[value="'+t2+'"]')).toHaveCount(1);
-      await select.selectOption(t2);
+      await view.getByRole('button',{name:'اختيار المذكرات المقابلة',exact:true}).click();
+      const picker=view.getByRole('dialog',{name:'اختيار المذكرات المقابلة'});
+      await picker.getByLabel('البحث عن مذكرة مقابلة').fill('88064504');
+      await picker.getByRole('checkbox',{name:'اختيار مذكرة 88064504'}).check();
+      await picker.getByRole('button',{name:'تأكيد الاختيار (1)'}).click();
+      await expect(picker).toHaveCount(0);
       await view.getByRole('button',{name:'حفظ كمسودة',exact:true}).click();
       await expect.poll(async()=>(await json(view,'/api/notes/'+createdId)).relatedNoteIds.sort()).toEqual([x,t,t2].sort());
       const source=await json(view,'/api/notes/'+createdId+'/source');

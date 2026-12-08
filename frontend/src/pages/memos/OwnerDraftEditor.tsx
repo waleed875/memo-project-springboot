@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { CreateCounterpartPicker } from './CreateCounterpartPicker'
+import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview'
 import { Modal } from '../../components/common/Modal'
 import { useAuth } from '../../context/AuthContext'
 import { api, ApiRequestError } from '../../services/api'
@@ -26,8 +28,8 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const [attachments, setAttachments] = useState<File[]>([])
   const [linkEnabled, setLinkEnabled] = useState(false)
   const [linkDraft, setLinkDraft] = useState<{ before: string[]; desired: string[]; labels: Record<string, NoteLinkCandidateModel>; type: string } | null>(null)
-  const [linkQuery, setLinkQuery] = useState('')
-  const [linkCandidates, setLinkCandidates] = useState<NoteLinkCandidateModel[]>([])
+  const [showLinkPicker, setShowLinkPicker] = useState(false)
+  const [linkPreview, setLinkPreview] = useState<NoteLinkCandidateModel|null>(null)
   const [linkLoading, setLinkLoading] = useState(false)
   const [linkError, setLinkError] = useState('')
   const [dates, setDates] = useState<EditableMemoDates>({ noteNumber: '', writingDate: '', arrivalAt: '' })
@@ -55,8 +57,8 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     setAttachments([])
     setLinkEnabled(false)
     setLinkDraft(null)
-    setLinkQuery('')
-    setLinkCandidates([])
+    setShowLinkPicker(false)
+    setLinkPreview(null)
     setLinkError('')
     setLinkLoading(false)
     setDefinitions([])
@@ -141,19 +143,6 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
     } finally { if (request === generation.current) setLinkLoading(false) }
   }
   const linkOpen = linkDraft !== null
-  useEffect(() => {
-    setLinkCandidates([])
-    if (!linkOpen || !note || !linkQuery.trim()) return
-    let active = true
-    setLinkError('')
-    const timer = setTimeout(async () => {
-      try {
-        const data = await api.searchCreateLinkCandidates(note.companyId,note.noteTypeId,linkQuery.trim())
-        if (active) setLinkCandidates(data.filter(item => item.noteId !== note.id))
-      } catch { if (active) setLinkError('تعذر البحث عن المذكرات المقابلة.') }
-    },350)
-    return () => { active = false; clearTimeout(timer) }
-  }, [linkOpen, note, linkQuery])
   const availableFactories = facilityCatalog?.factories.filter(item => item.companyId === facility?.companyId) ?? []
   const availableLines = facilityCatalog?.lines.filter(item => item.factoryId === facility?.factoryId) ?? []
   const validFacility = !facility || Boolean(facilityCatalog
@@ -254,7 +243,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const remarksByField = new Map(reviewCorrections.map(item => [item.fieldId, item]))
   const unavailableCorrections = reviewCorrections.filter(item => !definitions.some(field => field.fieldId === item.fieldId))
 
-  return <Modal isOpen onClose={close} title={note ? 'تعديل مذكرة التدقيق (' + note.noteNumber + ')' : 'تعديل مذكرة التدقيق'} maxWidth="4xl">
+  return <><Modal isOpen onClose={close} title={note ? 'تعديل مذكرة التدقيق (' + note.noteNumber + ')' : 'تعديل مذكرة التدقيق'} maxWidth="4xl">
     <div className="space-y-4" dir="rtl">
       {loading && <p role="status" className="text-sm text-slate-400">جارٍ تحميل بيانات المذكرة...</p>}
       {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</p>}
@@ -297,18 +286,12 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
             <p className="text-xs text-slate-400">تُحفظ الروابط مع التصحيحات. لا تُحذف الروابط السابقة إلا إذا أزلتها صراحةً.</p>
             {linkDraft.desired.map(id => <div key={id} className="flex items-center gap-2 text-xs">
               <span>{linkDraft.labels[id] ? linkDraft.labels[id].noteNumber + ' (' + linkDraft.labels[id].noteTypeName + ')' : 'رابط محفوظ ' + id.slice(0,8)}</span>
+              {linkDraft.labels[id]&&<button type="button" className="central-btn" onClick={()=>setLinkPreview(linkDraft.labels[id])}>معاينة</button>}
               <button type="button" aria-label={'إلغاء ربط ' + id} onClick={() => setLinkDraft(prev => prev && ({ ...prev, desired: prev.desired.filter(item => item !== id) }))} className="text-rose-300">إزالة</button>
             </div>)}
-            <input aria-label="البحث عن مذكرة مقابلة للتصحيح" value={linkQuery} maxLength={100} onChange={event => { setLinkQuery(event.target.value); setLinkCandidates([]) }} placeholder="ابحث برقم المذكرة" className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs"/>
-            <select aria-label="إضافة مذكرة مقابلة للتصحيح" value="" onChange={event => {
-              const item = linkCandidates.find(candidate => candidate.noteId === event.target.value)
-              if (!item) return
-              setLinkDraft(prev => prev && prev.desired.length < 100 && !prev.desired.includes(item.noteId) ? { ...prev, desired: [...prev.desired,item.noteId], labels: { ...prev.labels,[item.noteId]:item } } : prev)
-            }} className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs">
-              <option value="">اختر مذكرة لإضافتها</option>
-              {linkCandidates.filter(item => !linkDraft.desired.includes(item.noteId)).map(item => <option key={item.noteId} value={item.noteId}>{item.noteNumber} ({item.noteTypeName})</option>)}
-            </select>
-            <button type="button" onClick={() => { setLinkDraft(null); setLinkQuery(''); setLinkError('') }} className="text-xs text-teal-300 underline">إلغاء تعديلات الروابط</button>
+            <button type="button" className="btn-primary rounded-lg px-3 py-2 text-xs" disabled={linkDraft.desired.length >= (linkDraft.type==='EXIT'?1:100)} onClick={()=>setShowLinkPicker(true)}>اختيار المذكرات المقابلة</button>
+            <button type="button" onClick={() => { setLinkDraft(null); setLinkPreview(null); setLinkError('') }} className="text-xs text-teal-300 underline">إلغاء تعديلات الروابط</button>
+            {linkPreview&&<CounterpartReadOnlyPreview candidate={linkPreview} onClose={()=>setLinkPreview(null)}/>}
           </>}
           {linkLoading && <p role="status" className="text-xs text-slate-400">جارٍ تحميل الروابط...</p>}
           {linkError && <p role="alert" className="text-xs text-rose-300">{linkError}</p>}
@@ -393,4 +376,8 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
       </fieldset>}
     </div>
   </Modal>
+    {showLinkPicker && note && linkDraft && <CreateCounterpartPicker companyId={note.companyId} noteTypeId={note.noteTypeId} companyName={note.companyName}
+      multi={linkDraft.type!=='EXIT'} transferEnabled={linkEnabled} initial={[]} excludedIds={[note.id,...linkDraft.desired]} maxSelected={Math.max(0,(linkDraft.type==='EXIT'?1:100)-linkDraft.desired.length)}
+      onClose={()=>setShowLinkPicker(false)} onApply={items=>{setLinkDraft(prev=>prev&&({...prev,desired:[...new Set([...prev.desired,...items.map(item=>item.noteId)])],labels:{...prev.labels,...Object.fromEntries(items.map(item=>[item.noteId,item]))}}));setShowLinkPicker(false);}}/>}
+  </>
 }
