@@ -199,7 +199,52 @@ export async function verifyReviewHome(ownerPage, role, notes) {
         if (role === 'DATA_ENTRY') await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toHaveCount(0);
         else await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toBeVisible();
       }
-      if (role === 'ADMIN') await verifyIncompleteCompletion(page, notes.completionFixture);
+      if (role === 'ADMIN') {
+        await test.step('ivory/olive desktop and mobile shell and actual memo dialog', async () => {
+          await page.evaluate(() => localStorage.setItem('memo-dashboard-theme', 'light'));
+          await page.setViewportSize({ width: 1440, height: 1000 });
+          await page.goto('/');
+          const nav = page.getByRole('navigation', {name:'التنقل الرئيسي'});
+          await expect(nav.getByRole('button',{name:'الرئيسية',exact:true})).toHaveAttribute('aria-current','page');
+          await expect(page.getByRole('heading',{name:'لوحة المعلومات',exact:true})).toBeVisible();
+          await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+          expect(await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--primary').trim())).toBe('#5b654a');
+          const sidebar = await nav.boundingBox();
+          const main = await page.locator('main').boundingBox();
+          expect(sidebar.x).toBeGreaterThan(main.x);
+          expect(sidebar.x).toBeGreaterThanOrEqual(main.x+main.width-2);
+          await expect(page.getByRole('cell',{name:notes.entry.number,exact:true})).toBeVisible();
+          await test.info().attach('olive-home-desktop',{body:await page.screenshot(),contentType:'image/png'});
+          await page.getByRole('search').getByRole('textbox').fill(notes.entry.number);
+          await page.getByRole('button',{name:'تنفيذ البحث السريع'}).click();
+          await expect(page.getByPlaceholder('بحث بالرقم...')).toHaveValue(notes.entry.number);
+          const memo = page.getByRole('button',{name:notes.entry.number,exact:true});
+          await expect(memo).toBeVisible();
+          await expect(page.getByRole('button',{name:notes.admin.number,exact:true})).toHaveCount(0);
+          await expect(nav.getByRole('button',{name:'سجل المذكرات',exact:true})).toHaveAttribute('aria-current','page');
+          await test.info().attach('olive-register-desktop',{body:await page.screenshot(),contentType:'image/png'});
+          await memo.click();
+          const dialog=page.getByRole('dialog',{name:'تفاصيل المذكرة رقم '+notes.entry.number});
+          await expect(dialog).toBeVisible();
+          expect(await dialog.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
+          await expect(dialog.getByText(notes.entry.label,{exact:true})).toBeVisible();
+          await test.info().attach('olive-memo-details',{body:await page.screenshot(),contentType:'image/png'});
+          await dialog.getByTitle('إغلاق',{exact:true}).click();
+          await page.setViewportSize({width:390,height:844});
+          await expect(nav).toBeVisible();
+          const mobileNav=await nav.boundingBox(),mobileMain=await page.locator('main').boundingBox();
+          expect(mobileMain.y).toBeGreaterThanOrEqual(mobileNav.y+mobileNav.height-2);
+          expect(mobileMain.width).toBeLessThanOrEqual(390);
+          await memo.click();
+          await expect(dialog).toBeVisible();
+          const bounds=await dialog.boundingBox();
+          expect(bounds.width).toBeLessThanOrEqual(390);
+          await test.info().attach('olive-memo-mobile',{body:await page.screenshot(),contentType:'image/png'});
+          await dialog.getByTitle('إغلاق',{exact:true}).click();
+          await page.setViewportSize({width:1280,height:720});
+        });
+        await verifyIncompleteCompletion(page, notes.completionFixture);
+      }
       expect(requests.includes(incompletePath)).toBe(allowed);
       if (!allowed) expect(requests.includes(queuePath)).toBe(false);
       expect(errors).toEqual([]);
