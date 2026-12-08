@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { memoMultipart } from '../memo-create-fixture.mjs';
 const baseURL='http://127.0.0.1:8081';
 async function json(page, path) {
   const response = await page.request.get(path);
@@ -10,7 +11,8 @@ async function json(page, path) {
 async function post(page, path, data) {
   const { token } = await json(page, '/api/admin/csrf');
   const response = await page.request.post(path, {
-    headers: { 'X-CSRF-TOKEN': token }, data,
+    headers: { 'X-CSRF-TOKEN': token },
+    ...(path === '/api/internal/notes' ? { multipart: memoMultipart(data) } : { data }),
   });
   expect(response.status(), path).toBe(200);
   return response.json();
@@ -36,7 +38,7 @@ async function login(page, username, password, role, rotated) {
   expect(result.status()).toBe(200);
   if (rotated) {
     await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
-    await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
+    await page.getByPlaceholder('كلمة مرور من اختيارك').fill(rotated);
     await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
     const rotationResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
     const reloginResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');

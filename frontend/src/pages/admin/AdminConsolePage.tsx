@@ -595,6 +595,9 @@ export const AdminConsolePage: React.FC = () => {
               type="text"
               required
               disabled={Boolean(userModal.id)}
+              dir="auto"
+              maxLength={100}
+              placeholder="مثال: خالد أو khaled"
               value={userModal.username}
               onChange={(e) => setUserModal({ ...userModal, username: e.target.value })}
               className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text  disabled:opacity-60"
@@ -637,7 +640,7 @@ export const AdminConsolePage: React.FC = () => {
                 required={!userModal.id}
                 value={userModal.password}
                 onChange={(e) => setUserModal({ ...userModal, password: e.target.value })}
-                placeholder="8 محارف على الأقل"
+                placeholder="كلمة مرور من اختيارك"
                 className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text "
               />
             </div>
@@ -707,7 +710,7 @@ export const AdminConsolePage: React.FC = () => {
               required
               value={resetModal.newPassword}
               onChange={(e) => setResetModal({ ...resetModal, newPassword: e.target.value })}
-              placeholder="8 محارف على الأقل"
+              placeholder="كلمة مرور من اختيارك"
               className="w-full px-3 py-2 text-sm rounded-lg border app-border app-surface app-text "
             />
           </div>
@@ -721,7 +724,7 @@ export const AdminConsolePage: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={submitting || resetModal.newPassword.length < 8}
+              disabled={submitting || !resetModal.newPassword.trim()}
               className="px-5 py-2 text-sm font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60"
             >
               {submitting ? 'جارٍ التعيين...' : 'تأكيد التعيين'}

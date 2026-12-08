@@ -9,11 +9,12 @@ import { verifyMasterFields } from './master-fields.mjs';
 import { verifyAnalyticsAdmin, verifyAnalyticsDenied } from './analytics.mjs';
 import { seedReviewNotes, verifyReviewHome, verifyGuestReviewHome } from './review-home.mjs';
 
-const username = 'entry.browser.ci';
-const initial = 'CI-Only-Browser-Initial-12345';
-const rotated = 'CI-Only-Browser-Rotated-12345';
-const reset = 'CI-Only-Browser-Reset-12345';
-const finalPassword = 'CI-Only-Browser-Final-12345';
+const username = 'مدخل.تجريبي';
+// Deliberately short credentials in the disposable CI account only.
+const initial = 'abc123';
+const rotated = 'عبور7';
+const reset = 'reset7';
+const finalPassword = 'جديد9';
 const adminPassword = 'CI-Only-Preview-Admin-Pass-12345';
 const row = (page, name) => page.getByRole('row').filter({
   has: page.getByRole('cell', { name, exact: true }),
@@ -61,7 +62,7 @@ async function login(page, name, password) {
 }
 async function rotate(page, password) {
   await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
-  await page.getByPlaceholder('8 محارف على الأقل').fill(password);
+  await page.getByPlaceholder('كلمة مرور من اختيارك').fill(password);
   await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(password);
   await page.getByRole('button', { name: 'حفظ والدخول' }).click();
 }
@@ -247,7 +248,7 @@ test('real Docker preview: account lifecycle, system status, memo ownership, mas
     await verifyReviewHome(entry, 'VIEWER', reviewNotes);
 
     await row(page, username).getByRole('button', { name: 'إعادة تعيين كلمة المرور', exact: true }).click();
-    await page.getByPlaceholder('8 محارف على الأقل').fill(reset);
+    await page.getByPlaceholder('كلمة مرور من اختيارك').fill(reset);
     const dialog = page.waitForEvent('dialog');
     const click = page.getByRole('button', { name: 'تأكيد التعيين' }).click();
     const notice = await dialog;

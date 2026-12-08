@@ -38,7 +38,7 @@ class PasswordChangeTest {
             (id, action, msg) -> events.add(action), Clock.systemUTC()
         );
         assertEquals(PasswordChangeOutcome.SUCCESS,
-            auth.changePassword("admin", "old-password", "new-password"));
+            auth.changePassword("admin", "old-password", "123"));
         assertTrue(events.contains("PASSWORD_CHANGED"));
     }
 
@@ -49,7 +49,7 @@ class PasswordChangeTest {
             (id, action, msg) -> {}, Clock.systemUTC()
         );
         assertEquals(PasswordChangeOutcome.INVALID_NEW_PASSWORD,
-            auth.changePassword("admin", "old-password", "short"));
+            auth.changePassword("admin", "old-password", ""));
         assertEquals(PasswordChangeOutcome.INVALID_CREDENTIALS,
             auth.changePassword("admin", "wrong", "new-password"));
         assertEquals(PasswordChangeOutcome.INVALID_CREDENTIALS,

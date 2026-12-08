@@ -85,7 +85,7 @@ class NoteCreateCommandControllerTest {
         user("DATA_ENTRY", actor);
         when(creator.create(any(NoteCreateCommand.class), eq(actor), any(LocalDate.class)))
             .thenAnswer(call -> ((NoteCreateCommand) call.getArgument(0)).noteId());
-        mvc.perform(submit(payload())).andExpect(status().isOk())
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(payload()), filePart("scan.pdf", pdf())).with(csrf())).andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(note.toString()))
             .andExpect(jsonPath("$.message").value("تم حفظ المذكرة بنجاح."));
         var capture = ArgumentCaptor.forClass(NoteCreateCommand.class);
@@ -95,7 +95,14 @@ class NoteCreateCommandControllerTest {
         assertEquals(company, capture.getValue().candidate().companyId());
         assertTrue(capture.getValue().candidate().saveAsDraft());
         assertEquals(1, capture.getValue().candidate().fieldValues().size());
-        assertNull(capture.getValue().attachment());
+        assertEquals("scan.pdf", capture.getValue().attachment().fileName());
+    }
+
+    @Test void newMemoWithoutAttachmentIsRejected() throws Exception {
+        user("ADMIN", UUID.randomUUID());
+        mvc.perform(submit(payload())).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("يجب إرفاق صورة أو ملف PDF واحد على الأقل لحفظ المذكرة الجديدة."));
+        verifyNoInteractions(creator);
     }
 
     private MockPart commandPart(String json) {
@@ -192,7 +199,7 @@ class NoteCreateCommandControllerTest {
             .thenReturn(note);
         String request = payload().replace(
             "\"value\":\"Correct\"", "\"value\":\"Incorrect\",\"inactiveReason\":\"خلل في القياس\"");
-        mvc.perform(submit(request)).andExpect(status().isOk());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(request), filePart("scan.pdf", pdf())).with(csrf())).andExpect(status().isOk());
         var command = ArgumentCaptor.forClass(NoteCreateCommand.class);
         verify(creator).create(command.capture(), eq(actor), any(LocalDate.class));
         var value = command.getValue().candidate().fieldValues().getFirst();
@@ -229,7 +236,7 @@ class NoteCreateCommandControllerTest {
         String request = payload().replace(
             "\"relatedNoteIds\":[]",
             "\"relatedNoteIds\":[],\"duplicateResolution\":{\"classification\":\"COMPANY_DUPLICATE_NUMBER\",\"matchedNoteId\":\"" + matched + "\"}");
-        mvc.perform(submit(request)).andExpect(status().isOk());
+        mvc.perform(multipart("/api/internal/notes").part(commandPart(request), filePart("scan.pdf", pdf())).with(csrf())).andExpect(status().isOk());
         var command = ArgumentCaptor.forClass(NoteCreateCommand.class);
         verify(creator).create(command.capture(), eq(actor), any(LocalDate.class));
         assertEquals(NoteDuplicateClassification.COMPANY_DUPLICATE_NUMBER,

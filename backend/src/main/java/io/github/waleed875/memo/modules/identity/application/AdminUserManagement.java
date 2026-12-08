@@ -1,6 +1,6 @@
 package io.github.waleed875.memo.modules.identity.application;
 
-import java.nio.charset.StandardCharsets;
+import io.github.waleed875.memo.modules.identity.domain.PasswordPolicy;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,18 +34,12 @@ public final class AdminUserManagement {
         }
         String username = request.username() == null ? "" : request.username().trim().toLowerCase(java.util.Locale.ROOT);
         String fullName = request.fullName() == null ? "" : request.fullName().trim();
-        if (!username.matches("[a-z0-9][a-z0-9._-]{2,99}") || fullName.isBlank() || fullName.length() > 255) {
-            throw new InvalidAdminUser("اسم المستخدم يجب أن يتكون من 3-100 محارف لاتينية، والاسم الكامل مطلوب.");
-        }
-        String password = request.newPassword();
-        if (password == null || password.isBlank()
-            || password.length() < 12 || password.length() > 72
-            || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new InvalidAdminUser("كلمة المرور يجب أن تحتوي 12 محرفًا على الأقل ولا تتجاوز 72 بايت UTF-8.");
+        if (!username.matches("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}._-]{2,99}") || fullName.isBlank() || fullName.length() > 255) {
+            throw new InvalidAdminUser("اسم المستخدم يجب أن يتكون من 3-100 محارف (حروف أو أرقام، ويمكن استخدام النقطة والشرطة والشرطة السفلية)، والاسم الكامل مطلوب.");
         }
         // Never allow a UI-supplied mustChangePassword=false to skip initial rotation.
         return users.create(actor.id(), username, fullName, request.roleId(),
-            request.isActive(), hasher.hash(password));
+            request.isActive(), encode(request.newPassword()));
     }
 
     public void edit(UserProfile actor, UUID id, String fullName, UUID roleId,
@@ -66,9 +60,8 @@ public final class AdminUserManagement {
     }
 
     private String encode(String password) {
-        if (password == null || password.isBlank() || password.length() < 12
-            || password.getBytes(StandardCharsets.UTF_8).length > 72 || password.indexOf('\0') >= 0) {
-            throw new InvalidAdminUser("كلمة المرور يجب أن تحتوي 12 محرفًا على الأقل ولا تتجاوز 72 بايت UTF-8.");
+        if (!PasswordPolicy.validNewPassword(password)) {
+            throw new InvalidAdminUser("أدخل كلمة مرور غير فارغة لا تتجاوز 72 بايت UTF-8.");
         }
         return hasher.hash(password);
     }

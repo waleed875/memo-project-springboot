@@ -227,7 +227,7 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void multipleAttachmentsPersistWithPrimaryAndReplayWithoutDuplicateRows() {
-        var base = command(false, false, List.of(exitTarget()), allCorrect());
+        var base = command(false, true, List.of(exitTarget()), allCorrect());
         byte[] second = "%PDF-1.7\nsecond\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
         var a = new NoteAttachment("first.pdf", PDF);
         var b = new NoteAttachment("second.pdf", second);
@@ -255,7 +255,7 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void invalidSecondFileLeavesNoCreateSideEffects() {
-        var c = withFiles(command(true, false, List.of(), List.of()),
+        var c = withFiles(command(true, true, List.of(), List.of()),
             List.of(new NoteAttachment("first.pdf", PDF), new NoteAttachment("invalid.pdf", new byte[]{1})));
         assertThrows(NoteSaveValidationException.class, () -> service.create(actor, c));
         assertNoCreatedSideEffects(c);
@@ -263,7 +263,7 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void secondAttachmentInsertFailureRollsBackEntireCreate() {
-        var c = withFiles(command(false, false, List.of(exitTarget()), allCorrect()),
+        var c = withFiles(command(false, true, List.of(exitTarget()), allCorrect()),
             List.of(new NoteAttachment("first.pdf", PDF), new NoteAttachment("reject-create.pdf", PDF)));
         jdbc.execute("""
             alter table core.note_attachments add constraint ck_create_second_file_reject
@@ -284,7 +284,7 @@ class LegacyFullSchemaNoteCreateParityTest {
         String migration = java.nio.file.Files.readString(path);
         UUID transferType = jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
         UUID transfer = counterpartTarget(transferType), exit = exitTarget();
-        var cmd = command(true,false,List.of(exit,transfer),List.of());
+        var cmd = command(true, true,List.of(exit,transfer),List.of());
         assertThrows(NoteCreateConflict.class,()->service.create(actor,cmd));
         assertNoCreatedSideEffects(cmd);
         var tx = new org.springframework.transaction.support.TransactionTemplate(
@@ -330,7 +330,7 @@ class LegacyFullSchemaNoteCreateParityTest {
         assertThrows(IllegalArgumentException.class,()->reader.page(admin,company,entryType,filters,1,51));
         assertTrue(reader.search(user, UUID.randomUUID(), entryType, number).isEmpty());
         assertTrue(reader.search(user, company, exitType, number).isEmpty());
-        var command = command(true, false, List.of(first, second), List.of());
+        var command = command(true, true, List.of(first, second), List.of());
         assertEquals(command.noteId(), service.create(actor, command));
         assertEquals(2, physicalLinks(command.noteId()));
         assertEquals(2, sourceReferences(command.noteId()));
@@ -342,9 +342,9 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void lootCreateStoresLegacySourceAndReplaysWithoutDuplicatingIt() {
-        var base = command(true, false, List.of(), List.of());
+        var base = command(true, true, List.of(), List.of());
         var loot = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
-            base.notes(), null, List.of(), null, true, false);
+            base.notes(), base.attachment(), List.of(), null, true, false);
         assertEquals(loot.noteId(), service.create(actor, loot));
         assertTrue(jdbc.queryForObject("select is_loot from core.notes where id=?", Boolean.class, loot.noteId()));
         assertEquals("LOOT", jdbc.queryForObject("select source_type from core.note_sources where note_id=?", String.class, loot.noteId()));
@@ -360,13 +360,13 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void lootWithLinksAndInvoiceOnEntryAreRejectedAtomically() {
-        var base = command(true, false, List.of(exitTarget()), List.of());
+        var base = command(true, true, List.of(exitTarget()), List.of());
         var invalidLoot = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
-            base.notes(), null, base.relatedNoteIds(), null, true, false);
+            base.notes(), base.attachment(), base.relatedNoteIds(), null, true, false);
         assertThrows(NoteSaveValidationException.class, () -> service.create(actor, invalidLoot));
         assertNoCreatedSideEffects(invalidLoot);
         var invalidInvoice = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
-            base.notes(), null, List.of(), null, false, true);
+            base.notes(), base.attachment(), List.of(), null, false, true);
         assertThrows(NoteSaveValidationException.class, () -> service.create(actor, invalidInvoice));
         assertNoCreatedSideEffects(invalidInvoice);
     }
@@ -375,7 +375,7 @@ class LegacyFullSchemaNoteCreateParityTest {
         var c = new NoteSaveCandidate(number, company, exitType, null, null, date, ARRIVAL,
             true, false, List.of());
         return new NoteCreateCommand(UUID.randomUUID(), UUID.randomUUID(), c,
-            "Invoice parity", null, List.of(), null, false, true);
+            "Invoice parity", new NoteAttachment("invoice.pdf", PDF), List.of(), null, false, true);
     }
 
     @Test
@@ -393,9 +393,9 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void lootSourceAndReservationRollBackWhenAuditFails() {
-        var base = command(true, false, List.of(), List.of());
+        var base = command(true, true, List.of(), List.of());
         var loot = new NoteCreateCommand(base.operationId(), base.noteId(), base.candidate(),
-            base.notes(), null, List.of(), null, true, false);
+            base.notes(), base.attachment(), List.of(), null, true, false);
         jdbc.execute("alter table audit.logs add constraint ck_loot_audit_reject check (action_type <> 'SAVE_INDICATORS') not valid");
         try {
             assertThrows(Exception.class, () -> service.create(actor, loot));
@@ -409,7 +409,7 @@ class LegacyFullSchemaNoteCreateParityTest {
     @Test
     void fullSchemaRetainsIndicatorReasonAndReplayIdentity() {
         var original = allCorrect().getFirst();
-        var c = command(true, false, List.of(), List.of(
+        var c = command(true, true, List.of(), List.of(
             new NoteSaveCandidate.IndicatorInput(original.fieldId(), original.value(), "ملاحظة عربية")));
         assertEquals(c.noteId(), service.create(actor, c));
         assertEquals("ملاحظة عربية", jdbc.queryForObject("""
@@ -423,8 +423,15 @@ class LegacyFullSchemaNoteCreateParityTest {
     }
 
     @Test
-    void draftAllowsIncompleteIndicatorsWithOriginalHistoryAndAuditNames() {
+    void missingAttachmentLeavesNoDatabaseSideEffects() {
         var c = command(true, false, List.of(), List.of());
+        assertThrows(NoteSaveValidationException.class, () -> service.create(actor, c));
+        assertNoCreatedSideEffects(c);
+    }
+
+    @Test
+    void draftAllowsIncompleteIndicatorsWithOriginalHistoryAndAuditNames() {
+        var c = command(true, true, List.of(), List.of());
         assertEquals(c.noteId(), service.create(actor, c));
         assertEquals("DRAFT", jdbc.queryForObject(
             "select status from core.notes where id = ?", String.class, c.noteId()));
@@ -432,7 +439,7 @@ class LegacyFullSchemaNoteCreateParityTest {
             "select action from core.note_review_history where note_id = ?",
             String.class, c.noteId()));
         assertEquals(0, count("core.note_field_values", "note_id", c.noteId()));
-        assertEquals(0, count("core.note_attachments", "note_id", c.noteId()));
+        assertEquals(1, count("core.note_attachments", "note_id", c.noteId()));
         assertEquals(0, physicalLinks(c.noteId()));
         assertEquals(1, reservations(c.operationId()));
         assertEquals(2, auditCount(c.noteId()));
@@ -447,7 +454,7 @@ class LegacyFullSchemaNoteCreateParityTest {
             () -> service.create(actor, incomplete));
         assertNoCreatedSideEffects(incomplete);
 
-        var valid = command(false, false, List.of(), allCorrect());
+        var valid = command(false, true, List.of(), allCorrect());
         assertEquals(valid.noteId(), service.create(actor, valid));
         var reusedOperation = new NoteCreateCommand(valid.operationId(), valid.noteId(),
             valid.candidate(), "payload changed", valid.attachment(), valid.relatedNoteIds());
@@ -539,7 +546,7 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void explicitCompanyDuplicateCreatesSecondMemoWithOneIncidentAndStableReplay() {
-        var original = command(true, false, List.of(), List.of());
+        var original = command(true, true, List.of(), List.of());
         service.create(actor, original);
         var duplicate = duplicateCandidate(original, original.noteId());
         assertEquals(duplicate.noteId(), service.create(actor, duplicate));
@@ -572,7 +579,7 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void resendAndEntryAttemptClassificationsDoNotCreateNotes() {
-        var original = command(true, false, List.of(), List.of());
+        var original = command(true, true, List.of(), List.of());
         service.create(actor, original);
         int before = jdbc.queryForObject(
             "select count(*) from core.notes where company_id=?", Integer.class, company);
@@ -597,10 +604,10 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void staleMatchedNoteAndUnclassifiedDuplicatesAreRejectedWithoutWrites() {
-        var original = command(true, false, List.of(), List.of());
+        var original = command(true, true, List.of(), List.of());
         service.create(actor, original);
         var raw = new NoteCreateCommand(UUID.randomUUID(), UUID.randomUUID(),
-            original.candidate(), "no decision", null, List.of());
+            original.candidate(), "no decision", original.attachment(), List.of());
         assertThrows(NoteCreateConflict.class, () -> service.create(actor, raw));
         assertNoCreatedSideEffects(raw);
 
@@ -615,7 +622,7 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void rejectedDuplicateIncidentRollsBackNewNoteMediaAuditAndOperationReservation() {
-        var original = command(true, false, List.of(), List.of());
+        var original = command(true, true, List.of(), List.of());
         service.create(actor, original);
         var candidate = duplicateCandidate(original, original.noteId());
         jdbc.execute("""
@@ -636,7 +643,7 @@ class LegacyFullSchemaNoteCreateParityTest {
 
     @Test
     void resendAuditFailureRollsBackIncident() {
-        var original = command(true, false, List.of(), List.of());
+        var original = command(true, true, List.of(), List.of());
         service.create(actor, original);
         jdbc.execute("""
             alter table audit.logs add constraint ck_resend_forced_failure
@@ -655,7 +662,7 @@ class LegacyFullSchemaNoteCreateParityTest {
     }
 
     @Test void duplicateDecisionRechecksModeWithoutCreatingIncidentsOrAudits() {
-        var original=command(true,false,List.of(),List.of());
+        var original=command(true, true,List.of(),List.of());
         service.create(actor,original);
         int before=auditCount(original.noteId());
         var resend=decision(original,NoteDuplicateClassification.COMPANY_RESEND,original.noteId());

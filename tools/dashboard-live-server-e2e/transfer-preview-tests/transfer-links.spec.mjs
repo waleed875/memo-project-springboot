@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { memoMultipart, memoFile, captureMemoCreates, readMemoCreates, stopMemoCapture } from '../memo-create-fixture.mjs';
 
 // Real browser acceptance of enabled transfer links in the disposable Docker DB.
 const baseURL = 'http://127.0.0.1:8081';
@@ -14,7 +15,8 @@ async function json(page, path) {
 async function post(page, path, data) {
   const { token } = await json(page, '/api/admin/csrf');
   const response = await page.request.post(path, {
-    headers: { 'X-CSRF-TOKEN': token }, data,
+    headers: { 'X-CSRF-TOKEN': token },
+    ...(path === '/api/internal/notes' ? { multipart: memoMultipart(data) } : { data }),
   });
   expect(response.status(), path).toBe(200);
   return response.json();
@@ -40,7 +42,7 @@ async function login(page, username, password, role, rotated) {
   expect(result.status()).toBe(200);
   if (rotated) {
     await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
-    await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
+    await page.getByPlaceholder('كلمة مرور من اختيارك').fill(rotated);
     await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
     const rotationResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
     const reloginResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
@@ -169,22 +171,16 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       // the response. Retry the identical command, never create another note.
       const routePath='/api/internal/notes';
       const isCreate=request=>new URL(request.url()).pathname===routePath&&request.method()==='POST';
-      const commands=[];
-      const capture=request=>{if(isCreate(request)) commands.push(request.postDataJSON());};
-      view.on('request',capture);
-      let committed;
-      const loseResponse=async route=>{
-        const response=await route.fetch({maxRetries:0});
-        expect(response.status(),await response.text()).toBe(200);
-        committed=await response.json();
-        await route.abort('failed');
-      };
-      await view.route('**/api/internal/notes',loseResponse,{times:1});
+      await editor.locator('input[type=file]').setInputFiles(memoFile());
+      await captureMemoCreates(view, true);
       const save=view.getByRole('button',{name:'حفظ كمسودة',exact:true});
       try {
         await save.click();
         await expect(view.getByText(/نتيجة العملية غير مؤكدة/)).toBeVisible();
+        const firstAttempt = await readMemoCreates(view);
+        const { commands, committed } = firstAttempt;
         expect(commands).toHaveLength(1);
+        expect(firstAttempt.files[0]).toHaveLength(1);
         expect(committed.id).toBe(commands[0].noteId);
         createdId=committed.id;
         const detailPath='/api/notes/'+createdId;
@@ -197,8 +193,10 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
         expect(saved.status(),await saved.text()).toBe(200);
         expect((await saved.json()).id).toBe(createdId);
         await expect(view.getByRole('heading',{name:'إدخال مذكرة تدقيق جديدة'})).toHaveCount(0);
-        expect(commands).toHaveLength(2);
-        expect(commands[1]).toEqual(commands[0]);
+        const retried = await readMemoCreates(view);
+        expect(retried.commands).toHaveLength(2);
+        expect(retried.commands[1]).toEqual(commands[0]);
+        expect(retried.files[1]).toEqual(firstAttempt.files[0]);
         const persisted=await json(view,detailPath);
         expect(persisted.updatedAt).toBe(original.updatedAt);
         expect(persisted.reviewHistory).toEqual(original.reviewHistory);
@@ -207,8 +205,7 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
         expect(register.totalCount).toBe(1);
         expect(register.items.map(item=>item.noteId)).toEqual([createdId]);
       } finally {
-        view.off('request',capture);
-        await view.unroute('**/api/internal/notes',loseResponse);
+        await stopMemoCapture(view);
       }
       const source=await json(view,'/api/notes/'+createdId+'/source');
       expect(source.exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
@@ -336,11 +333,16 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await view.getByRole('button', { name: 'اعتماد القرار المختار' }).click();
       await expect(view.getByText(/تم اختيار حفظ مذكرة مستقلة/)).toBeVisible();
       expect((await register()).totalCount).toBe(1);
+      await view.locator('fieldset').filter({has:view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨')}).locator('input[type=file]').setInputFiles(memoFile());
+      await captureMemoCreates(view);
       const create = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
       await view.getByRole('button', { name: 'حفظ كمسودة', exact: true }).click();
       const response = await create;
       expect(response.status(), await response.text()).toBe(200);
-      expect(response.request().postDataJSON()).toMatchObject({ duplicateResolution: { classification: 'COMPANY_DUPLICATE_NUMBER', matchedNoteId: originalId } });
+      const captured = await readMemoCreates(view);
+      await stopMemoCapture(view);
+      expect(captured.commands).toHaveLength(1);
+      expect(captured.commands[0]).toMatchObject({ duplicateResolution: { classification: 'COMPANY_DUPLICATE_NUMBER', matchedNoteId: originalId } });
       const distinctId = (await response.json()).id;
       expect(distinctId).not.toBe(originalId);
       await expect(view.getByRole('heading', { name: 'إدخال مذكرة تدقيق جديدة' })).toHaveCount(0);

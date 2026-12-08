@@ -22,19 +22,27 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
-async function openEditor() {
+async function openEditor(withAttachment = true) {
   const onSaved = vi.fn(), onClose = vi.fn()
-  render(<MemoEditorModal isOpen onSaved={onSaved} onClose={onClose} />)
+  const { container } = render(<MemoEditorModal isOpen onSaved={onSaved} onClose={onClose} />)
   const company = await screen.findByRole('option', { name: 'شركة تجريبية' })
   const type = await screen.findByRole('option', { name: 'إدخال تجريبي' })
   fireEvent.change(company.closest('select')!, { target: { value: 'company' } })
   fireEvent.change(type.closest('select')!, { target: { value: 'entry' } })
   fireEvent.change(screen.getByPlaceholderText('أرقام فقط مثال: 1234 أو ٥٦٧٨'), { target: { value: '12345' } })
+  if (withAttachment) fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf')] } })
   return { onSaved, onClose }
 }
 const draftButton = () => screen.getByRole('button', { name: 'حفظ كمسودة' })
 
 describe('basic Spring editor creation', () => {
+  it('blocks a draft without any attachment', async () => {
+    await openEditor(false)
+    await screen.findByText('بند تجريبي')
+    fireEvent.click(draftButton())
+    await screen.findByText(/يجب إرفاق صورة أو ملف PDF/)
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+  })
   it('saves a real indicator comment via the restricted route, not the legacy method', async () => {
     const callbacks = await openEditor()
     await screen.findByText('بند تجريبي')
@@ -45,7 +53,7 @@ describe('basic Spring editor creation', () => {
     expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({
       candidate: expect.objectContaining({ noteNumber: '12345', saveAsDraft: true,
         fieldValues: [{ fieldId: 'indicator', value: 'Incorrect', inactiveReason: 'خلل في الوزن' }] }),
-    }))
+    }), [expect.any(File)])
     expect(api.saveNote).not.toHaveBeenCalled()
     expect(api.getAvailableLinkCandidates).not.toHaveBeenCalled()
     expect(callbacks.onClose).toHaveBeenCalledTimes(1)
@@ -119,7 +127,7 @@ describe('basic Spring editor creation', () => {
     expect(screen.getByPlaceholderText('أرقام فقط مثال: 1234 أو ٥٦٧٨')).toHaveValue('12345')
     fireEvent.click(draftButton())
     await waitFor(()=>expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
-    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-initial']}))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-initial']}), [expect.any(File)])
   })
 
   it('retains selections across server pages and searches, and saves both atomically',async()=>{
@@ -138,7 +146,7 @@ describe('basic Spring editor creation', () => {
     confirm(2)
     fireEvent.click(draftButton())
     await waitFor(()=>expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
-    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','exit-two']}))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','exit-two']}), [expect.any(File)])
   })
 
   it('selects exit and transfer together when capability enabled; Escape cancels only picker',async()=>{
@@ -159,7 +167,7 @@ describe('basic Spring editor creation', () => {
     confirm(2)
     fireEvent.click(draftButton())
     await waitFor(()=>expect(callbacks.onSaved).toHaveBeenCalledTimes(1))
-    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','transfer-one']}))
+    expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({relatedNoteIds:['exit-one','transfer-one']}), [expect.any(File)])
   })
 
   it('shows denied detail preview without requesting attachments or links',async()=>{
@@ -184,7 +192,7 @@ describe('basic Spring editor creation', () => {
     expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({
       duplicateResolution: { classification: 'COMPANY_DUPLICATE_NUMBER', matchedNoteId: 'existing' },
       candidate: expect.objectContaining({ noteNumber: '12345', saveAsDraft: true }),
-    }))
+    }), [expect.any(File)])
   })
 
   it('invalidates the decision when the memo number changes', async () => {

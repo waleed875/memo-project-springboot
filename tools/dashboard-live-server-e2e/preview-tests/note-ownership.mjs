@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { memoMultipart } from '../memo-create-fixture.mjs';
 
 // Fixtures are created only by the existing authorized HTTP commands in the
 // disposable full-stack preview, with real session cookies and CSRF.
@@ -13,7 +14,8 @@ async function postJson(page, path, data) {
   const { token } = await getJson(page, '/api/admin/csrf');
   expect(token).toBeTruthy();
   const response = await page.request.post(path, {
-    headers: { 'X-CSRF-TOKEN': token }, data,
+    headers: { 'X-CSRF-TOKEN': token },
+    ...(path === '/api/internal/notes' ? { multipart: memoMultipart(data) } : { data }),
   });
   expect(response.status(), path + ': ' + await response.text()).toBe(200);
   return response.json();
