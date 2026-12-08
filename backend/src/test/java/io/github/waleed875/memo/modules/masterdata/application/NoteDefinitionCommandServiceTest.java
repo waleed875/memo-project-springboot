@@ -51,6 +51,20 @@ class NoteDefinitionCommandServiceTest {
         assertEquals(0, writer.calls);
     }
 
+    @Test void invalidLengthsSortAndEmptyFieldIdNeverReachWriter() {
+        RecordingWriter writer = new RecordingWriter();
+        var service = new NoteDefinitionCommandService(writer, () -> {});
+        assertThrows(MasterDataOperationException.class,()->service.save(ADMIN,definition("A".repeat(81),"حقل")));
+        assertThrows(MasterDataOperationException.class,()->service.save(ADMIN,definition("A","ح".repeat(151))));
+        for(int sort:new int[]{0,-1,10000}) {
+            assertThrows(MasterDataOperationException.class,()->service.save(ADMIN,new NoteTypeFieldDefinition(
+                null,TYPE,null,"A","حقل",null,sort,true,true)));
+        }
+        assertThrows(MasterDataOperationException.class,()->service.save(ADMIN,new NoteTypeFieldDefinition(
+            null,TYPE,new UUID(0,0),"A","حقل",null,1,true,true)));
+        assertEquals(0,writer.calls);
+    }
+
     @Test void validatesAndNormalizesDefinitionWithoutFramework() {
         RecordingWriter writer = new RecordingWriter();
         var service = new NoteDefinitionCommandService(writer, () -> {});

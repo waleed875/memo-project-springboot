@@ -1418,7 +1418,7 @@ export const MasterDataPage: React.FC = () => {
               type="text"
               required
               disabled={!fieldModal.isNew}
-              maxLength={50}
+              maxLength={80}
               value={fieldModal.fieldCode}
               onChange={(e) => setFieldModal({ ...fieldModal, fieldCode: e.target.value.toUpperCase() })}
               placeholder="مثال: VISUAL_DEFECTS"
@@ -1431,7 +1431,7 @@ export const MasterDataPage: React.FC = () => {
             <input
               type="text"
               required
-              maxLength={200}
+              maxLength={150}
               value={fieldModal.fieldNameAr}
               onChange={(e) => setFieldModal({ ...fieldModal, fieldNameAr: e.target.value })}
               placeholder="مثال: سلامة التغليف الخارجي واللصاقة"
@@ -1513,13 +1513,13 @@ export const MasterDataPage: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-xl border app-border app-surface-muted">
-              <span className="text-slate-500 block mb-1">المذكرات القديمة المتأثرة:</span>
+              <span className="text-slate-500 block mb-1">مذكرات بقيم مفقودة أو غير مراجعة:</span>
               <span className="text-lg font-bold font-mono text-blue-600 dark:text-blue-400">
-                {impactPreview.affectedNoteCount.toLocaleString('ar-SY')} مذكرة
+                {impactPreview.missingOrUnreviewedCount.toLocaleString('ar-SY')} مذكرة
               </span>
             </div>
             <div className="p-3 rounded-xl border app-border app-surface-muted">
-              <span className="text-slate-500 block mb-1">القيم المسجلة مسبقاً:</span>
+              <span className="text-slate-500 block mb-1">القيم المسجلة مسبقاً (تشمل غير المراجعة):</span>
               <span className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">
                 {impactPreview.existingValueCount.toLocaleString('ar-SY')} قيمة
               </span>
@@ -1527,7 +1527,7 @@ export const MasterDataPage: React.FC = () => {
           </div>
 
           <p className="text-xs app-text-muted leading-relaxed">
-            💡 ستظهر أي قيم مفقودة في المذكرات القديمة غير المدققة تلقائياً بحالة «لم تتم المراجعة» لحين استكمالها من قبل المدقق المعتمد.
+            💡 قد تتداخل القيم المسجلة غير المراجعة مع عدد المذكرات ذات القيم المفقودة أو غير المراجعة؛ لا يُجمع العددان لحساب إجمالي المذكرات. تبقى القيم التاريخية المحفوظة عند تعطيل البند.
           </p>
 
           <div className="flex justify-end gap-3 pt-4 border-t app-border">
