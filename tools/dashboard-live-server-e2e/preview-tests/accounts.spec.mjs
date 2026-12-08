@@ -10,10 +10,11 @@ import { verifyAnalyticsAdmin, verifyAnalyticsDenied } from './analytics.mjs';
 import { seedReviewNotes, verifyReviewHome, verifyGuestReviewHome } from './review-home.mjs';
 
 const username = 'مدخل.تجريبي';
-const initial = 'CI-Only-Browser-Initial-12345';
-const rotated = 'CI-Only-Browser-Rotated-12345';
-const reset = 'CI-Only-Browser-Reset-12345';
-const finalPassword = 'CI-Only-Browser-Final-12345';
+// Deliberately short credentials in the disposable CI account only.
+const initial = 'abc123';
+const rotated = 'عبور7';
+const reset = 'reset7';
+const finalPassword = 'جديد9';
 const adminPassword = 'CI-Only-Preview-Admin-Pass-12345';
 const row = (page, name) => page.getByRole('row').filter({
   has: page.getByRole('cell', { name, exact: true }),

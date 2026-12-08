@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { memoMultipart } from '../memo-create-fixture.mjs';
 
 const queuePath = '/api/notes/review-queue';
 const incompletePath = '/api/notes/incomplete-indicators';
@@ -24,7 +25,7 @@ export async function seedReviewNotes(admin, entry, catalog) {
       const label = 'CI Review Detail ' + numbers[index];
       const response = await page.request.post('/api/internal/notes', {
         headers: { 'X-CSRF-TOKEN': token },
-        data: {
+        multipart: memoMultipart({
           operationId: randomUUID(), noteId: id,
           candidate: {
             noteNumber: numbers[index], companyId: catalog.second.id,
@@ -35,7 +36,7 @@ export async function seedReviewNotes(admin, entry, catalog) {
             fieldValues: fields.map(f => ({ fieldId: f.fieldId, value: 'Correct' })),
           },
           notes: label, relatedNoteIds: [], duplicateResolution: null,
-        },
+        }),
       });
       expect(response.status(), 'complete fixture creation').toBe(200);
       expect(await response.json()).toMatchObject({ id });
@@ -64,7 +65,7 @@ async function verifyIncompleteCompletion(page, fixture) {
     const headers = { 'X-CSRF-TOKEN': token };
     const created = await page.request.post('/api/internal/notes', {
       headers,
-      data: {
+      multipart: memoMultipart({
         operationId: randomUUID(), noteId: id,
         candidate: {
           noteNumber: number, companyId: fixture.companyId, noteTypeId: fixture.noteTypeId,
@@ -74,7 +75,7 @@ async function verifyIncompleteCompletion(page, fixture) {
           fieldValues: fixture.fieldIds.map((id, index) => ({ fieldId: id, value: index === 0 ? 'Unreviewed' : 'Correct' })),
         },
         notes: 'CI incomplete indicator fixture', relatedNoteIds: [], duplicateResolution: null,
-      },
+      }),
     });
     expect(created.status(), 'create isolated draft for completion').toBe(200);
     try {
