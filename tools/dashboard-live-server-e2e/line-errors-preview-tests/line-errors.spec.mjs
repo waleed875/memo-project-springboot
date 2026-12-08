@@ -157,7 +157,7 @@ test('live company line error ranking matches persisted field values and filters
     const canonical=await json(page,'/api/internal/dashboard/company-metrics'+query);
     expect(monthly[0].itemQualityPercentage).toBe(canonical.companyMetrics.itemQualityPercentage);
     const monthlyTable=page.getByRole('table',{name:'الجودة الشهرية حسب الفترة'});
-    const month=monthlyTable.getByRole('row').filter({has:monthlyTable.getByRole('rowheader',{name:'2026/11',exact:true})});
+    const month=monthlyTable.getByRole('row').filter({has:page.getByRole('rowheader',{name:'2026/11',exact:true})});
     await expect(month).toContainText(String(monthly[0].itemQualityPercentage)+'%');
     await expect(month).toContainText('50%'); // two clean notes out of four eligible
     const filteredMonthly=await json(page,'/api/internal/dashboard/company-monthly'+query+'&factoryId='+a.id+'&productionLineId='+first.id);
