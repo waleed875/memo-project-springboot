@@ -5,6 +5,7 @@ function expectStaticProtection(response) {
   expect(headers['x-content-type-options']).toBe('nosniff');
   expect(headers['x-frame-options']).toBe('SAMEORIGIN');
   expect(headers['referrer-policy']).toBe('no-referrer');
+  expect(headers['content-security-policy']).toBe("base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'");
 }
 
 test('static Nginx security headers do not break frontend or protected API', async ({ page }) => {
