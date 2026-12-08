@@ -46,6 +46,22 @@ class NoteDetailsControllerTest {
         verify(reader, never()).find(any(), any(), anyBoolean());
     }
 
+    @Test void metadataRequestUsesLightweightProjectionAndSameOwnership() throws Exception {
+        UUID owner = UUID.randomUUID(), noteId = UUID.randomUUID();
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.of(
+            new UserProfile(owner, "entry", "Data Entry", "DATA_ENTRY")));
+        when(reader.ownership(noteId)).thenReturn(Optional.of(new NoteOwnership(owner)));
+        when(reader.findMetadata(noteId, owner, true)).thenReturn(Optional.empty());
+        mvc.perform(get("/api/notes/{id}", noteId).param("includeAttachmentData", "false"))
+            .andExpect(status().isNotFound());
+        verify(reader).findMetadata(noteId, owner, true);
+        verify(reader, never()).find(any(), any(), anyBoolean());
+        when(reader.ownership(noteId)).thenReturn(Optional.of(new NoteOwnership(UUID.randomUUID())));
+        mvc.perform(get("/api/notes/{id}", noteId).param("includeAttachmentData", "false"))
+            .andExpect(status().isForbidden());
+        verify(reader, times(1)).findMetadata(noteId, owner, true);
+    }
+
     @Test void missingNoteReturnsOriginal404Payload() throws Exception {
         when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.of(
             new UserProfile(UUID.randomUUID(), "viewer", "Viewer", "VIEWER")));

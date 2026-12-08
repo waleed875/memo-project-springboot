@@ -48,13 +48,25 @@ public class JdbcNoteDetailsReader implements NoteDetailsReader {
     @Override
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Optional<NoteDetails> find(UUID noteId, UUID actorId, boolean ownOnly) {
+        return read(noteId, actorId, ownOnly, true);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Optional<NoteDetails> findMetadata(UUID noteId, UUID actorId, boolean ownOnly) {
+        return read(noteId, actorId, ownOnly, false);
+    }
+
+    private Optional<NoteDetails> read(UUID noteId, UUID actorId, boolean ownOnly, boolean includeAttachmentData) {
+        // Choose a fixed SQL projection, never user-provided SQL. The metadata
+        // path does not select or fetch the potentially TOASTed BYTEA value.
         List<NoteDetails> notes = jdbc.query("""
             select n.id, n.note_number, n.note_type_id, nt.name_ar as note_type_name,
                    n.company_id, c.name as company_name,
                    n.factory_id, f.name as factory_name,
                    n.production_line_id, pl.name as production_line_name,
                    n.writing_date, n.arrival_at, n.image_path, n.file_path,
-                   n.attachment_file_name, n.attachment_content_type, n.attachment_data,
+                   n.attachment_file_name, n.attachment_content_type, %s as attachment_data,
                    n.notes, n.status, n.created_by, creator.full_name as created_by_name,
                    n.created_at, n.updated_by, n.updated_at,
                    n.approved_by, n.approved_at, approver.full_name as approved_by_name,
@@ -74,7 +86,8 @@ public class JdbcNoteDetailsReader implements NoteDetailsReader {
             left join auth.users reviewer on reviewer.id = n.reviewer_id
             where n.id = ? and n.is_deleted = false
               and (? = false or n.created_by = ?)
-            """, (rs, row) -> map(rs, noteId), noteId, ownOnly, actorId);
+            """.formatted(includeAttachmentData ? "n.attachment_data" : "null::bytea"),
+            (rs, row) -> map(rs, noteId), noteId, ownOnly, actorId);
         return notes.stream().findFirst();
     }
 

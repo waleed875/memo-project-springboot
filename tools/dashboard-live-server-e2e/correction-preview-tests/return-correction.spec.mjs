@@ -201,7 +201,10 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect(command.candidate.saveAsDraft).toBe(false);
       await expect(heading).toHaveCount(0);
 
-      const stored = await json(view, '/api/notes/' + id);
+      const stored = await json(view, '/api/notes/' + id + '?includeAttachmentData=false');
+      expect(stored.attachmentData ?? null).toBeNull();
+      const legacyDetail = await json(view, '/api/notes/' + id);
+      expect(Buffer.from(legacyDetail.attachmentData, 'base64').equals(large.buffer)).toBe(true);
       expect(stored).toMatchObject({
         id, noteNumber: number, companyId: company.id, noteTypeId: type.id,
         status: 'COMPLETE', createdBy: owner.id, notes: 'CI correction fixture',

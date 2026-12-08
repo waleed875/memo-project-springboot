@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** GET only. All mutations, search, review and attachment URLs remain denied. */
@@ -29,7 +30,9 @@ public final class NoteDetailsController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> find(@PathVariable String id, HttpServletRequest request) {
+    public ResponseEntity<?> find(@PathVariable String id,
+        @RequestParam(defaultValue = "true") boolean includeAttachmentData,
+        HttpServletRequest request) {
         UserProfile actor = sessions.resolve(request)
             .orElseThrow(UnauthenticatedMasterDataAccess::new);
         UUID noteId;
@@ -39,7 +42,7 @@ public final class NoteDetailsController {
             return ResponseEntity.status(404)
                 .body(Map.of("message", "المذكرة غير موجودة."));
         }
-        return queries.find(actor, noteId)
+        return queries.find(actor, noteId, includeAttachmentData)
             .<ResponseEntity<?>>map(ResponseEntity::ok)
             .orElseGet(() -> ResponseEntity.status(404)
                 .body(Map.of("message", "المذكرة غير موجودة.")));

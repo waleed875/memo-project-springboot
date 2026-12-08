@@ -24,6 +24,7 @@
 | MEMO-79 | [#83 — أمان الإنتاج](https://github.com/waleed875/memo-project-springboot/issues/83) | قبل الإصدار؛ العيوب الحرجة فورًا |
 | MEMO-80 | [#84 — الاعتمادية والترحيل والاستعادة](https://github.com/waleed875/memo-project-springboot/issues/84) | بعد 79 |
 | MEMO-81 | [#85 — النشر عبر Portainer](https://github.com/waleed875/memo-project-springboot/issues/85) | بعد 79–80 |
+| MEMO-PERF-01 | [#162 — الأداء وقابلية التوسع لعشرة مستخدمين](https://github.com/waleed875/memo-project-springboot/issues/162) | مرتبط بـ 71 و74 و80 و82؛ قبل القبول الإنتاجي |
 | MEMO-82 | [#86 — القبول النهائي](https://github.com/waleed875/memo-project-springboot/issues/86) | بعد كل ما سبق |
 
 ## خط أساس الإنجاز: لا تكرر العمل

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class NoteDetailsQueryServiceTest {
     static class CountingReader implements NoteDetailsReader {
-        int ownerReads, fullReads;
+        int ownerReads, fullReads, metadataReads;
         UUID owner;
         CountingReader(UUID owner) { this.owner = owner; }
         @Override public Optional<NoteOwnership> ownership(UUID noteId) {
@@ -21,6 +21,10 @@ class NoteDetailsQueryServiceTest {
         }
         @Override public Optional<NoteDetails> find(UUID id, UUID actor, boolean ownOnly) {
             fullReads++;
+            return Optional.empty();
+        }
+        @Override public Optional<NoteDetails> findMetadata(UUID id, UUID actor, boolean ownOnly) {
+            metadataReads++;
             return Optional.empty();
         }
     }
@@ -53,6 +57,18 @@ class NoteDetailsQueryServiceTest {
         service.find(profile(owner, "DATA_ENTRY"), UUID.randomUUID());
         service.find(profile(UUID.randomUUID(), "VIEWER"), UUID.randomUUID());
         assertEquals(2, reader.fullReads);
+    }
+
+    @Test void metadataReadUsesSameOwnershipPolicyWithoutFullRead() {
+        UUID owner = UUID.randomUUID();
+        CountingReader reader = new CountingReader(owner);
+        var service = new NoteDetailsQueryService(reader, new NoteReadPolicy());
+        service.find(profile(owner, "DATA_ENTRY"), UUID.randomUUID(), false);
+        assertEquals(1, reader.metadataReads);
+        assertEquals(0, reader.fullReads);
+        assertThrows(NoteAccessDenied.class, () -> service.find(
+            profile(UUID.randomUUID(), "DATA_ENTRY"), UUID.randomUUID(), false));
+        assertEquals(1, reader.metadataReads);
     }
 
     @Test void missingNoteAndUnknownRoleFailClosed() {
