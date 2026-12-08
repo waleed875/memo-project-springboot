@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { memoMultipart } from '../memo-create-fixture.mjs';
 
 export async function verifyMasterFields(admin, fixture) {
   await test.step('real dynamic field definition, impact preview and historical values', async () => {
@@ -59,12 +60,12 @@ export async function verifyMasterFields(admin, fixture) {
       const noteId=randomUUID();
       const noteNumber=String(88070000+parseInt(suffix.slice(0,5),16));
       const csrf=await get('/api/admin/csrf');
-      const res=await page.request.post('/api/internal/notes',{headers:{'X-CSRF-TOKEN':csrf.token},data:{
+      const res=await page.request.post('/api/internal/notes',{headers:{'X-CSRF-TOKEN':csrf.token},multipart:memoMultipart({
         operationId:randomUUID(),noteId,candidate:{noteNumber,companyId:fixture.company.id,noteTypeId:type.id,
           writingDate:'2026-11-20',arrivalAt:'2026-11-24',saveAsDraft:true,markAllIndicatorsCorrect:false,
           fieldValues:[{fieldId:saved.fieldId,value:'Incorrect',inactiveReason:'CI historical field reason'}]},
         notes:'CI dynamic definition fixture',relatedNoteIds:[],duplicateResolution:null,
-      }});
+      })});
       expect(res.status(),await res.text()).toBe(200);
       const details=()=>get('/api/notes/'+noteId);
       const recorded=(await details()).fieldValues.find(f=>f.fieldId===saved.fieldId);
