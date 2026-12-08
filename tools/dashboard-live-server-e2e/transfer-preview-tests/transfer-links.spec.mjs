@@ -260,5 +260,87 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       expect((await json(view, '/api/notes/' + createdId + '/source')).exitReferences.map(r=>r.exitNoteId)).toEqual([x]);
       expect((await json(page, '/api/notes/' + x)).relatedNoteIds).toContain(createdId);
     });
+    await test.step('all three duplicate decisions preserve the correct memo and audit counts', async () => {
+      const duplicateNumber = '88064511';
+      const originalId = await fixture(entry, duplicateNumber);
+      const original = await json(view, '/api/notes/' + originalId);
+      const register = () => json(view, '/api/notes?noteNumber=' + duplicateNumber + '&pageNumber=1&pageSize=25');
+      const audit = () => json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + duplicateNumber + '&pageSize=100');
+      const auditCount = (log, classification) => log.items.filter(item => item.actionType === classification && item.userId === owner.id).length;
+      expect((await register()).totalCount).toBe(1);
+      const beforeAudit = await audit();
+
+      async function choose(label) {
+        await view.goto('/?view=memos');
+        await view.getByRole('button', { name: 'إدخال مذكرة جديدة', exact: true }).click();
+        const numberInput = view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨');
+        const editor = view.locator('fieldset').filter({ has: numberInput });
+        await editor.locator('select').filter({ has: view.locator('option[value="' + company.id + '"]') }).selectOption(company.id);
+        await editor.locator('select').filter({ has: view.locator('option[value="' + entry.id + '"]') }).selectOption(entry.id);
+        await numberInput.fill(duplicateNumber);
+        await editor.locator('input[type=date]').nth(0).fill('2026-11-20');
+        await editor.locator('input[type=date]').nth(1).fill('2026-11-24');
+        await expect(view.getByText(/اختر مقارنة المذكرات لتسجيل قرار التكرار/)).toBeVisible();
+        await view.getByRole('button', { name: /مقارنة المذكرات المتطابقة/ }).click();
+        await expect(view.locator('input[name=duplicateMatch]')).toHaveCount(1);
+        await view.getByText(label, { exact: true }).click();
+      }
+      for (const [classification, label] of [
+        ['COMPANY_RESEND', 'أعادت الشركة إرسال المذكرة نفسها'],
+        ['DATA_ENTRY_DUPLICATE_ATTEMPT', 'محاولة إدخال مكرر من قِبل مدخل البيانات'],
+      ]) {
+        await choose(label);
+        const decision = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes/duplicates/decision' && r.request().method() === 'POST');
+        view.once('dialog', dialog => dialog.accept());
+        await view.getByRole('button', { name: 'اعتماد القرار المختار' }).click();
+        const response = await decision;
+        expect(response.status(), await response.text()).toBe(200);
+        expect(response.request().postDataJSON()).toMatchObject({ classification, matchedNoteId: originalId });
+        expect(await response.json()).toMatchObject({ noteSaved: false });
+        await expect(view.getByRole('heading', { name: 'إدخال مذكرة تدقيق جديدة' })).toHaveCount(0);
+        expect((await register()).items.map(item => item.noteId)).toEqual([originalId]);
+        expect(auditCount(await audit(), classification)).toBe(auditCount(beforeAudit, classification) + 1);
+      }
+
+      await choose('مذكرتان مختلفتان برقم واحد (خطأ تكرار من الشركة)');
+      await view.getByRole('button', { name: 'اعتماد القرار المختار' }).click();
+      await expect(view.getByText(/تم اختيار حفظ مذكرة مستقلة/)).toBeVisible();
+      expect((await register()).totalCount).toBe(1);
+      const create = view.waitForResponse(r => new URL(r.url()).pathname === '/api/internal/notes' && r.request().method() === 'POST');
+      await view.getByRole('button', { name: 'حفظ كمسودة', exact: true }).click();
+      const response = await create;
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({ duplicateResolution: { classification: 'COMPANY_DUPLICATE_NUMBER', matchedNoteId: originalId } });
+      const distinctId = (await response.json()).id;
+      expect(distinctId).not.toBe(originalId);
+      await expect(view.getByRole('heading', { name: 'إدخال مذكرة تدقيق جديدة' })).toHaveCount(0);
+      const after = await register();
+      expect(after.totalCount).toBe(2);
+      expect(after.items.map(item => item.noteId).sort()).toEqual([originalId, distinctId].sort());
+      expect(await json(view, '/api/notes/' + distinctId)).toMatchObject({ status: 'DRAFT', createdBy: owner.id });
+      const unchanged = await json(view, '/api/notes/' + originalId);
+      expect(unchanged.updatedAt).toBe(original.updatedAt);
+      expect(unchanged.reviewHistory).toEqual(original.reviewHistory);
+      // Company incidents and operator mistakes have different report semantics.
+      const filter = { companyId: company.id, dateBasis: 'ArrivalDate',
+        from: '2026-11-24', to: '2026-11-24' };
+      for (const actorPage of [page, view]) {
+        const report = await post(actorPage, '/api/reports/Duplicates/data', filter);
+        expect(report.rowCount).toBe(2);
+        expect(report.rows.map(row => row.incident_classification).sort())
+          .toEqual(['COMPANY_DUPLICATE_NUMBER', 'COMPANY_RESEND']);
+        const resend = report.rows.find(row => row.incident_classification === 'COMPANY_RESEND');
+        const distinct = report.rows.find(row => row.incident_classification === 'COMPANY_DUPLICATE_NUMBER');
+        expect(resend).toMatchObject({ affected_note_id: originalId, matched_note_id: originalId, created_note_id: null });
+        expect(distinct).toMatchObject({ affected_note_id: distinctId, matched_note_id: originalId, created_note_id: distinctId });
+        if (actorPage === view) {
+          expect(report.rows.every(row => row.incident_metadata === null)).toBe(true);
+        }
+      }
+      const finalAudit = await audit();
+      for (const classification of ['COMPANY_RESEND', 'DATA_ENTRY_DUPLICATE_ATTEMPT']) {
+        expect(auditCount(finalAudit, classification)).toBe(auditCount(beforeAudit, classification) + 1);
+      }
+    });
   } finally { await owner.context.close(); }
 });
