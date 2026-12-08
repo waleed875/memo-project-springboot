@@ -1,8 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { setCurrentLocale } from '../services/format'
 import {
-  LANGUAGE_STORAGE_KEY,
-  getDirection,
+  languageStorageKey,
   getCurrentLocale,
   setCurrentLanguage,
   loadSavedLanguage,
@@ -18,27 +17,35 @@ interface LanguageContextValue {
 const LanguageContext = createContext<LanguageContextValue | null>(null)
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<Language>(loadSavedLanguage)
+  const [language, setLanguageState] = useState<Language>(() => {
+    const initial = loadSavedLanguage()
+    setCurrentLanguage(initial)
+    setCurrentLocale(getCurrentLocale())
+    return initial
+  })
+  const direction: LanguageContextValue['direction'] = language === 'ar' ? 'rtl' : 'ltr'
 
   useEffect(() => {
-    setCurrentLanguage(language)
-    setCurrentLocale(getCurrentLocale())
     document.documentElement.lang = language
-    document.documentElement.dir = getDirection()
+    document.documentElement.dir = direction
+    document.documentElement.translate = false
     try {
-      localStorage.setItem(LANGUAGE_STORAGE_KEY, language)
+      localStorage.setItem(languageStorageKey(), language)
     } catch {
       // ignore storage failures
     }
-  }, [language])
+  }, [language, direction])
 
   const setLanguage = useCallback((next: Language) => {
+    // Translation helpers must see the new dictionary before children render.
+    setCurrentLanguage(next)
+    setCurrentLocale(getCurrentLocale())
     setLanguageState(next)
   }, [])
 
-  const value = useMemo(
-    () => ({ language, direction: getDirection(), setLanguage }),
-    [language, setLanguage],
+  const value = useMemo<LanguageContextValue>(
+    () => ({ language, direction, setLanguage }),
+    [language, direction, setLanguage],
   )
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>

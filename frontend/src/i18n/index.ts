@@ -5,6 +5,11 @@ export type Language = 'ar' | 'en'
 
 export const DEFAULT_LANGUAGE: Language = 'ar'
 export const LANGUAGE_STORAGE_KEY = 'memo-dashboard-language'
+// Do not inherit a stale preference from the old standalone dashboard.
+export const SPRING_LANGUAGE_STORAGE_KEY = 'memo-spring-ui-language-v1'
+export function languageStorageKey(): string {
+  return import.meta.env.VITE_MEMO_BACKEND === 'spring' ? SPRING_LANGUAGE_STORAGE_KEY : LANGUAGE_STORAGE_KEY
+}
 
 type Dictionary = Record<string, string>
 
@@ -70,7 +75,7 @@ export function statusOptions(): { value: string; label: string }[] {
 
 export function loadSavedLanguage(): Language {
   try {
-    const raw = localStorage.getItem(LANGUAGE_STORAGE_KEY)
+    const raw = localStorage.getItem(languageStorageKey())
     return raw === 'en' ? 'en' : 'ar'
   } catch {
     return DEFAULT_LANGUAGE

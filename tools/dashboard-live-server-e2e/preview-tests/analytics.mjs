@@ -33,7 +33,12 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       expect(expected.companies.some(item => item.id === catalog.company.id && item.noteCount === 2)).toBe(true);
       const lookups = await json(page, lookupsPath);
       expect(lookups.companies.map(item => item.id)).toEqual(expect.arrayContaining([catalog.company.id, catalog.second.id]));
+      await page.addInitScript(() => localStorage.setItem('memo-dashboard-language','en'));
       await page.goto('/?view=analytics&dateBasis=WritingDate&companyId=' + catalog.company.id);
+      await expect(page.locator('html')).toHaveAttribute('lang','ar');
+      await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+      await expect(page.locator('html')).toHaveAttribute('translate','no');
+      await expect(page.getByRole('tab',{name:'ملخص',exact:true})).toBeVisible();
       const summary = page.locator('#legacy-panel-summary');
       await expect(summary).toBeVisible();
       await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
@@ -55,6 +60,8 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       const all = await json(page, snapshotPath + '?dateBasis=WritingDate');
       expect(all.summary.totalNotes).toBe(2);
       await page.goto('/?view=central&centralTab=general');
+      await expect(page.locator('html')).toHaveAttribute('lang','ar');
+      await expect(page.locator('html')).toHaveAttribute('dir','rtl');
       await expect(page.locator('.central-kpi-card').first().locator('.central-kpi-value')).toHaveText('2');
       await expect(page.getByRole('rowheader', { name: catalog.company.name, exact: true })).toBeVisible();
       const tabs = page.getByRole('tablist');
