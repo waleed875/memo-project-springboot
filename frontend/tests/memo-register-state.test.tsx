@@ -151,6 +151,24 @@ describe('memo register read-state', () => {
     else expect(save).not.toBeInTheDocument()
   })
 
+  it('loads the quick-search memo number and sends the selected page size', async () => {
+    const original = window.location.pathname + window.location.search + window.location.hash
+    try {
+      window.history.replaceState(null, '', '/?view=memos&noteNumber=543561')
+      renderRole('VIEWER')
+      await screen.findByText('لا توجد مذكرات مطابقة لشروط البحث الحالية.')
+      expect(screen.getByPlaceholderText('بحث بالرقم...')).toHaveValue('543561')
+      expect(api.searchNotes).toHaveBeenCalledWith(expect.objectContaining({noteNumber:'543561',pageSize:25}))
+      fireEvent.change(screen.getByLabelText('عدد السجلات'), {target:{value:'10'}})
+      await waitFor(() => expect(api.searchNotes).toHaveBeenLastCalledWith(expect.objectContaining({noteNumber:'543561',pageSize:10,pageNumber:1})))
+      fireEvent.click(screen.getByRole('button',{name:'إعادة ضبط',exact:true}))
+      await waitFor(() => expect(api.searchNotes).toHaveBeenLastCalledWith(expect.objectContaining({noteNumber:undefined,pageSize:10})))
+      expect(new URLSearchParams(window.location.search).has('noteNumber')).toBe(false)
+    } finally {
+      window.history.replaceState(null,'',original)
+    }
+  })
+
   it('retains the creator filter for an administrator', async () => {
     renderRole('ADMIN')
     await screen.findByText('لا توجد مذكرات مطابقة لشروط البحث الحالية.')
