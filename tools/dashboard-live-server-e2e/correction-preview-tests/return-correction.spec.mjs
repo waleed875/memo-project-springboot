@@ -177,6 +177,23 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await openNote(reviewer.page);
       await reviewer.page.getByRole('button', { name: 'بدء التدقيق', exact: true }).click();
       await expect.poll(async () => (await details()).status).toBe('UNDER_REVIEW');
+      // The analytical read-only queue reflects real workflow transitions.
+      const queuePage=await page.context().newPage();
+      try {
+        const scope='?companyId='+company.id+'&dateBasis=ArrivalDate&from=2026-11-24&to=2026-11-24';
+        const route='/api/internal/dashboard/review-queue';
+        const queue=await json(queuePage,route+scope+'&limit=1');
+        expect(queue).toMatchObject({total:1,limit:1,offset:0,items:[{id,noteNumber:number,status:'UNDER_REVIEW',isLate:false}]});
+        expect(queue.items[0].daysInQueue).toBeGreaterThanOrEqual(0);
+        expect((await json(queuePage,route+scope+'&limit=1&offset=1')).items).toEqual([]);
+        expect((await reviewer.page.request.get(route+scope)).status()).toBe(403);
+        await queuePage.goto('/?view=central&centralTab=review&'+scope.slice(1));
+        const table=queuePage.getByRole('table',{name:'طابور التدقيق التحليلي'});
+        // Playwright evaluates the inner locator relative to each candidate row, not the page.
+        const row=table.getByRole('row').filter({has:queuePage.getByRole('rowheader',{name:number,exact:true})});
+        await expect(row).toBeVisible();
+        await expect(row.getByRole('link',{name:'فتح تقرير الشركة'})).toHaveAttribute('href',new RegExp('companyId='+company.id));
+      } finally { await queuePage.close(); }
       await reviewer.page.getByRole('button', { name: 'إعادة للتصحيح', exact: true }).click();
       await reviewer.page.getByLabel('سبب الإعادة *').fill(general);
       await reviewer.page.getByRole('checkbox', { name: field.fieldNameAr, exact: true }).check();
@@ -186,6 +203,7 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await expect.poll(async () => (await details()).status).toBe('RETURNED_FOR_CORRECTION');
       const returned = await details();
       expect(returned.returnReason).toBe(general);
+      expect((await json(page,'/api/internal/dashboard/review-queue?companyId='+company.id)).total).toBe(0);
       expect(returned.reviewHistory.find(h => h.action === 'RETURN_FOR_CORRECTION').fieldCorrections)
         .toEqual([{ fieldId: field.fieldId, fieldName: field.fieldNameAr, remark: guidance }]);
     });

@@ -52,6 +52,20 @@ public final class InternalDashboardCompanyMetricsController {
             .body(service.read(actor,filter));
     }
 
+    @GetMapping("/api/internal/dashboard/company-monthly")
+    public ResponseEntity<java.util.List<io.github.waleed875.memo.modules.dashboard.application.DashboardCompanyMonthlyRow>> monthly(
+        @RequestParam(required=false) String from,@RequestParam(required=false) String to,
+        @RequestParam(required=false) String dateBasis,@RequestParam(required=false) UUID companyId,
+        @RequestParam(required=false) UUID factoryId,@RequestParam(required=false) UUID productionLineId,
+        @RequestParam(required=false) UUID noteTypeId,@RequestParam(required=false) String status,
+        @RequestParam(required=false) String entryCutoffDate,HttpServletRequest request
+    ) {
+        var actor=sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        var filter=new DashboardSummaryCriteria(date(from),date(to),dateBasis,companyId,
+            factoryId,productionLineId,noteTypeId,status,date(entryCutoffDate));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.monthly(actor,filter));
+    }
+
     private static LocalDate date(String value) {
         if(value==null || value.isBlank()) return null;
         try { return LocalDate.parse(value); }

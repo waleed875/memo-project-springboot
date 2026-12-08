@@ -43,6 +43,27 @@ class InternalDashboardCompanyMetricsControllerTest {
         verifyNoInteractions(reader);
     }
 
+    @Test void monthlyRequiresAdminCompanyAndBoundedDates() throws Exception {
+        String path="/api/internal/dashboard/company-monthly";
+        UUID admin=UUID.randomUUID(),company=UUID.randomUUID();
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        actor("DATA_ENTRY",UUID.randomUUID());
+        mvc.perform(get(path).param("companyId",company.toString())).andExpect(status().isForbidden());
+        actor("ADMIN",admin);
+        mvc.perform(get(path)).andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("companyId",company.toString()).param("from","2000-01-01").param("to","2026-12-31"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(reader);
+        when(reader.monthly(eq(admin),any(DashboardSummaryCriteria.class))).thenReturn(List.of(
+            new DashboardCompanyMonthlyRow(LocalDate.of(2026,11,1),"2026/11",2,4,3,1,
+                new java.math.BigDecimal("75.00"),1,2,new java.math.BigDecimal("50.00"))));
+        mvc.perform(get(path).param("companyId",company.toString()))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$[0].monthStart").value("2026-11-01"))
+            .andExpect(jsonPath("$[0].itemQualityPercentage").value(75.0));
+    }
+
     @Test void invalidDatesAndStatusAreRejectedBeforeSql() throws Exception {
         actor("ADMIN",UUID.randomUUID());
         mvc.perform(get("/api/internal/dashboard/company-metrics").param("from","invalid"))

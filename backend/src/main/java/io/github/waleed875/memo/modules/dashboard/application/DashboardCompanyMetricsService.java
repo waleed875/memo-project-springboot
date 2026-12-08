@@ -23,13 +23,7 @@ public final class DashboardCompanyMetricsService {
     }
 
     public DashboardCompanyComparison read(UserProfile actor, DashboardSummaryCriteria filters) {
-        if(actor==null || actor.id()==null || ZERO.equals(actor.id()) || actor.role()==null)
-            throw new UnauthenticatedMasterDataAccess();
-        MemoRole role;
-        try { role=MemoRole.fromDatabase(actor.role()); }
-        catch(IllegalArgumentException ex) { throw new MasterDataForbiddenException(); }
-        if(role!=MemoRole.ADMIN) throw new MasterDataForbiddenException();
-        if(filters==null) throw new InvalidDashboardSummaryRequest("معايير التصفية مطلوبة.");
+        authorize(actor,filters);
 
         DashboardCompanyPeriod previous=null;
         LocalDate from=filters.from(),to=filters.to();
@@ -51,5 +45,29 @@ public final class DashboardCompanyMetricsService {
             }
         }
         return reader.read(actor.id(),filters,previous);
+    }
+
+    public java.util.List<DashboardCompanyMonthlyRow> monthly(UserProfile actor,DashboardSummaryCriteria filters) {
+        authorize(actor,filters);
+        if(filters.companyId()==null || ZERO.equals(filters.companyId()))
+            throw new InvalidDashboardSummaryRequest("اختر شركة محددة لعرض الجودة الشهرية.");
+        if(filters.from()!=null && filters.to()!=null)
+            requireMonthlyRange(filters.from(),filters.to());
+        return reader.monthly(actor.id(),filters);
+    }
+
+    public static void requireMonthlyRange(LocalDate from,LocalDate to) {
+        if (ChronoUnit.MONTHS.between(java.time.YearMonth.from(from),java.time.YearMonth.from(to))>=120)
+            throw new InvalidDashboardSummaryRequest("الفترة الشهرية لا يمكن أن تتجاوز 120 شهراً. اختر فترة أقصر.");
+    }
+
+    private void authorize(UserProfile actor,DashboardSummaryCriteria filters) {
+        if(actor==null || actor.id()==null || ZERO.equals(actor.id()) || actor.role()==null)
+            throw new UnauthenticatedMasterDataAccess();
+        MemoRole role;
+        try { role=MemoRole.fromDatabase(actor.role()); }
+        catch(IllegalArgumentException ex) { throw new MasterDataForbiddenException(); }
+        if(role!=MemoRole.ADMIN) throw new MasterDataForbiddenException();
+        if(filters==null) throw new InvalidDashboardSummaryRequest("معايير التصفية مطلوبة.");
     }
 }

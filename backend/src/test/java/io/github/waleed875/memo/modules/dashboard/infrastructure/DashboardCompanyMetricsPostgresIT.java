@@ -172,6 +172,34 @@ class DashboardCompanyMetricsPostgresIT {
                 filters("ArrivalDate",null,null,COMPANY)));
     }
 
+    @Test void monthlyUsesCanonicalFilteredMetricsAndPreservesEmptyMonths() {
+        jdbc.update("update core.notes set writing_date=date '2026-10-31' where id=?",CURRENT);
+        var range=filters("WritingDate",LocalDate.of(2026,10,31),LocalDate.of(2026,12,1),COMPANY);
+        var rows=service.monthly(actor(),range);
+        assertEquals(3,rows.size());
+        assertEquals(LocalDate.of(2026,10,1),rows.get(0).monthStart());
+        assertEquals(1,rows.get(0).totalNotes());
+        assertEquals(new BigDecimal("100.00"),rows.get(0).itemQualityPercentage());
+        assertEquals(1,rows.get(1).totalNotes());
+        assertEquals(new BigDecimal("0.00"),rows.get(1).itemQualityPercentage());
+        assertEquals(0,rows.get(2).totalNotes());
+        assertNull(rows.get(2).itemQualityPercentage());
+        var arrival=service.monthly(actor(),filters("ArrivalDate",null,null,COMPANY));
+        assertEquals(1,arrival.size());
+        assertEquals(3,arrival.getFirst().totalNotes());
+        assertEquals(2,arrival.getFirst().applicableReviewedItems());
+        assertEquals(new BigDecimal("50.00"),arrival.getFirst().itemQualityPercentage());
+        var direct=service.read(actor(),filters("ArrivalDate",LocalDate.of(2026,11,1),LocalDate.of(2026,11,30),COMPANY)).companyMetrics();
+        assertEquals(direct.itemQualityPercentage(),arrival.getFirst().itemQualityPercentage());
+        assertEquals(direct.cleanReviewedNotePercent(),arrival.getFirst().cleanReviewedNotePercent());
+        var filtered=new DashboardSummaryCriteria(null,null,"ArrivalDate",COMPANY,null,null,TYPE,"APPROVED",LocalDate.of(2026,11,10));
+        assertEquals(1,service.monthly(actor(),filtered).getFirst().totalNotes());
+        var foreign=filters("ArrivalDate",null,null,UUID.randomUUID());
+        assertTrue(service.monthly(actor(),foreign).isEmpty());
+        jdbc.update("update auth.users set is_active=false where id=?",ADMIN);
+        assertThrows(MasterDataForbiddenException.class,()->service.monthly(actor(),range));
+    }
+
     @Test void priorCutoffShiftsByExactlyTheInclusivePeriodLength() {
         var filter=new DashboardSummaryCriteria(
             LocalDate.of(2026,11,11),LocalDate.of(2026,11,20),

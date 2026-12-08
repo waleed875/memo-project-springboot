@@ -62,15 +62,15 @@ public class SecurityConfiguration {
             .requestMatchers(HttpMethod.GET,
                 "/api/internal/dashboard/distributions").permitAll()
             .requestMatchers(HttpMethod.GET,
-                "/api/internal/dashboard/quality").permitAll()
+                "/api/internal/dashboard/quality", "/api/internal/dashboard/line-errors").permitAll()
             .requestMatchers(HttpMethod.GET,
                 "/api/internal/dashboard/performance").permitAll()
             .requestMatchers(HttpMethod.GET,
-                "/api/internal/dashboard/activity").permitAll()
+                "/api/internal/dashboard/activity", "/api/internal/dashboard/review-queue").permitAll()
             .requestMatchers(HttpMethod.GET,
                 "/api/internal/dashboard/flow").permitAll()
             .requestMatchers(HttpMethod.GET,
-                "/api/internal/dashboard/company-metrics").permitAll()
+                "/api/internal/dashboard/company-metrics", "/api/internal/dashboard/company-monthly").permitAll()
             .requestMatchers(HttpMethod.GET,
                 "/api/internal/dashboard/unified").permitAll()
             .requestMatchers(HttpMethod.GET,
