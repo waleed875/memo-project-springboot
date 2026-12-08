@@ -523,6 +523,15 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     }
     return result
   },
+  editAdminApprovedMetadata(id: string, expectedUpdatedAt: string, metadata: {
+    noteNumber: string; companyId: string; noteTypeId: string; factoryId: string | null;
+    productionLineId: string | null; writingDate: string | null; arrivalAt: string;
+  }): Promise<{ id: string; updatedAt: string; message: string }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/approved-metadata`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUpdatedAt, metadata }),
+    })
+  },
   editAdminNoteIndicators(id: string, expectedUpdatedAt: string,
     fieldValues: { fieldId: string; value: string; inactiveReason: string | null }[]): Promise<{ id: string; updatedAt: string; message: string }> {
     return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/indicators`, {

@@ -375,6 +375,55 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(3);
     });
 
+    await test.step('administrator updates approved facility metadata without changing the company or approval', async () => {
+      const before = await details();
+      const route = '/api/internal/notes/' + id + '/admin/approved-metadata';
+      const factory = await post(page, '/api/master/factories', { name: 'CI approved factory', companyId: company.id, isActive: true });
+      const line = await post(page, '/api/master/production-lines', { name: 'CI approved line', factoryId: factory.id, isActive: true });
+      const other = await post(page, '/api/master/companies', { name: 'CI foreign approved company ' + randomUUID(), isActive: true });
+      const foreign = await post(page, '/api/master/factories', { name: 'CI foreign approved factory', companyId: other.id, isActive: true });
+      const metadata = { noteNumber: before.noteNumber, companyId: before.companyId, noteTypeId: before.noteTypeId,
+        factoryId: factory.id, productionLineId: line.id, writingDate: before.writingDate?.slice(0,10) ?? null, arrivalAt: before.arrivalAt.slice(0,10) };
+      const command = { expectedUpdatedAt: before.updatedAt, metadata };
+      for (const actorPage of [owner.page, reviewer.page]) {
+        await openNote(actorPage);
+        await expect(actorPage.getByRole('button', { name: 'تعديل بيانات المذكرة المعتمدة', exact: true })).toHaveCount(0);
+        const { token } = await json(actorPage, '/api/admin/csrf');
+        expect((await actorPage.request.put(route, { headers: { 'X-CSRF-TOKEN': token }, data: command })).status()).toBe(403);
+      }
+      await openNote(page);
+      await page.getByRole('button', { name: 'تعديل بيانات المذكرة المعتمدة', exact: true }).click();
+      const editor = page.getByRole('region', { name: 'تعديل بيانات المذكرة المعتمدة', exact: true });
+      await expect(editor.getByRole('textbox', { name: 'الشركة الحالية' })).toHaveJSProperty('readOnly', true);
+      await expect(editor.getByRole('textbox', { name: 'نوع المذكرة الحالي' })).toHaveJSProperty('readOnly', true);
+      await expect(editor.getByRole('textbox', { name: 'رقم المذكرة الإداري' })).toHaveValue(number);
+      const factorySelect = editor.getByRole('combobox', { name: 'المعمل الإداري' });
+      await expect(factorySelect.locator('option[value="' + foreign.id + '"]')).toHaveCount(0);
+      await factorySelect.selectOption(factory.id);
+      const lineSelect = editor.getByRole('combobox', { name: 'خط الإنتاج الإداري' });
+      await lineSelect.selectOption(line.id);
+      const pending = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+      await editor.getByRole('button', { name: 'حفظ البيانات الإدارية', exact: true }).click();
+      const response = await pending;
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual(command);
+      await expect(editor.getByText('تم حفظ بيانات المذكرة المعتمدة بنجاح.', { exact: true })).toBeVisible();
+      const after = await details();
+      expect(after).toMatchObject({ status: 'APPROVED', companyId: before.companyId, noteTypeId: before.noteTypeId,
+        factoryId: factory.id, productionLineId: line.id, approvedAt: before.approvedAt, notes: before.notes });
+      expect(after.fieldValues).toEqual(before.fieldValues);
+      expect(after.reviewHistory).toEqual(before.reviewHistory);
+      expect(after.relatedNoteIds).toEqual(before.relatedNoteIds);
+      const { token } = await json(page, '/api/admin/csrf');
+      const put = data => page.request.put(route, { headers: { 'X-CSRF-TOKEN': token }, data });
+      expect((await put(command)).status()).toBe(409);
+      expect((await put({ expectedUpdatedAt: after.updatedAt, metadata: { ...metadata, companyId: other.id } })).status()).toBe(400);
+      expect((await put({ expectedUpdatedAt: after.updatedAt, metadata: { ...metadata, factoryId: foreign.id, productionLineId: null } })).status()).toBe(400);
+      expect((await details()).updatedAt).toBe(after.updatedAt);
+      const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
+      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(4);
+    });
+
     await test.step('reviewer finds and completes an unreviewed field in the real indicator queue', async () => {
       const queueNumber = '88064302';
       const queueId = randomUUID();
