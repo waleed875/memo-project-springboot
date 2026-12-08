@@ -636,8 +636,13 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
       body: JSON.stringify(request),
     })
   },
-  getNoteLinkSnapshot(id: string): Promise<{ updatedAt: string; sourceTypeCode: string; canChange: boolean; linked: NoteLinkCandidateModel[]; candidates: NoteLinkCandidateModel[] }> {
-    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/link-snapshot`, { cache: 'no-store' })
+  getNoteLinkSnapshot(id: string, includeCandidates = true): Promise<{ updatedAt: string; sourceTypeCode: string; canChange: boolean; linked: NoteLinkCandidateModel[]; candidates: NoteLinkCandidateModel[] }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/link-snapshot${includeCandidates ? "" : "?includeCandidates=false"}`, { cache: 'no-store' })
+  },
+  getNoteLinkCandidatePage(id:string,search:string,type:string,status:string,page:number,pageSize:number,signal?:AbortSignal):Promise<{items:NoteLinkCandidateModel[];page:number;pageSize:number;hasMore:boolean}> {
+    const q=new URLSearchParams({search,type,page:String(page),pageSize:String(pageSize)})
+    if(status)q.set('status',status)
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/link-candidates/page?${q}`,{cache:'no-store',signal})
   },
   syncAdminNoteLinks(id: string, expectedUpdatedAt: string, expectedRelatedNoteIds: string[], relatedNoteIds: string[]): Promise<{ id: string; relatedNoteIds: string[]; updatedAt: string; added: number; removed: number; message: string }> {
     return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/links`, {

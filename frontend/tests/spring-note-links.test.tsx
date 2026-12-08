@@ -14,7 +14,10 @@ const one = item('one', '101', false)
 const two = item('two', '102', false)
 const snapshot = { updatedAt: revision, sourceTypeCode: 'ENTRY', canChange: true, linked: [old], candidates: [one, two] }
 const view = () => render(<MemoLinksModal isOpen noteId="source" allowChanges onClose={() => {}} />)
-beforeEach(() => vi.stubEnv('VITE_MEMO_BACKEND', 'spring'))
+beforeEach(() => {
+  vi.stubEnv('VITE_MEMO_BACKEND','spring')
+  vi.spyOn(api,'getNoteLinkCandidatePage').mockImplementation(async (_id,_search,_type,_status,page,pageSize)=>({items:[one,two],page,pageSize,hasMore:false}))
+})
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('Spring memo links', () => {
@@ -34,15 +37,20 @@ describe('Spring memo links', () => {
   })
   it('preserves selection across pages and filtering when adding existing memo links', async () => {
     const many=Array.from({length:12},(_,i)=>item('target-'+i,String(201+i),false))
-    vi.spyOn(api,'getNoteLinkSnapshot').mockResolvedValue({...snapshot,candidates:many})
+    const getSnapshot=vi.spyOn(api,'getNoteLinkSnapshot').mockResolvedValue({...snapshot,candidates:[]})
+    vi.mocked(api.getNoteLinkCandidatePage).mockImplementation(async (_id,search,_type,_status,page,pageSize)=>{const rows=many.filter(c=>c.noteNumber.includes(search));return {items:rows.slice((page-1)*pageSize,page*pageSize),page,pageSize,hasMore:rows.length>page*pageSize}})
     const sync=vi.spyOn(api,'syncAdminNoteLinks').mockResolvedValue({id:'source',relatedNoteIds:['old','target-0','target-10'],updatedAt:revision,added:2,removed:0,message:'ok'})
     view()
     const first=await screen.findByRole('cell',{name:'201',exact:true})
+    expect(getSnapshot).toHaveBeenCalledWith('source',false)
+    expect(api.getNoteLinkCandidatePage).toHaveBeenCalledWith('source','','','',1,10,expect.any(AbortSignal))
     fireEvent.click(within(first.closest('tr')!).getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button',{name:'التالي',exact:true}))
     const next=await screen.findByRole('cell',{name:'211',exact:true})
     fireEvent.click(within(next.closest('tr')!).getByRole('checkbox'))
     fireEvent.change(screen.getByPlaceholderText('تصفية المذكرات بالرقم أو المصنع...'),{target:{value:'211'}})
+    await screen.findByRole('cell',{name:'211',exact:true})
+    expect(api.getNoteLinkCandidatePage).toHaveBeenCalledWith('source','211','','',1,10,expect.any(AbortSignal))
     fireEvent.click(screen.getByRole('button',{name:/ربط المذكرات المحددة/}))
     await waitFor(()=>expect(sync).toHaveBeenCalledWith('source',revision,['old'],['old','target-0','target-10']))
   })

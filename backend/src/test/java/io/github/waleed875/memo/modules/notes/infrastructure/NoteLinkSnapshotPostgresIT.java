@@ -66,6 +66,24 @@ class NoteLinkSnapshotPostgresIT {
         assertEquals("APPROVED",result.candidates().getFirst().status().name());
     }
 
+    @Test void lightweightSnapshotAndServerPagePreserveScopeAndRevision() {
+        var full=reader.find(SOURCE,ADMIN).orElseThrow();
+        var compact=reader.find(SOURCE,ADMIN,false).orElseThrow();
+        assertEquals(full.updatedAt(),compact.updatedAt());
+        assertEquals(full.linked(),compact.linked());
+        assertTrue(compact.canChange());
+        assertTrue(compact.candidates().isEmpty());
+        var page=reader.page(SOURCE,ADMIN,"","EXIT","APPROVED",1,1).orElseThrow();
+        assertEquals(Set.of(CANDIDATE),page.items().stream().map(n->n.noteId()).collect(Collectors.toSet()));
+        assertFalse(page.hasMore());
+        assertTrue(reader.page(SOURCE,ADMIN,"","ENTRY","",1,10).orElseThrow().items().isEmpty());
+        assertTrue(reader.page(SOURCE,ADMIN,"","EXIT","DRAFT",1,10).orElseThrow().items().isEmpty());
+        assertTrue(reader.page(SOURCE,ADMIN,"not-a-match","","",1,10).orElseThrow().items().isEmpty());
+        assertTrue(reader.page(SOURCE,OWNER,"","","",1,10).isEmpty());
+        assertTrue(reader.page(SOURCE,OTHER,"","","",1,10).isEmpty());
+        assertThrows(IllegalArgumentException.class,()->reader.page(SOURCE,ADMIN,"","","",1,51));
+    }
+
     @Test void ownerCanReadOwnLinksButCannotBrowseCandidatesOrForeignNotes() {
         var result = reader.find(SOURCE,OWNER).orElseThrow();
         assertFalse(result.canChange());
