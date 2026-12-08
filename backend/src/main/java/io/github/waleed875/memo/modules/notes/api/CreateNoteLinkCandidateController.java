@@ -8,6 +8,7 @@ import io.github.waleed875.memo.platform.security.SessionUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 import io.github.waleed875.memo.modules.notes.domain.NoteStatus;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
@@ -46,8 +47,8 @@ public final class CreateNoteLinkCandidateController {
     public ResponseEntity<CreateNoteLinkCandidateReader.Page> page(@RequestParam UUID companyId,
         @RequestParam UUID noteTypeId, @RequestParam(defaultValue="") String noteNumberSearch,
         @RequestParam(defaultValue="") String targetType, @RequestParam(required=false) UUID factoryId,
-        @RequestParam(required=false) NoteStatus status, @RequestParam(required=false) LocalDate from,
-        @RequestParam(required=false) LocalDate to, @RequestParam(defaultValue="1") int page,
+        @RequestParam(required=false) NoteStatus status, @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to, @RequestParam(defaultValue="1") int page,
         @RequestParam(defaultValue="10") int pageSize, HttpServletRequest request) {
         var actor=sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
         if (!"ADMIN".equals(actor.role()) && !"DATA_ENTRY".equals(actor.role())) throw new MasterDataForbiddenException();

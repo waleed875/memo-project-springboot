@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
 import { normalizeNoteStatus, type NoteLinkCandidateModel, type NoteStatus } from '../../types/memo';
@@ -34,6 +35,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
 
   const [linkedNotes, setLinkedNotes] = useState<NoteLinkCandidateModel[]>([]);
   const [candidates, setCandidates] = useState<NoteLinkCandidateModel[]>([]);
+  const [preview, setPreview] = useState<NoteLinkCandidateModel|null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
 
@@ -52,6 +54,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
     setLoading(true);
     setError(null);
     setSnapshot(null);
+    setPreview(null);
     setLinkedNotes([]);
     setCandidates([]);
     setSelectedCandidateIds([]);
@@ -286,10 +289,10 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                       <td className="px-3 py-2.5">{getStatusBadge(item.status)}</td>
                       <td className="px-3 py-2.5 text-center">
                         <div className="inline-flex items-center gap-2">
-                          {onViewNote && (
+                          {(spring || onViewNote) && (
                             <button
                               type="button"
-                              onClick={() => onViewNote(item.noteId)}
+                              onClick={() => spring ? setPreview(item) : onViewNote?.(item.noteId)}
                               className="px-2.5 py-1 text-[11px] rounded-lg bg-teal-600/20 border border-teal-500/30 text-teal-300 hover:bg-teal-600/30"
                             >
                               عرض المذكرة
@@ -409,7 +412,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onViewNote(cand.noteId);
+                                  if(spring) setPreview(cand); else onViewNote?.(cand.noteId);
                                 }}
                                 className="px-2 py-0.5 text-[10px] rounded bg-slate-700 hover:bg-slate-600 text-slate-300"
                               >
@@ -449,6 +452,8 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
             </div>
           </div>
         )}
+
+        {preview && <CounterpartReadOnlyPreview candidate={preview} onClose={()=>setPreview(null)}/>}
 
         {/* Footer */}
         <div className="flex items-center justify-end pt-3 border-t border-slate-800">

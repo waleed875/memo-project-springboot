@@ -142,18 +142,29 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await dates.nth(0).fill('2026-11-20');
       await dates.nth(1).fill('2026-11-24');
       await expect(view.getByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')).toBeVisible();
-      const search=view.getByLabel('البحث عن مذكرة مقابلة',{exact:true});
-      const select=view.getByLabel('اختيار المذكرة المقابلة',{exact:true});
+      await view.getByRole('button',{name:'اختيار المذكرات المقابلة',exact:true}).click();
+      const picker=view.getByRole('dialog',{name:'اختيار المذكرات المقابلة'});
+      const search=picker.getByLabel('البحث عن مذكرة مقابلة',{exact:true});
       await expect(search).toHaveValue('');
-      for (const id of [x,t,t2]) await expect(select.locator('option[value="'+id+'"]')).toHaveCount(1);
-      const initialPath='/api/internal/notes/create-link-candidates?companyId='+company.id+'&noteTypeId='+entry.id;
-      const initial=await json(page,initialPath);
-      expect(initial.map(c=>c.noteId)).toEqual(expect.arrayContaining([x,t,t2]));
-      for(const [target,id] of [['88064502',x],['88064503',t]]) {
-        await search.fill(target);
-        await expect(select.locator('option[value="'+id+'"]')).toHaveCount(1);
-        await select.selectOption(id);
-      }
+      for(const number of ['88064502','88064503','88064504']) await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة '+number})).toBeVisible();
+      await picker.getByRole('button',{name:'معاينة مذكرة 88064502'}).click();
+      const preview=picker.getByRole('region',{name:'معاينة المذكرة المقابلة'});
+      await expect(preview.getByText('CI transfer fixture',{exact:true})).toBeVisible();
+      await picker.getByRole('button',{name:'إغلاق المعاينة'}).click();
+      await picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'}).check();
+      await search.fill('88064503');
+      await picker.getByRole('checkbox',{name:'اختيار مذكرة 88064503'}).check();
+      await expect(picker.getByRole('button',{name:'إزالة مذكرة 88064502'})).toBeVisible();
+      await picker.getByRole('button',{name:'تأكيد الاختيار (2)'}).click();
+      await expect(picker).toHaveCount(0);
+      await expect(view.getByPlaceholder('أرقام فقط مثال: 1234 أو ٥٦٧٨')).toHaveValue(number);
+      const initialPath='/api/internal/notes/create-link-candidates/page?companyId='+company.id+'&noteTypeId='+entry.id+'&pageSize=1';
+      const firstPage=await json(page,initialPath);
+      const secondPage=await json(page,initialPath+'&page=2');
+      expect(firstPage.items).toHaveLength(1);
+      expect(firstPage.hasMore).toBe(true);
+      expect(secondPage.items).toHaveLength(1);
+      expect(firstPage.items[0].noteId).not.toBe(secondPage.items[0].noteId);
       // The actual server commits the note and its links, but the browser loses
       // the response. Retry the identical command, never create another note.
       const routePath='/api/internal/notes';

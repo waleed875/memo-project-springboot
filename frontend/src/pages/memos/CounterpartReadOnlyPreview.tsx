@@ -26,7 +26,7 @@ function PreviewContent({candidate,onClose}: {candidate: NoteLinkCandidateModel;
         const result=await api.getNote(candidate.noteId);
         if(!active)return;
         setNote(result);
-        const [a,l]=await Promise.allSettled([api.getNoteAttachments(candidate.noteId),api.getLinkCandidates(candidate.noteId,false)]);
+        const [a,l]=await Promise.allSettled([api.getNoteAttachments(candidate.noteId),api.getNoteLinkSnapshot(candidate.noteId).then(snapshot=>snapshot.linked)]);
         if(!active)return;
         if(a.status==='fulfilled')setAttachments(a.value);else setAttachmentError(true);
         if(l.status==='fulfilled')setLinks(l.value);else setLinksError(true);
