@@ -195,3 +195,24 @@
 .olive-admin-role{background:var(--surface-muted);border-color:var(--border);color:var(--text)}
 #root .olive-admin .olive-data-table{min-width:620px}
 .olive-admin :is(input,select,textarea,button):focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+/* Compact quick-access modules share the navigation icon set and theme tokens. */
+.olive-quick-access{display:flex;flex-direction:column;gap:10px;min-width:0}
+.olive-quick-access-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.olive-quick-access-heading h2{font-size:1rem;font-weight:700;color:var(--text)}
+.olive-quick-access-heading p{font-size:.8rem;color:var(--text-muted)}
+.olive-module-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.olive-module{display:flex;align-items:center;gap:12px;min-width:0;min-height:92px;padding:14px;text-align:start;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:0 1px 2px #191c1608;transition:border-color .15s,background-color .15s,box-shadow .15s}
+.olive-module-icon{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border-radius:9px;background:var(--surface-muted);color:var(--primary)}
+.olive-module-icon svg{width:23px;height:23px}
+.olive-module-copy{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0}
+.olive-module-title{font-weight:700;font-size:.95rem;line-height:1.45}
+.olive-module-description{font-size:.79rem;line-height:1.55;color:var(--text-muted);overflow-wrap:anywhere}
+.olive-module-detail{font-size:.75rem;font-weight:700;color:var(--primary)}
+.olive-module-arrow{width:17px;height:17px;flex:none;color:var(--primary)}
+.olive-module:hover{border-color:var(--primary);background:var(--surface-muted);box-shadow:0 2px 5px #191c160d}
+.olive-module:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+@media(max-width:1250px){.olive-module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.olive-module-grid{grid-template-columns:minmax(0,1fr)}.olive-module{min-height:82px;padding:12px}.olive-module-icon{width:38px;height:38px;flex-basis:38px}}
+@media(prefers-reduced-motion:reduce){.olive-module{transition:none}}
+@media print{.olive-quick-access{display:none}}

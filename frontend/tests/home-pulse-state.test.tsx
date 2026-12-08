@@ -43,6 +43,24 @@ describe('home pulse data availability and role scope', () => {
     expect(navigate.mock.calls).toEqual([['review'], ['master']])
   })
 
+  it.each([
+    ['ADMIN',['memos','review','master','reports','incomplete','analytics']],
+    ['REVIEWER',['memos','review','master','reports','incomplete']],
+    ['DATA_ENTRY',['memos','reports','incomplete']],
+    ['VIEWER',['memos','reports']],
+  ] as const)('provides only role-allowed quick-access buttons for %s',async(role,expected)=>{
+    vi.stubEnv('VITE_MEMO_BACKEND','spring')
+    try {
+      const navigate=renderRole(role)
+      await screen.findByText('لا توجد مذكرات مسجلة بعد.')
+      const portal=screen.getByRole('region',{name:'بوابة الوصول السريع للوحدات'})
+      const buttons=Array.from(portal.querySelectorAll('button'))
+      expect(buttons).toHaveLength(expected.length)
+      for(const button of buttons){expect(button.querySelector('.olive-module-icon svg')).toBeTruthy();fireEvent.click(button)}
+      expect(navigate.mock.calls).toEqual(expected.map(view=>[view]))
+    } finally {vi.unstubAllEnvs()}
+  })
+
   it('shows an unavailable state for failed notes and queue requests and recovers on refresh', async () => {
     vi.mocked(api.searchNotes).mockRejectedValueOnce(new Error('notes unavailable'))
     vi.mocked(api.getReviewQueueItems).mockRejectedValueOnce(new Error('queue unavailable'))
