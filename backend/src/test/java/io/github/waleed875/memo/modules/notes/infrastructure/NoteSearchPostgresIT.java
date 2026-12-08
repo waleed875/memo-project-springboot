@@ -53,7 +53,8 @@ class NoteSearchPostgresIT {
         new ResourceDatabasePopulator(
             new ClassPathResource("postgres-masterdata-schema.sql"),
             new ClassPathResource("postgres-notes-detail-schema.sql"),
-            new ClassPathResource("postgres-notes-search-view.sql")
+            new ClassPathResource("postgres-notes-search-view.sql"),
+            new ClassPathResource("postgres-notes-create-attachments-links.sql")
         ).execute(ds);
         JdbcTemplate jdbc = new JdbcTemplate(ds);
 
@@ -100,6 +101,8 @@ class NoteSearchPostgresIT {
         jdbc.update("insert into core.note_links(source_note_id, related_note_id) values (?, ?)",
             ENTRY_LINKED, EXIT_LINKED);
 
+        jdbc.update("update core.notes set attachment_file_name='legacy.pdf', attachment_data=decode('25504446','hex') where id=?", ENTRY_LOOT);
+        jdbc.update("insert into core.note_attachments(note_id,file_name,content_type,file_data) values (?, 'scan.pdf','application/pdf',decode('25504446','hex'))", ENTRY_LINKED);
         var proxy = new TransactionProxyFactoryBean();
         proxy.setTarget(new JdbcNoteSearchReader(new NamedParameterJdbcTemplate(ds)));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
@@ -134,6 +137,17 @@ class NoteSearchPostgresIT {
         assertEquals(ENTRY_LOOT, page.items().get(0).noteId());
         assertEquals(ENTRY_UNLINKED, page.items().get(1).noteId());
         assertNull(page.items().get(0).imagePath());
+    }
+
+    @Test void exposesReadableAttachmentPresenceAndCreatorNameWithoutLoadingBytes() {
+        var page = repository.search(criteria(null, null, null, null, null, "ArrivalDate", null,
+            LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 1, 20));
+        var items = page.items().stream().collect(java.util.stream.Collectors.toMap(n -> n.noteId(), n -> n));
+        assertTrue(items.get(ENTRY_LINKED).hasAttachment());
+        assertTrue(items.get(ENTRY_LOOT).hasAttachment());
+        assertFalse(items.get(ENTRY_UNLINKED).hasAttachment());
+        assertEquals("الأول", items.get(ENTRY_LINKED).createdByName());
+        assertEquals("الثاني", items.get(ENTRY_LOOT).createdByName());
     }
 
     @Test void creatorAndStatusFiltersAreEnforcedInSqlCountAndItems() {

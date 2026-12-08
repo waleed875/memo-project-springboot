@@ -58,6 +58,7 @@ export const MemosPage: React.FC = () => {
   // Viewer Modal State
   const [isViewOpen, setIsViewOpen] = useState(false);
   const [viewNoteId, setViewNoteId] = useState<string | null>(null);
+  const [viewAttachment, setViewAttachment] = useState(false);
 
   // Links Modal State
   const [isLinksOpen, setIsLinksOpen] = useState(false);
@@ -188,7 +189,8 @@ export const MemosPage: React.FC = () => {
     setIsEditorOpen(true);
   };
 
-  const handleOpenView = (id: string) => {
+  const handleOpenView = (id: string, previewAttachment = false) => {
+    setViewAttachment(previewAttachment);
     setViewNoteId(id);
     setIsViewOpen(true);
   };
@@ -452,29 +454,30 @@ export const MemosPage: React.FC = () => {
                 <th className="px-4 py-3">رقم المذكرة</th>
                 <th className="px-4 py-3">النوع</th>
                 <th className="px-4 py-3">الشركة / المعمل</th>
+                <th className="px-4 py-3">مدخل البيانات</th>
                 <th className="px-4 py-3">تحرير / ورود</th>
                 <th className="px-4 py-3">المؤشرات (دقة %)</th>
                 <th className="px-4 py-3">الحالة</th>
-                <th className="px-4 py-3">المرفق</th>
+                <th className="px-4 py-3">المرفقات</th>
                 <th className="px-4 py-3 text-center">الإجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-slate-300">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
                     جارٍ تحميل البيانات...
                   </td>
                 </tr>
               ) : searchError ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-rose-400" role="alert">
+                  <td colSpan={9} className="px-4 py-12 text-center text-rose-400" role="alert">
                     تعذر تحميل سجل المذكرات. تحقق من الاتصال ثم أعد البحث.
                   </td>
                 </tr>
               ) : notes.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-12 text-center text-slate-500">
                     لا توجد مذكرات مطابقة لشروط البحث الحالية.
                   </td>
                 </tr>
@@ -513,6 +516,7 @@ export const MemosPage: React.FC = () => {
                       <div>{n.companyName}</div>
                       {n.factoryName && <div className="text-[11px] text-slate-400">{n.factoryName}</div>}
                     </td>
+                    <td className="px-4 py-3">{n.createdByName?.trim() || "غير مسجل"}</td>
                     <td className="px-4 py-3">
                       <div>ورود: {n.arrivalAt}</div>
                       {n.writingDate ? (
@@ -536,53 +540,55 @@ export const MemosPage: React.FC = () => {
                       {normalizeNoteStatus(n.status) === 'RETURNED_FOR_CORRECTION' && user?.role === 'DATA_ENTRY' && user.id && n.createdBy === user.id && (
                         <button type="button" onClick={() => handleOpenView(n.noteId)}
                           aria-label={`عرض سبب إرجاع المذكرة ${n.noteNumber}`}
-                          className="mt-1 block text-start text-[11px] font-semibold text-rose-300 hover:underline">
+                          className="memo-register-action mt-1 text-rose-300">
                           عرض سبب الإرجاع
                         </button>
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      {n.imagePath ? (
+                      {(n.hasAttachment ?? Boolean(n.imagePath)) ? (
                         <button
                           type="button"
-                          onClick={() => handleOpenView(n.noteId)}
-                          className="inline-flex items-center gap-1 text-teal-400 hover:text-teal-300 text-[11px] font-medium cursor-pointer"
+                          onClick={() => handleOpenView(n.noteId, true)}
+                          className="memo-register-action text-teal-400"
                           title="معاينة المرفق مباشرة في الموقع"
                         >
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                           </svg>
                           معاينة
                         </button>
                       ) : (
-                        <span className="text-slate-600">-</span>
+                        <span className="text-slate-500">{spring && n.hasAttachment == null ? "غير متاح" : "بلا مرفق"}</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <div className="inline-flex items-center gap-1">
+                      <div className="inline-flex flex-wrap items-center justify-center gap-2">
                         {/* View button */}
                         <button
                           type="button"
                           onClick={() => handleOpenView(n.noteId)}
-                          className="rounded-lg p-1.5 text-teal-400 hover:bg-teal-500/10 hover:text-teal-300"
+                          className="memo-register-action text-teal-400 hover:bg-teal-500/10 hover:text-teal-300"
                           title="عرض تفاصيل المذكرة"
                         >
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                           </svg>
+                        <span>عرض</span>
                         </button>
 
                         {/* Links button */}
                         <button
                           type="button"
                           onClick={() => handleOpenLinks(n.noteId, n.noteNumber)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
+                          className="memo-register-action text-slate-400 hover:bg-slate-700 hover:text-slate-200"
                           title="المذكرات المرتبطة"
                         >
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
                           </svg>
+                        <span>ربط</span>
                         </button>
 
                         {/* Note Source button for ENTRY notes */}
@@ -590,10 +596,11 @@ export const MemosPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleOpenSource(n.noteId, n.noteNumber)}
-                            className="rounded-lg p-1.5 text-sky-400 hover:bg-slate-700 hover:text-sky-300"
+                            className="memo-register-action text-sky-400 hover:bg-slate-700 hover:text-sky-300"
                             title="مصدر مذكرة الإدخال (فواتير/إخراج/غنائم)"
                           >
-                            <span className="text-xs">📦</span>
+                            <span aria-hidden="true" className="text-base">📦</span>
+                            <span>المصدر</span>
                           </button>
                         )}
 
@@ -602,13 +609,14 @@ export const MemosPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(n.noteId)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
+                            className="memo-register-action text-slate-400 hover:bg-slate-700 hover:text-slate-200"
                             title="تعديل المذكرة"
                           >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                             </svg>
-                          </button>
+                          <span>تعديل</span>
+                        </button>
                         )}
 
                         {/* Delete button (Strictly ADMIN only) */}
@@ -616,13 +624,14 @@ export const MemosPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleDelete(n)}
-                            className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                            className="memo-register-action text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
                             title="حذف المذكرة (مدير النظام)"
                           >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                             </svg>
-                          </button>
+                          <span>حذف</span>
+                        </button>
                         )}
                       </div>
                     </td>
@@ -683,6 +692,7 @@ export const MemosPage: React.FC = () => {
           setViewNoteId(null);
         }}
         noteId={viewNoteId}
+        initialAttachmentPreview={viewAttachment}
         onEditNote={(id) => handleOpenEdit(id)}
         onStatusChanged={fetchNotes}
       />

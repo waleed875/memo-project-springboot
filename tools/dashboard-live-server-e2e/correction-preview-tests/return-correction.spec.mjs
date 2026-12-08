@@ -220,6 +220,7 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       const registered = await json(view, '/api/notes?noteNumber=' + number + '&pageNumber=1&pageSize=25');
       expect(registered.totalCount).toBe(1);
       expect(registered.items.map(item => item.noteId)).toEqual([id]);
+      expect(registered.items[0]).toMatchObject({ hasAttachment: true, createdByName: expect.any(String) });
 
       // Oversized requests still fail before persistence; do not remove the
       // bounded proxy limit to fix normal scans.
@@ -268,7 +269,7 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
         await expect(row.getByRole('link',{name:'فتح تقرير الشركة'})).toHaveAttribute('href',new RegExp('companyId='+company.id));
       } finally { await queuePage.close(); }
       await reviewer.page.getByRole('button', { name: 'إعادة للتصحيح', exact: true }).click();
-      await reviewer.page.getByLabel('سبب الإعادة *').fill(general);
+      await reviewer.page.getByLabel('سبب الإعادة (ملاحظة عامة)').fill(general);
       await reviewer.page.getByRole('checkbox', { name: field.fieldNameAr, exact: true }).check();
       await expect(reviewer.page.getByRole('button', { name: 'تأكيد الإعادة' })).toBeDisabled();
       await reviewer.page.getByLabel('ملاحظة التصحيح — ' + field.fieldNameAr, { exact: true }).fill(guidance);
