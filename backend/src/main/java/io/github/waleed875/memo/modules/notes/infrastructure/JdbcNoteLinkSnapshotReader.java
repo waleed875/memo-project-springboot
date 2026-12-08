@@ -28,7 +28,7 @@ public class JdbcNoteLinkSnapshotReader implements NoteLinkSnapshotReader {
             with scope as (
                 select n.id, n.company_id, n.updated_at, t.code, n.is_loot,
                        r.code as actor_role,
-                       (r.code = 'ADMIN' and t.code in ('ENTRY', 'EXIT') and not n.is_loot) as can_change
+                       (r.code = 'ADMIN' and (t.code in ('ENTRY', 'EXIT') or (:transfer and t.code='TRANSFER')) and not n.is_loot) as can_change
                 from core.notes n
                 join core.note_types t on t.id = n.note_type_id
                 join auth.users u on u.id = :actorId
@@ -60,10 +60,12 @@ public class JdbcNoteLinkSnapshotReader implements NoteLinkSnapshotReader {
                   and (s.actor_role <> 'DATA_ENTRY' or n.created_by = :actorId)
                   and (l.id is not null or (s.can_change and n.company_id = s.company_id
                        and ((s.code = 'ENTRY' and t.code = 'EXIT')
-                         or (s.code = 'EXIT' and t.code = 'ENTRY' and not n.is_loot))))
+                         or (s.code = 'EXIT' and t.code = 'ENTRY' and not n.is_loot)
+                         or (:transfer and ((s.code='ENTRY' and t.code='TRANSFER')
+                            or (s.code='TRANSFER' and t.code='ENTRY' and not n.is_loot))))))
             ) x on true
             order by x.is_linked desc, x.arrival_at desc, x.note_id
-            """, Map.of("noteId", noteId, "actorId", actorId), rs -> {
+            """, Map.of("noteId", noteId, "actorId", actorId, "transfer", TransferLinkCapability.enabled(jdbc.getJdbcOperations())), rs -> {
                 if (!rs.next()) return Optional.empty();
                 var revision = rs.getObject("revision", LocalDateTime.class);
                 String sourceType = rs.getString("source_code");

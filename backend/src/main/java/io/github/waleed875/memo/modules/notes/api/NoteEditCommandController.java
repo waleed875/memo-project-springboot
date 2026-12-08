@@ -54,7 +54,7 @@ import org.springframework.web.bind.annotation.RestController;
 public final class NoteEditCommandController {
     private static final Set<String> DRAFT_FIELDS = Set.of(
         "expectedUpdatedAt", "notes", "saveAsDraft",
-        "markAllIndicatorsCorrect", "fieldValues", "metadata");
+        "markAllIndicatorsCorrect", "fieldValues", "metadata", "expectedRelatedNoteIds", "relatedNoteIds");
     private static final Set<String> METADATA_FIELDS = Set.of(
         "noteNumber", "companyId", "noteTypeId", "factoryId",
         "productionLineId", "writingDate", "arrivalAt", "changeFacility", "changeType");
@@ -110,13 +110,18 @@ public final class NoteEditCommandController {
         List<NoteAttachment> attachments, UserProfile actor) {
         Map<String, Object> body = strictObject(payload, DRAFT_FIELDS);
         require(body, "notes");
+        boolean editLinks = body.containsKey("expectedRelatedNoteIds") || body.containsKey("relatedNoteIds");
+        if (editLinks && (!body.containsKey("expectedRelatedNoteIds") || !body.containsKey("relatedNoteIds")))
+            throw invalid("يجب إرسال قائمة الروابط الأصلية والجديدة معاً.");
         NoteDraftEditCommand command = new NoteDraftEditCommand(
             id, revision(body.get("expectedUpdatedAt")),
             optionalText(body.get("notes")),
             requiredBoolean(body.get("saveAsDraft")),
             requiredBoolean(body.get("markAllIndicatorsCorrect")),
             indicators(body.get("fieldValues")),
-            attachments.isEmpty() ? null : attachments.getLast(), null, null,
+            attachments.isEmpty() ? null : attachments.getLast(),
+            editLinks ? linkIds(body.get("expectedRelatedNoteIds")) : null,
+            editLinks ? linkIds(body.get("relatedNoteIds")) : null,
             body.containsKey("metadata") ? metadata(body.get("metadata")) : null,
             attachments.isEmpty() ? List.of() : attachments.subList(0, attachments.size() - 1));
         NoteDraftEditRepository.EditResult updated = ownerEdits.edit(actor, command);
@@ -225,6 +230,19 @@ public final class NoteEditCommandController {
         if (!(raw instanceof Boolean flag))
             throw invalid("الخيار المنطقي مطلوب ويجب أن يكون true أو false.");
         return flag;
+    }
+
+    private static List<UUID> linkIds(Object raw) {
+        if (!(raw instanceof List<?> values) || values.size() > 100)
+            throw invalid("قائمة الروابط غير صالحة أو تتجاوز 100 مذكرة.");
+        var ids = new ArrayList<UUID>();
+        var seen = new HashSet<UUID>();
+        for (Object value : values) {
+            UUID id = metadataId(value, false);
+            if (!seen.add(id)) throw invalid("معرّف المذكرة المرتبطة مكرر.");
+            ids.add(id);
+        }
+        return List.copyOf(ids);
     }
 
     private static UUID fieldId(Object raw) {

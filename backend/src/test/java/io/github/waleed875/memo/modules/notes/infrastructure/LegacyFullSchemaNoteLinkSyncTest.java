@@ -135,6 +135,185 @@ class LegacyFullSchemaNoteLinkSyncTest {
             """, Integer.class, note);
     }
 
+    private void assertMechanismCounts(String query, int linked, int unlinked, String percentage, Object... args) {
+        var row = jdbc.queryForMap(query,args);
+        assertEquals(linked, ((Number)row.get("linked_entry_notes")).intValue());
+        assertEquals(unlinked, ((Number)row.get("unlinked_entry_notes")).intValue());
+        assertEquals(0, new java.math.BigDecimal(percentage).compareTo(
+            (java.math.BigDecimal)row.get("link_efficiency_percentage")));
+    }
+
+    @Test
+    void transferMechanismCountsOnceAcrossReportsAndUnlinkedSearch() throws Exception {
+        var path=java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path=java.nio.file.Path.of("..").resolve(path);
+        String migration=java.nio.file.Files.readString(path);
+        UUID transferType=jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID exitOnly=entry(), mixed=entry(), transferOnly=entry(), loot=note(company,entryType,true);
+        UUID unlinked=entry(), lostCounterpart=entry();
+        UUID x1=exit(), x2=exit(), t1=note(company,transferType,false),
+            late=note(company,transferType,false), deleted=note(company,transferType,false);
+        java.time.LocalDate today=jdbc.queryForObject("select current_date - 1",java.time.LocalDate.class);
+        jdbc.update("update core.notes set arrival_at=?, writing_date=?, created_at=cast(? as date)::timestamp where company_id=? and id<>?",today,today,today,company,late);
+        repository.sync(command(exitOnly,x1),admin);
+        repository.sync(command(mixed,x2),admin);
+        String v2="select * from reporting.fn_company_metrics_v2(?,?,?)";
+        String v4="select * from reporting.fn_company_metrics_snapshot_v4(?,?,?,?,'ArrivalDate')";
+        String filtered="select * from reporting.fn_company_metrics_snapshot_v4_filtered(?,?,?,null,null,?,null,?,'ArrivalDate')";
+        assertMechanismCounts(v2,3,3,"50",company,today,today);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            try {
+                jdbc.execute(migration);
+                repository.sync(command(mixed,x2,t1),admin);
+                repository.sync(command(transferOnly,late),admin);
+                repository.sync(command(lostCounterpart,deleted),admin);
+                jdbc.update("update core.notes set is_deleted=true where id=?",deleted);
+                assertMechanismCounts(v2,4,2,"66.67",company,today,today);
+                assertMechanismCounts(v4,4,2,"66.67",company,today,today,null);
+                assertMechanismCounts(v4,3,3,"50",company,today,today,today);
+                assertMechanismCounts(filtered,4,2,"66.67",company,today,today,entryType,null);
+                assertMechanismCounts(filtered,3,3,"50",company,today,today,entryType,today);
+                assertMechanismCounts("select * from reporting.fn_company_month_series_v4(?,?,?,?,'ArrivalDate')",3,3,"50",
+                    company,today,today,today);
+                var advanced=jdbc.queryForMap("select * from reporting.fn_company_advanced_metrics(?,?,?)",company,today,today);
+                assertEquals(6,((Number)advanced.get("entry_notes")).intValue());
+                assertEquals(2,((Number)advanced.get("unlinked_entry_notes")).intValue());
+                assertEquals(0,new java.math.BigDecimal("66.67").compareTo(
+                    (java.math.BigDecimal)advanced.get("mechanism_efficiency_index")));
+                var search=new JdbcNoteSearchReader(new NamedParameterJdbcTemplate(jdbc));
+                var criteria=new io.github.waleed875.memo.modules.notes.domain.NoteSearchCriteria(
+                    null,company,null,null,entryType,null,null,today,today,"ArrivalDate",null,true,null,null,today,1,100);
+                assertEquals(java.util.Set.of(unlinked,lostCounterpart,transferOnly),search.search(criteria).items().stream()
+                    .map(io.github.waleed875.memo.modules.notes.domain.NoteSearchItem::noteId).collect(java.util.stream.Collectors.toSet()));
+                assertTrue(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null)",Boolean.class,loot));
+            } finally { status.setRollbackOnly(); }
+        });
+        assertFalse(TransferLinkCapability.enabled(jdbc));
+        assertMechanismCounts(v2,3,3,"50",company,today,today);
+    }
+
+    @Test
+    void transferUpgradePreservesExistingInvoiceBytesAndInvalidatesStaleSourceSnapshots() throws Exception {
+        var path=java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path=java.nio.file.Path.of("..").resolve(path);
+        String migration=java.nio.file.Files.readString(path);
+        var store=new JdbcNoteSourceStore(jdbc,new NamedParameterJdbcTemplate(jdbc), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER"));
+        UUID transferType=jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID billed=entry(), related=entry(), x=exit(), x2=exit(), t=note(company,transferType,false);
+        UUID t2=note(company,transferType,false);
+        byte[] pdf="%PDF-1.7\ninvoice\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        var invoiceDraft=new io.github.waleed875.memo.modules.notes.domain.NoteSourceDraft(
+            io.github.waleed875.memo.modules.notes.domain.NoteSourceType.Invoice,null,null,List.of(),List.of(
+                new io.github.waleed875.memo.modules.notes.domain.NoteSourceDraft.Invoice("INV-7",null,null,
+                    new io.github.waleed875.memo.modules.notes.domain.NoteAttachment("invoice.pdf",pdf))));
+        var tx=new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            try {
+                // Existing data is inserted on the original schema before the upgrade.
+                store.save(billed,admin,false,invoiceDraft);
+                repository.sync(command(related,x),admin);
+                var original=store.read(billed,admin,false).orElseThrow();
+                UUID invoice=original.invoices().getFirst().id();
+                var old=store.read(related,admin,false).orElseThrow();
+                String stale=old.id()+":"+old.updatedAt();
+                jdbc.execute(migration);
+                jdbc.execute(migration); // reapplying the same candidate is safe
+                assertEquals(original,store.read(billed,admin,false).orElseThrow());
+                assertEquals(1,linkCount(related,x));
+                repository.sync(command(billed,t),admin);
+                assertEquals(original,store.read(billed,admin,false).orElseThrow());
+                assertArrayEquals(pdf,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,invoice));
+                assertThrows(NoteSaveValidationException.class,()->repository.sync(command(billed,t,x2),admin));
+                assertEquals(0,linkCount(billed,x2));
+                assertEquals(1,linkCount(billed,t));
+                assertArrayEquals(pdf,jdbc.queryForObject("select attachment_data from core.note_source_invoices where id=?",byte[].class,invoice));
+                repository.sync(command(related,x,x2,t2),admin);
+                var latest=store.read(related,admin,false).orElseThrow();
+                assertNotEquals(stale,latest.id()+":"+latest.updatedAt());
+                assertEquals(2,latest.exitReferences().size());
+                var conflict=io.github.waleed875.memo.modules.notes.application.NoteCreateConflict.class;
+                assertThrows(conflict,()->store.remove(related,admin,false,stale));
+                var loot=new io.github.waleed875.memo.modules.notes.domain.NoteSourceDraft(
+                    io.github.waleed875.memo.modules.notes.domain.NoteSourceType.Loot,null,"loot",List.of(),List.of(),
+                    latest.id()+":"+latest.updatedAt());
+                assertThrows(conflict,()->store.save(related,admin,false,loot));
+                assertEquals(1,linkCount(related,t2));
+                store.remove(related,admin,false,latest.id()+":"+latest.updatedAt());
+                assertTrue(store.read(related,admin,false).isEmpty());
+                assertEquals(0,linkCount(related,x));
+                assertEquals(0,linkCount(related,x2));
+                assertEquals(1,linkCount(related,t2));
+            } finally { status.setRollbackOnly(); }
+        });
+        assertFalse(TransferLinkCapability.enabled(jdbc));
+        assertEquals(0,linkCount(billed,t));
+        assertTrue(store.read(billed,admin,false).isEmpty());
+    }
+
+    @Test
+    void candidateTransferGuardPreservesExitSourceAndRejectsWrongPairs() throws Exception {
+        // Only the disposable full-schema test applies the candidate; always roll
+        // it back so the legacy golden-master tests retain their original schema.
+        var path = java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Path.of("..").resolve(path);
+        String migration = java.nio.file.Files.readString(path);
+        UUID transferType = jdbc.queryForObject("select id from core.note_types where code='TRANSFER'", UUID.class);
+        UUID e=entry(), x=exit(), t=note(company,transferType,false), t2=note(company,transferType,false);
+        UUID anotherCompany=UUID.randomUUID();
+        jdbc.update("insert into core.companies(id,name) values (?,'Transfer foreign company')",anotherCompany);
+        UUID foreign=note(anotherCompany,transferType,false), deleted=note(company,transferType,false);
+        jdbc.update("update core.notes set is_deleted=true where id=?",deleted);
+        repository.sync(command(e,x),admin);
+        var named = new NamedParameterJdbcTemplate(jdbc);
+        var candidateReader = new JdbcCreateNoteLinkCandidateReader(named);
+        var snapshotReader = new JdbcNoteLinkSnapshotReader(named);
+        String transferNumber = jdbc.queryForObject("select note_number from core.notes where id=?",String.class,t);
+        assertFalse(TransferLinkCapability.enabled(jdbc));
+        assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().noneMatch(c -> c.noteId().equals(t)));
+        assertThrows(NoteSaveValidationException.class,()->repository.sync(command(e,x,t),admin));
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        transaction.executeWithoutResult(status -> {
+            try {
+                jdbc.execute(migration);
+                assertTrue(TransferLinkCapability.enabled(jdbc));
+                assertTrue(candidateReader.search(admin,company,entryType,transferNumber).stream().anyMatch(c -> c.noteId().equals(t)));
+                assertTrue(snapshotReader.find(e,admin).orElseThrow().candidates().stream().anyMatch(c -> c.noteId().equals(t)));
+                assertTrue(snapshotReader.find(t,admin).orElseThrow().canChange());
+                assertEquals(1,repository.sync(command(e,x,t),admin).added());
+                jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",t2,e,admin);
+                assertEquals(1,linkCount(e,t));
+                assertEquals(1,compatibleCount(e,t));
+                assertEquals(1,linkCount(e,t2));
+                assertEquals(0,sourceRefCount(e,t));
+                assertEquals(1,sourceRefCount(e,x));
+                for (UUID[] pair:List.of(new UUID[]{e,foreign},new UUID[]{x,t},new UUID[]{e,deleted},new UUID[]{t,t2})) {
+                    Object savepoint=status.createSavepoint();
+                    try {
+                        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->
+                            jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",pair[0],pair[1],admin));
+                    } finally {
+                        status.rollbackToSavepoint(savepoint);
+                        status.releaseSavepoint(savepoint);
+                    }
+                }
+                assertEquals(1,repository.sync(command(e,x,t2),admin).removed());
+                assertEquals(0,linkCount(e,t));
+                assertEquals(1,sourceRefCount(e,x));
+                assertEquals(1,linkCount(e,t2));
+            } finally {
+                status.setRollbackOnly();
+            }
+        });
+        assertEquals(0,linkCount(e,t2));
+        assertEquals(1,sourceRefCount(e,x));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->
+            jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",e,t,admin));
+    }
+
     @Test
     void javaLinkReplacementPropagatesThroughOriginal063And070Triggers() {
         UUID entry = entry(), a = exit(), b = exit(), c = exit();

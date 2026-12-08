@@ -130,7 +130,9 @@ class LegacyFullSchemaNoteCreateParityTest {
             withAttachment ? new NoteAttachment("invoice.pdf", PDF) : null, linkedNotes);
     }
 
-    private UUID exitTarget() {
+    private UUID exitTarget() { return counterpartTarget(exitType); }
+
+    private UUID counterpartTarget(UUID type) {
         UUID id = UUID.randomUUID();
         String number = Long.toString(700_000_000L +
             Math.floorMod(id.getMostSignificantBits(), 100_000_000L));
@@ -141,7 +143,7 @@ class LegacyFullSchemaNoteCreateParityTest {
                 arrival_at, status, created_by)
             values (?, ?, ?, ?, 2026, ?, ?, ?, ?, 'COMPLETE', ?)
             """, id, number, number, Long.parseLong(number),
-            exitType, company, WRITING, ARRIVAL, user);
+            type, company, WRITING, ARRIVAL, user);
         return id;
     }
 
@@ -273,6 +275,31 @@ class LegacyFullSchemaNoteCreateParityTest {
         } finally {
             jdbc.execute("alter table core.note_attachments drop constraint if exists ck_create_second_file_reject");
         }
+    }
+
+    @Test
+    void transferCreateWithMixedLinksIsAtomicAndReplaySafeWhenCapabilityInstalled() throws Exception {
+        var path = java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Path.of("..").resolve(path);
+        String migration = java.nio.file.Files.readString(path);
+        UUID transferType = jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID transfer = counterpartTarget(transferType), exit = exitTarget();
+        var cmd = command(true,false,List.of(exit,transfer),List.of());
+        assertThrows(NoteCreateConflict.class,()->service.create(actor,cmd));
+        assertNoCreatedSideEffects(cmd);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+            new JdbcTransactionManager(java.util.Objects.requireNonNull(jdbc.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            try {
+                jdbc.execute(migration);
+                assertEquals(cmd.noteId(),service.create(actor,cmd));
+                assertEquals(2,physicalLinks(cmd.noteId()));
+                assertEquals(1,sourceReferences(cmd.noteId()));
+                assertEquals(cmd.noteId(),service.create(actor,cmd));
+                assertEquals(2,physicalLinks(cmd.noteId()));
+            } finally { status.setRollbackOnly(); }
+        });
+        assertNoCreatedSideEffects(cmd);
     }
 
     @Test
