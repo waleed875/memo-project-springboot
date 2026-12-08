@@ -403,6 +403,50 @@ jobs:
           path: tools/dashboard-live-server-e2e/transfer-results/
           if-no-files-found: warn
 
+      - name: Verify logical backup and isolated restore of all persisted CI data
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          bash -n deploy/backup-preview.sh
+          bash -n deploy/restore-preview-drill.sh
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = memodb_preview:memo_preview
+          test "$("${db[@]}" < deploy/tests/check-backup-constraint-canonicalization.sql)" = t
+          # Freeze the synthetic source after all browser tests. No production data.
+          docker compose "${files[@]}" stop memo-api
+          # The invoice lifecycle removes its invoice; add one explicit archival
+          # fixture to the historical ENTRY, using its actual persisted PDF bytes.
+          "${db[@]}" --single-transaction <<'SQL'
+          insert into core.note_sources(note_id,source_type,created_by)
+          select id,'INVOICE',created_by from core.notes
+          where id='88064402-0000-4000-8000-000000000001';
+          insert into core.note_source_invoices(source_id,invoice_number,attachment_file_name,attachment_content_type,attachment_data)
+          select s.id,'CI-BACKUP-INVOICE',n.attachment_file_name,n.attachment_content_type,n.attachment_data
+          from core.note_sources s join core.notes n on n.id=s.note_id
+          where n.id='88064402-0000-4000-8000-000000000001';
+          SQL
+          test "$("${db[@]}" -c "select count(*) from core.note_source_invoices where invoice_number='CI-BACKUP-INVOICE' and octet_length(attachment_data)>0")" = 1
+          test "$("${db[@]}" -c "select exists(select 1 from core.note_attachments where octet_length(file_data)>0) and exists(select 1 from core.note_links) and exists(select 1 from audit.logs) and exists(select 1 from core.note_review_field_corrections)")" = t
+          test "$("${db[@]}" -c "select core.entry_transfer_links_enabled()")" = t
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          "${db[@]}" -v ci_schema_diagnostics=on < deploy/tests/backup-fingerprint.sql > "$work/source.txt"
+          archive=$(bash deploy/backup-preview.sh ci "$work")
+          docker pull postgres:16-bookworm
+          MEMO_CI_SCHEMA_DIAGNOSTICS=1 bash deploy/restore-preview-drill.sh "$archive" > "$work/restored.txt"
+          MEMO_CI_SCHEMA_DIAGNOSTICS=1 python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/restored.txt"
+          "${db[@]}" -v ci_schema_diagnostics=on < deploy/tests/backup-fingerprint.sql > "$work/source-after.txt"
+          MEMO_CI_SCHEMA_DIAGNOSTICS=1 python3 deploy/tests/compare-backup-fingerprints.py "$work/source.txt" "$work/source-after.txt"
+          # Corrupted archive must be rejected before any restore container starts.
+          printf 'corruption' >> "$archive/database.dump"
+          if bash deploy/restore-preview-drill.sh "$archive" > /dev/null; then
+            echo "Corrupted archive was accepted" >&2; exit 1
+          fi
+          test -z "$(docker ps -aq --filter label=memo.restore-drill=true)"
+          echo "Backup/restore matched all user tables, sequences and large-object data; source unchanged."
+
       - name: Preview diagnostics on failure
         if: failure()
         run: docker compose -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml logs --tail=200
