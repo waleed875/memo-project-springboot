@@ -53,6 +53,22 @@ public final class InternalDashboardActivityController {
             .body(service.read(actor,filter));
     }
 
+    @GetMapping("/api/internal/dashboard/review-queue")
+    public ResponseEntity<io.github.waleed875.memo.modules.dashboard.application.DashboardReviewQueue> reviewQueue(
+        @RequestParam(required=false) String from,@RequestParam(required=false) String to,
+        @RequestParam(required=false) String dateBasis,@RequestParam(required=false) UUID companyId,
+        @RequestParam(required=false) UUID factoryId,@RequestParam(required=false) UUID productionLineId,
+        @RequestParam(required=false) UUID noteTypeId,@RequestParam(required=false) String entryCutoffDate,
+        @RequestParam(defaultValue="50") int limit,@RequestParam(defaultValue="0") int offset,
+        HttpServletRequest request
+    ) {
+        var actor=sessions.resolve(request).orElseThrow(UnauthenticatedMasterDataAccess::new);
+        // Original analytical queue intentionally ignores the general status filter.
+        var filter=new DashboardSummaryCriteria(date(from),date(to),dateBasis,companyId,factoryId,
+            productionLineId,noteTypeId,null,date(entryCutoffDate));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.reviewQueue(actor,filter,limit,offset));
+    }
+
     private static LocalDate date(String raw) {
         if (raw == null || raw.isBlank()) return null;
         try { return LocalDate.parse(raw); }

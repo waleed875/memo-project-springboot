@@ -1,4 +1,4 @@
-import type { CompanyMetrics, CompanyMonthlyRow, DashboardFilters, DashboardLookups, DashboardSnapshot, ReviewQueueResult } from '../types/dashboard'
+import type { DashboardLineErrors, CompanyMetrics, CompanyMonthlyRow, DashboardFilters, DashboardLookups, DashboardSnapshot, ReviewQueueResult } from '../types/dashboard'
 import type {
   CompanyModel,
   FactoryModel,
@@ -238,6 +238,11 @@ export interface UpdateHealth {
   publicBaseUrlValid?: boolean
 }
 export const api = {
+  getLineErrors(filters: DashboardFilters, minSample = 1, signal?: AbortSignal): Promise<DashboardLineErrors> {
+    const params = new URLSearchParams(buildFilterQuery(filters).replace(/^\\?/, ''))
+    params.set('minSample', String(minSample))
+    return requestJson<DashboardLineErrors>(`/api/internal/dashboard/line-errors?${params}`, { signal })
+  },
   getSnapshot(filters: DashboardFilters, signal?: AbortSignal): Promise<DashboardSnapshot> {
     return requestJson<DashboardSnapshot>(`/api/dashboard/snapshot${buildFilterQuery(filters)}`, { signal })
   },
@@ -262,11 +267,12 @@ export const api = {
     params.delete('status')
     params.set('limit', String(Math.min(Math.max(limit, 1), 200)))
     params.set('offset', String(Math.max(0, offset)))
-    return requestJson<ReviewQueueResult>(`/api/dashboard/review-queue?${params}`, { signal })
+    const base = import.meta.env.VITE_MEMO_BACKEND === 'spring' ? '/api/internal/dashboard/review-queue' : '/api/dashboard/review-queue'
+    return requestJson<ReviewQueueResult>(`${base}?${params}`, { signal })
   },
   getCompanyMonthly(
     companyId: string,
-    scope: Pick<DashboardFilters, 'from' | 'to' | 'dateBasis' | 'entryCutoffDate'>,
+    scope: Pick<DashboardFilters, 'from' | 'to' | 'dateBasis' | 'entryCutoffDate'> & Partial<Pick<DashboardFilters, 'factoryId' | 'productionLineId' | 'noteTypeId' | 'status'>>,
     signal?: AbortSignal,
   ): Promise<CompanyMonthlyRow[]> {
     const params = new URLSearchParams({ companyId })
@@ -274,7 +280,14 @@ export const api = {
     if (scope.to) params.set('to', scope.to)
     if (scope.dateBasis) params.set('dateBasis', scope.dateBasis)
     if (scope.entryCutoffDate) params.set('entryCutoffDate', scope.entryCutoffDate)
-    return requestJson<CompanyMonthlyRow[]>(`/api/dashboard/company-monthly?${params}`, { signal })
+    const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring'
+    if (spring) {
+      for (const key of ['factoryId','productionLineId','noteTypeId','status'] as const) {
+        if (scope[key]) params.set(key, scope[key]!)
+      }
+    }
+    const base = spring ? '/api/internal/dashboard/company-monthly' : '/api/dashboard/company-monthly'
+    return requestJson<CompanyMonthlyRow[]>(`${base}?${params}`, { signal })
   },
 getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolean }> {
     return requestJson<{ isConfigured: boolean; internalNetworkSetup?: boolean }>('/api/setup/status')

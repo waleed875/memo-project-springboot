@@ -6,6 +6,7 @@ import { OfflineBanner } from '../../components/OfflineBanner'
 import { DashboardSnapshotError } from '../../components/DashboardSnapshotError'
 import { SkeletonLoader } from '../../components/SkeletonLoader'
 import { useDashboardData } from '../../hooks/useDashboardData'
+import { LineErrorsPanel } from './LineErrorsPanel'
 import { indicatorStateLabel, t } from '../../i18n'
 import { formatDate, formatDateTime, formatNumber, formatPercent } from '../../services/format'
 import type { DashboardFilters, DashboardLookups } from '../../types/dashboard'
@@ -269,6 +270,7 @@ export function CompanyDashboard({ config, onEditConnection, selectedCompanyId }
                 </ul>
               </article>
             </section>
+            {import.meta.env.VITE_MEMO_BACKEND === 'spring' && <LineErrorsPanel filters={filters} refreshKey={data.generatedAt} />}
             <section className="grid grid-cols-1 gap-4 xl:grid-cols-3">
               <article className="company-table-panel app-surface">
                 <h2>{t('charts.statusDistribution')}</h2>

@@ -196,6 +196,51 @@ class DashboardQualityPostgresIT {
             ()->reader.read(admin,criteria(null,null,null,null),1));
     }
 
+    @Test void lineErrorsKeepSameNamedLinesAndCompaniesSeparateAndDistinguishEmptyStates() {
+        UUID secondFactory=UUID.randomUUID(),secondLine=UUID.randomUUID(),emptyLine=UUID.randomUUID(),
+            cleanLine=UUID.randomUUID(),foreignCompany=UUID.randomUUID(),foreignFactory=UUID.randomUUID(),
+            foreignLine=UUID.randomUUID(),secondNote=UUID.randomUUID(),cleanNote=UUID.randomUUID(),
+            foreignNote=UUID.randomUUID();
+        jdbc.update("insert into core.companies(id,name) values (?,'Other company')",foreignCompany);
+        jdbc.update("insert into core.factories(id,company_id,name) values (?,?,'Other factory'),(?,?,'Foreign factory')",
+            secondFactory,company,foreignFactory,foreignCompany);
+        jdbc.update("insert into core.production_lines(id,factory_id,name) values (?,?,'Line'),(?,?,'Empty'),(?,?,'Clean'),(?,?,'Line')",
+            secondLine,secondFactory,emptyLine,secondFactory,cleanLine,secondFactory,foreignLine,foreignFactory);
+        note(secondNote,"HAS_ERRORS","2026-11-20","2026-11-25",false);
+        jdbc.update("update core.notes set factory_id=?,production_line_id=? where id=?",secondFactory,secondLine,secondNote);
+        values(secondNote,new Integer[]{1,2,6,6});
+        note(cleanNote,"APPROVED","2026-11-20","2026-11-25",false);
+        jdbc.update("update core.notes set factory_id=?,production_line_id=? where id=?",secondFactory,cleanLine,cleanNote);
+        values(cleanNote,new Integer[]{1,1,6,6});
+        note(foreignNote,"HAS_ERRORS","2026-11-20","2026-11-25",false);
+        jdbc.update("update core.notes set company_id=?,factory_id=?,production_line_id=? where id=?",foreignCompany,foreignFactory,foreignLine,foreignNote);
+        values(foreignNote,new Integer[]{2,2,2,2});
+        var criteria=new DashboardSummaryCriteria(null,null,"ArrivalDate",company,null,null,null,null,null);
+        var result=reader.lineErrors(admin,criteria,1);
+        var byId=result.lines().stream().collect(java.util.stream.Collectors.toMap(DashboardLineErrors.Line::lineId,x->x));
+        assertEquals(4,byId.size());
+        assertFalse(byId.containsKey(foreignLine));
+        assertEquals(fields[0],byId.get(line).topErrors().getFirst().fieldId());
+        assertEquals(50.0,byId.get(line).topErrors().getFirst().errorRate());
+        assertEquals(fields[1],byId.get(secondLine).topErrors().getFirst().fieldId());
+        assertEquals(100.0,byId.get(secondLine).topErrors().getFirst().errorRate());
+        assertEquals(1L,byId.get(cleanLine).noteCount());
+        assertEquals(2L,byId.get(cleanLine).reviewedItems());
+        assertTrue(byId.get(cleanLine).topErrors().isEmpty());
+        assertEquals(0L,byId.get(emptyLine).noteCount());
+        assertEquals(0L,byId.get(emptyLine).reviewedItems());
+        assertTrue(byId.get(emptyLine).topErrors().isEmpty());
+        var minimum=reader.lineErrors(admin,criteria,2);
+        assertTrue(minimum.lines().stream().filter(x->x.lineId().equals(secondLine)).findFirst().orElseThrow().topErrors().isEmpty());
+        var filtered=new DashboardSummaryCriteria(LocalDate.of(2026,11,25),LocalDate.of(2026,11,25),
+            "ArrivalDate",company,secondFactory,secondLine,type,"HAS_ERRORS",null);
+        assertEquals(1,reader.lineErrors(admin,filtered,1).lines().size());
+        assertEquals(1L,reader.lineErrors(admin,filtered,1).lines().getFirst().noteCount());
+        var cutoff=new DashboardSummaryCriteria(null,null,"ArrivalDate",company,secondFactory,secondLine,type,null,LocalDate.of(2026,11,24));
+        assertEquals(0L,reader.lineErrors(admin,cutoff,1).lines().getFirst().noteCount());
+        assertThrows(MasterDataForbiddenException.class,()->reader.lineErrors(entry,criteria,1));
+    }
+
     @Test void emptyPeriodYieldsNullRatesAndNoImputedZero() {
         var empty=reader.read(admin,criteria("ArrivalDate",
             LocalDate.of(2027,1,1),LocalDate.of(2027,1,2),null),1);

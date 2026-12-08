@@ -25,6 +25,7 @@ import { OfflineBanner } from '../../components/OfflineBanner'
 import { DashboardSnapshotError } from '../../components/DashboardSnapshotError'
 import { SkeletonLoader } from '../../components/SkeletonLoader'
 import { useDashboardData } from '../../hooks/useDashboardData'
+import { LineErrorsPanel } from '../company/LineErrorsPanel'
 import { useChartTheme } from '../../hooks/useChartTheme'
 import { t, translateStatus } from '../../i18n'
 import { useLanguage } from '../../i18n/LanguageProvider'
@@ -228,11 +229,12 @@ export function CentralDashboard({ config, onEditConnection }: CentralDashboardP
             {activeTab === 'general' && <GeneralTab data={data} />}
             {activeTab === 'program' && <ProgramTab data={data} />}
             {activeTab === 'companies' && (
-              <CompaniesTab data={data} lookups={lookups} filters={filters} onChange={setFilters} />
+              <>
+                <CompaniesTab data={data} lookups={lookups} filters={filters} onChange={setFilters} />
+                {import.meta.env.VITE_MEMO_BACKEND === 'spring' && filters.companyId && <LineErrorsPanel filters={filters} refreshKey={data.generatedAt} />}
+              </>
             )}
-            {activeTab === 'review' && (import.meta.env.VITE_MEMO_BACKEND === 'spring'
-              ? <p role="status" className="central-section">طابور التدقيق التحليلي غير متاح بعد في نسخة Spring Boot. استخدم طابور التدقيق من القائمة الرئيسية.</p>
-              : <ReviewTab filters={filters} lookupsReady={lookups !== null} />)}
+            {activeTab === 'review' && <ReviewTab key={JSON.stringify(filters)} filters={filters} lookupsReady={lookups !== null} refreshKey={data.generatedAt} />}
           </div>
         ) : isLoading ? (
           <SkeletonLoader />
@@ -467,20 +469,20 @@ function CompaniesTab({
     [filters.companyId, lookups],
   )
   const metrics: CompanyMetrics | null = data.companyMetrics ?? null
-  const [monthly, setMonthly] = useState<CompanyMonthlyRow[] | null>(null)
+  const [monthlyResult,setMonthlyResult] = useState<{ key: string; rows?: CompanyMonthlyRow[]; error?: true } | null>(null)
+  const [monthlyRetry,setMonthlyRetry] = useState(0)
+  const monthlyKey=JSON.stringify([filters,data.generatedAt,monthlyRetry])
+  const monthly = monthlyResult?.key===monthlyKey ? monthlyResult.rows ?? null : null
+  const monthlyError = monthlyResult?.key===monthlyKey && monthlyResult.error===true
 
   useEffect(() => {
-    if (!filters.companyId || import.meta.env.VITE_MEMO_BACKEND === 'spring') {
-      setMonthly(null)
-      return
-    }
-    let cancelled = false
+    if (!filters.companyId) return
     const controller = new AbortController()
     api.getCompanyMonthly(filters.companyId, filters, controller.signal)
-      .then((rows) => { if (!cancelled) setMonthly(rows) })
-      .catch(() => { if (!cancelled) setMonthly(null) })
-    return () => { cancelled = true; controller.abort() }
-  }, [filters.companyId, filters.from, filters.to, filters.dateBasis, filters.entryCutoffDate])
+      .then(rows=>{ if(!controller.signal.aborted) setMonthlyResult({key:monthlyKey,rows}) })
+      .catch(()=>{ if(!controller.signal.aborted) setMonthlyResult({key:monthlyKey,error:true}) })
+    return ()=>controller.abort()
+  }, [monthlyKey, filters])
 
   const updateCompany = (companyId: string) => {
     const next = { ...filters, companyId, factoryId: '', productionLineId: '' }
@@ -488,7 +490,7 @@ function CompaniesTab({
     onChange(next)
   }
 
-  // The Spring preview exposes the snapshot, not the separate legacy monthly endpoint.
+  // Until monthly results arrive, show only the snapshot volume, never invented rates.
   const monthlyMixed = useMemo(() => {
     const rows = monthly ?? []
     const volume = monthly
@@ -497,7 +499,7 @@ function CompaniesTab({
     const labels = monthly
       ? rows.map((row) => row.periodLabel || row.monthStart)
       : (data.monthlyActivity ?? []).map((row) => row.monthLabel || row.month)
-    const quality = monthly ? rows.map((row) => row.itemQualityPercentage ?? row.cleanReviewedNotePercent) : []
+    const quality = monthly ? rows.map((row) => row.itemQualityPercentage) : []
     return {
       labels,
       datasets: [
@@ -680,7 +682,10 @@ function CompaniesTab({
               <div className="central-section-head"><h2>{t('central.monthlyTrend')}</h2></div>
               {/* Mixed bar+line datasets: Chart.js resolves the type per dataset at runtime. */}
               <div className="central-chart" dir="rtl"><Bar data={monthlyMixed as unknown as ChartData<'bar'>} options={mixedOptions} /></div>
-              {monthly === null && <p className="company-table-empty">{import.meta.env.VITE_MEMO_BACKEND === 'spring' ? 'يعرض الرسم حجم المذكرات من اللقطة الحالية؛ تفاصيل الجودة الشهرية غير متاحة بعد في نسخة Spring Boot.' : t('central.monthlyEmpty')}</p>}
+              {monthlyError ? <div role="alert" className="company-table-empty">تعذر تحميل الجودة الشهرية. يعرض الرسم حجم المذكرات فقط. <button type="button" className="underline" onClick={()=>setMonthlyRetry(n=>n+1)}>إعادة المحاولة</button></div> :
+                monthly===null ? <p role="status" className="company-table-empty">جارٍ تحميل الجودة الشهرية...</p> :
+                monthly.length===0 ? <p className="company-table-empty">لا توجد بيانات شهرية ضمن النطاق المحدد.</p> :
+                <div className="central-table-scroll"><table className="central-table company-table" aria-label="الجودة الشهرية حسب الفترة"><thead><tr><th>الشهر</th><th>المذكرات</th><th>جودة البنود</th><th>المذكرات السليمة</th></tr></thead><tbody>{monthly.map(row=><tr key={row.monthStart}><th scope="row">{row.periodLabel}</th><td>{formatNumber(row.totalNotes)}</td><td>{formatPercent(row.itemQualityPercentage)}</td><td>{formatPercent(row.cleanReviewedNotePercent)}</td></tr>)}</tbody></table></div>}
             </article>
             <article className="central-section">
               <div className="central-section-head"><h2>{t('central.statusDistribution')}</h2></div>
@@ -720,34 +725,30 @@ function CompaniesTab({
   )
 }
 
-function ReviewTab({ filters, lookupsReady }: { filters: DashboardFilters; lookupsReady: boolean }) {
+function ReviewTab({ filters, lookupsReady, refreshKey }: { filters: DashboardFilters; lookupsReady: boolean; refreshKey: string }) {
   const [page, setPage] = useState(0)
-  const [result, setResult] = useState<ReviewQueueResult | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => { setPage(0) }, [filters])
-
+  const [retry,setRetry] = useState(0)
+  const [response,setResponse] = useState<{key:string; result?:ReviewQueueResult; failed?:true}|null>(null)
+  const key=JSON.stringify([filters,page,refreshKey,retry])
+  const current=response?.key===key ? response : null
+  const result=current?.result ?? null
+  const failed=current?.failed===true
+  const isLoading=!current
   useEffect(() => {
     if (!lookupsReady) return
-    let cancelled = false
-    setIsLoading(true)
-    setFailed(false)
     const controller = new AbortController()
     api.getReviewQueue(filters, REVIEW_PAGE_SIZE, page * REVIEW_PAGE_SIZE, controller.signal)
-      .then((payload) => {
-        if (cancelled || controller.signal.aborted) return
-        setResult(payload)
-        setIsLoading(false)
+      .then(payload => {
+        if(controller.signal.aborted) return
+        if (page>0 && payload.total<=page*REVIEW_PAGE_SIZE) {
+          setPage(Math.max(0,Math.ceil(payload.total/REVIEW_PAGE_SIZE)-1))
+          return
+        }
+        setResponse({key,result:payload})
       })
-      .catch((error) => {
-        if (cancelled || controller.signal.aborted) return
-        if (error instanceof DOMException && error.name === 'AbortError') return
-        setFailed(true)
-        setIsLoading(false)
-      })
-    return () => { cancelled = true; controller.abort() }
-  }, [filters, lookupsReady, page])
+      .catch(() => { if(!controller.signal.aborted) setResponse({key,failed:true}) })
+    return () => controller.abort()
+  }, [key,filters,lookupsReady,page])
 
   const totalPages = result && result.total > 0 ? Math.max(1, Math.ceil(result.total / REVIEW_PAGE_SIZE)) : 1
 
@@ -756,7 +757,7 @@ function ReviewTab({ filters, lookupsReady }: { filters: DashboardFilters; looku
       {isLoading && !result ? (
         <SkeletonLoader />
       ) : failed || !result ? (
-        <div className="central-section"><p className="company-table-empty">{t('snapshot.failedBody')}</p></div>
+        <div className="central-section" role="alert"><p className="company-table-empty">{t('snapshot.failedBody')}</p><button type="button" className="central-btn" onClick={()=>setRetry(n=>n+1)}>إعادة المحاولة</button></div>
       ) : (
         <>
           <section className="central-section" aria-label={t('central.reviewEyebrow')}>
@@ -767,13 +768,16 @@ function ReviewTab({ filters, lookupsReady }: { filters: DashboardFilters; looku
               </div>
               <span className="central-count tnum">{t('central.pageOf', { page: page + 1, pages: totalPages })}</span>
             </div>
+            <p className="text-xs app-text-muted px-3 pb-2">طابور تحليلي للعرض فقط: المذكرات التي تحتاج مراجعة أو قيد المراجعة. لا ينطبق فلتر الحالة العام على هذا الطابور.</p>
             <div className="central-table-scroll">
-              <table className="central-table company-table" dir="rtl">
+              <table className="central-table company-table" aria-label="طابور التدقيق التحليلي" dir="rtl">
                 <thead>
                   <tr>
                     <th>{t('recent.noteNumber')}</th>
                     <th>{t('recent.company')}</th>
                     <th>{t('recent.factory')}</th>
+                    <th>خط الإنتاج</th>
+                    <th>نوع المذكرة</th>
                     <th>{t('recent.status')}</th>
                     <th>{t('recent.arrivalDate')}</th>
                     <th>{t('central.daysInQueue')}</th>
@@ -787,6 +791,8 @@ function ReviewTab({ filters, lookupsReady }: { filters: DashboardFilters; looku
                       <th scope="row" className="tnum">{note.noteNumber}</th>
                       <td>{note.companyName ?? '—'}</td>
                       <td>{note.factoryName ?? '—'}</td>
+                      <td>{note.productionLineName ?? '—'}</td>
+                      <td>{note.noteTypeName ?? '—'}</td>
                       <td>{note.statusLabel || translateStatus(note.status)}</td>
                       <td className="tnum">{note.arrivalAt ? formatDate(note.arrivalAt) : '—'}</td>
                       <td className="tnum">{note.daysInQueue === null || note.daysInQueue === undefined ? '—' : formatNumber(note.daysInQueue)}</td>

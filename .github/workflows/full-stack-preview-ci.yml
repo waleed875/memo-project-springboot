@@ -308,6 +308,61 @@ jobs:
           path: tools/dashboard-live-server-e2e/pdf-results/
           if-no-files-found: warn
 
+      - name: Test line error rankings in real React Docker preview
+        env:
+          MEMO_CI_CORRECTION_ADMIN_PASSWORD: CI-Only-Preview-Admin-Pass-12345
+        run: ./tools/dashboard-live-server-e2e/node_modules/.bin/playwright test --config tools/dashboard-live-server-e2e/line-errors-preview.config.mjs
+      - name: Independently verify line error fixture counts in PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          files=(-f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.ci.yaml)
+          db=(docker compose "${files[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview)
+          test "$("${db[@]}" -c "select current_database() || ':' || current_user")" = 'memodb_preview:memo_preview'
+          "${db[@]}" <<'SQL'
+          do $check$
+          declare
+            actual text[];
+          begin
+            -- Independent aggregation on persisted raw indicator values,
+            -- not the Java projection or its ranking query.
+            select array_agg(format('%s:%s:%s:%s', x.factory_name,x.line_name,x.note_count,x.error_count)
+                             order by x.factory_name,x.line_name)
+            into actual
+            from (
+              select f.name as factory_name,l.name as line_name,
+                     count(distinct n.id) as note_count,
+                     count(v.id) filter(where v.field_value between 2 and 5) as error_count
+              from core.companies c join core.factories f on f.company_id=c.id
+              join core.production_lines l on l.factory_id=f.id
+              left join core.notes n on n.company_id=c.id and n.factory_id=f.id and n.production_line_id=l.id
+                  and not n.is_deleted and n.arrival_at::date=date '2026-11-24'
+              left join core.note_field_values v on v.note_id=n.id
+              where c.name='CI Line Errors Company' and not c.is_deleted and not f.is_deleted and not l.is_deleted
+              group by f.id,f.name,l.id,l.name
+            ) x;
+            if actual is distinct from array[
+                'CI Line Errors A:CI Same Line:2:1',
+                'CI Line Errors B:CI Clean Line:1:0',
+                'CI Line Errors B:CI Empty Line:0:0',
+                'CI Line Errors B:CI Same Line:1:1'
+            ]::text[] then
+              raise exception 'Unexpected independent line counts: %',actual;
+            end if;
+            raise notice 'Independent persisted line counts match browser/API fixture expectations: %',actual;
+          end
+          $check$;
+          SQL
+
+      - name: Upload line errors browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-line-errors-browser-results
+          path: tools/dashboard-live-server-e2e/line-errors-results/
+          if-no-files-found: warn
+
       - name: Verify frontend proxy recovery after API recreation
         shell: bash
         run: |

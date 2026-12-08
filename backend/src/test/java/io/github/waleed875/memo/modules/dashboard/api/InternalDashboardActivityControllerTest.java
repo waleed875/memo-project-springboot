@@ -41,6 +41,27 @@ class InternalDashboardActivityControllerTest {
         verifyNoInteractions(reader);
     }
 
+    @Test void analyticalQueueRequiresAdminAndClampsPaging() throws Exception {
+        String path="/api/internal/dashboard/review-queue";
+        UUID admin=UUID.randomUUID();
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        for(String role:List.of("DATA_ENTRY","VIEWER","REVIEWER")) {
+            actor(role,UUID.randomUUID());
+            mvc.perform(get(path)).andExpect(status().isForbidden());
+        }
+        actor("ADMIN",admin);
+        mvc.perform(get(path).param("from","2026-12-01").param("to","2026-11-01"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(reader);
+        when(reader.reviewQueue(eq(admin),any(),any(LocalDate.class),eq(200),eq(0)))
+            .thenReturn(new DashboardReviewQueue(List.of(),0,200,0));
+        mvc.perform(get(path).param("limit","999").param("offset","-1").param("status","APPROVED"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.limit").value(200));
+        verify(reader).reviewQueue(eq(admin),argThat(f->f.status()==null),any(LocalDate.class),eq(200),eq(0));
+    }
+
     @Test void invalidPeriodDateAndStatusNeverReadDb() throws Exception {
         actor("ADMIN",UUID.randomUUID());
         mvc.perform(get("/api/internal/dashboard/activity").param("from","bad"))

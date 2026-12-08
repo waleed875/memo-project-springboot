@@ -418,3 +418,10 @@ export interface CompanyMetrics {
   linkEfficiencyPercentage: number | null
 }
 
+
+/** Spring-only additive line quality projection. */
+export interface DashboardLineErrors {
+  effectiveFilters: { companyId: string; from: string | null; to: string | null; dateBasis: string }
+  minSample: number
+  lines: { companyId: string; factoryId: string; factoryName: string; lineId: string; lineName: string; noteCount: number; reviewedItems: number; errorItems: number; unreviewedItems: number; topErrors: { fieldId: string; fieldName: string; label: string; sampleSize: number; errorCount: number; errorRate: number | null }[] }[]
+}

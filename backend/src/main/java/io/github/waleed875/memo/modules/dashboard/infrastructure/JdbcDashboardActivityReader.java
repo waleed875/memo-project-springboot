@@ -1,6 +1,7 @@
 package io.github.waleed875.memo.modules.dashboard.infrastructure;
 
 import io.github.waleed875.memo.modules.dashboard.application.DashboardActivityLabels;
+import io.github.waleed875.memo.modules.dashboard.application.DashboardReviewQueue;
 import io.github.waleed875.memo.modules.dashboard.application.DashboardActivityReader;
 import io.github.waleed875.memo.modules.dashboard.application.DashboardActivitySnapshot;
 import io.github.waleed875.memo.modules.dashboard.application.DashboardDistributionLabels;
@@ -185,6 +186,59 @@ public class JdbcDashboardActivityReader implements DashboardActivityReader {
 
         return new DashboardActivitySnapshot(
             fillMonths(monthlyRows,criteria), duplicates, recent, backlog,criteria);
+    }
+
+    @Override
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ,timeout=30)
+    public DashboardReviewQueue reviewQueue(UUID actorId,DashboardSummaryCriteria criteria,LocalDate businessDay,int limit,int offset) {
+        Boolean admin=jdbc.queryForObject("""
+            select exists(select 1 from auth.users u join auth.roles r on r.id=u.role_id
+              where u.id=:actor and u.is_active and not u.is_deleted and r.is_active and r.code='ADMIN')
+            """,new MapSqlParameterSource("actor",actorId),Boolean.class);
+        if(!Boolean.TRUE.equals(admin)) throw new MasterDataForbiddenException();
+        int safeLimit=Math.min(200,Math.max(1,limit)), safeOffset=Math.max(0,offset);
+        var params=new MapSqlParameterSource()
+            .addValue("fromDate",criteria.from(),Types.DATE).addValue("toDate",criteria.to(),Types.DATE)
+            .addValue("companyId",criteria.companyId(),Types.OTHER).addValue("factoryId",criteria.factoryId(),Types.OTHER)
+            .addValue("lineId",criteria.productionLineId(),Types.OTHER).addValue("typeId",criteria.noteTypeId(),Types.OTHER)
+            .addValue("cutoff",criteria.entryCutoffDate(),Types.DATE).addValue("limit",safeLimit).addValue("offset",safeOffset);
+        String basis="ArrivalDate".equals(criteria.dateBasis())?"n.arrival_at::date":"n.writing_date::date";
+        String where="""
+            where not n.is_deleted and n.status in ('NEEDS_REVIEW','UNDER_REVIEW')
+              and (cast(:fromDate as date) is null or %s>=cast(:fromDate as date))
+              and (cast(:toDate as date) is null or %s<=cast(:toDate as date))
+              and (cast(:companyId as uuid) is null or n.company_id=:companyId)
+              and (cast(:factoryId as uuid) is null or n.factory_id=:factoryId)
+              and (cast(:lineId as uuid) is null or n.production_line_id=:lineId)
+              and (cast(:typeId as uuid) is null or n.note_type_id=:typeId)
+              and (cast(:cutoff as date) is null or n.arrival_at::date<=cast(:cutoff as date))
+            """.formatted(basis,basis);
+        long total=jdbc.queryForObject("select count(*) from core.notes n "+where,params,Long.class);
+        var items=jdbc.query("""
+            select n.id,n.note_number,n.company_id,c.name as company_name,f.name as factory_name,
+                pl.name as production_line_name,nt.name_ar as note_type_name,n.status,
+                n.writing_date,n.arrival_at::date as arrival_at,n.created_at
+            from core.notes n left join core.companies c on c.id=n.company_id
+            left join core.factories f on f.id=n.factory_id
+            left join core.production_lines pl on pl.id=n.production_line_id
+            left join core.note_types nt on nt.id=n.note_type_id
+            """+where+"""
+            order by n.arrival_at desc nulls last,n.created_at desc nulls last,n.id desc
+            limit :limit offset :offset
+            """,params,(rs,row)->{
+                var writing=rs.getObject("writing_date",LocalDate.class);
+                var arrival=rs.getObject("arrival_at",LocalDate.class);
+                var created=rs.getObject("created_at",LocalDateTime.class);
+                var anchor=arrival!=null?arrival:created!=null?created.toLocalDate():null;
+                Long days=anchor==null?null:Math.max(0L,ChronoUnit.DAYS.between(anchor,businessDay));
+                String status=rs.getString("status");
+                return new DashboardReviewQueue.Item(rs.getObject("id",UUID.class),rs.getString("note_number"),
+                    rs.getObject("company_id",UUID.class),rs.getString("company_name"),rs.getString("factory_name"),
+                    rs.getString("production_line_name"),rs.getString("note_type_name"),status,
+                    DashboardDistributionLabels.status(status),writing,arrival,created,days,
+                    writing!=null && arrival!=null && ChronoUnit.DAYS.between(writing,arrival)>5);
+            });
+        return new DashboardReviewQueue(items,total,safeLimit,safeOffset);
     }
 
     private record DuplicateMonth(YearMonth month,long resend,long duplicateNumber) {}
