@@ -7,6 +7,7 @@ import io.github.waleed875.memo.modules.notes.application.NoteDraftEditConflict;
 import io.github.waleed875.memo.modules.notes.domain.IndicatorValue;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,11 +17,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcCompleteIndicatorRepository implements CompleteIndicatorRepository {
     private record Note(UUID type, LocalDateTime revision) {}
     private final JdbcTemplate jdbc;
-    public JdbcCompleteIndicatorRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    private final MasterDataWriteGate gate;
+    public JdbcCompleteIndicatorRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) { this.jdbc = jdbc; this.gate = gate; }
 
     @Override
     @Transactional
     public void complete(CompleteIndicatorCommand command, UUID actorId) {
+        gate.requireWritable();
         var roles = jdbc.query("""
             select r.code from auth.users u join auth.roles r on r.id=u.role_id
             where u.id=? and u.is_active and not u.is_deleted and r.is_active

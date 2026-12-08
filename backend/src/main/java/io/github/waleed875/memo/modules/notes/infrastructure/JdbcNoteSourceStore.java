@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -29,10 +30,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcNoteSourceStore implements NoteSourceStore {
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
     private final NamedParameterJdbcTemplate named;
 
-    public JdbcNoteSourceStore(JdbcTemplate jdbc, NamedParameterJdbcTemplate named) {
+    public JdbcNoteSourceStore(JdbcTemplate jdbc, NamedParameterJdbcTemplate named, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
         this.named = named;
     }
 
@@ -185,6 +188,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Override
     @Transactional
     public void save(UUID noteId, UUID actor, boolean ownOnly, NoteSourceDraft draft) {
+        gate.requireWritable();
         // Must precede note FOR UPDATE and source-trigger link writes.
         requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
@@ -324,12 +328,14 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
     @Override
     @Transactional
     public void remove(UUID noteId, UUID actor, boolean ownOnly) {
+        gate.requireWritable();
         remove(noteId, actor, ownOnly, null);
     }
 
     @Override
     @Transactional
     public void remove(UUID noteId, UUID actor, boolean ownOnly, String expectedSourceVersion) {
+        gate.requireWritable();
         requireWriteRole(actor, ownOnly);
         NoteLinkWriteLock.acquire(jdbc);
         NoteScope scope = note(noteId, actor, ownOnly, true);

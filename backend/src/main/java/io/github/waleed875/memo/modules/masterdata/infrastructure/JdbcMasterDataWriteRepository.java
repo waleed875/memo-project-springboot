@@ -1,6 +1,7 @@
 package io.github.waleed875.memo.modules.masterdata.infrastructure;
 
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataOperationException;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteRepository;
 import io.github.waleed875.memo.modules.masterdata.domain.Company;
 import io.github.waleed875.memo.modules.masterdata.domain.Factory;
@@ -23,8 +24,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository {
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcMasterDataWriteRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public JdbcMasterDataWriteRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) {
+        this.jdbc = jdbc;
+        this.gate = gate;
+    }
 
     private boolean lock(String table, UUID id) {
         String sql = "select id from core." + table + " where id = ? and not is_deleted for update";
@@ -60,6 +65,7 @@ public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository 
 
     @Override @Transactional
     public Company saveCompany(Company value, UUID actor, boolean create) {
+        gate.requireWritable();
         if (!create) {
             required(lock("companies", value.id()), "الشركة غير موجودة أو حُذفت مسبقاً.");
         }
@@ -80,6 +86,7 @@ public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository 
 
     @Override @Transactional
     public void deleteCompany(UUID id, UUID actor) {
+        gate.requireWritable();
         required(lock("companies", id), "الشركة غير موجودة أو حُذفت مسبقًا.");
         required(!used("notes", "company_id", id),
             "لا يمكن حذف شركة مرتبطة بمذكرات. يمكن تعطيلها بدلًا من ذلك.");
@@ -92,6 +99,7 @@ public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository 
 
     @Override @Transactional
     public Factory saveFactory(Factory value, UUID actor, boolean create) {
+        gate.requireWritable();
         String companyName = activeName(
             "companies", value.companyId(), "الشركة المحددة غير موجودة أو غير فعالة.");
         if (!create) {
@@ -129,6 +137,7 @@ public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository 
 
     @Override @Transactional
     public void deleteFactory(UUID id, UUID actor) {
+        gate.requireWritable();
         required(lock("factories", id), "المعمل غير موجود أو حُذف مسبقًا.");
         required(!used("notes", "factory_id", id),
             "لا يمكن حذف معمل مستخدم في مذكرات. يمكن تعطيله بدلًا من ذلك.");
@@ -143,6 +152,7 @@ public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository 
 
     @Override @Transactional
     public ProductionLine saveProductionLine(ProductionLine value, UUID actor, boolean create) {
+        gate.requireWritable();
         String factoryName = activeName(
             "factories", value.factoryId(), "المعمل المحدد غير موجود أو غير فعال.");
         if (!create) {
@@ -186,6 +196,7 @@ public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository 
 
     @Override @Transactional
     public void deleteProductionLine(UUID id, UUID actor) {
+        gate.requireWritable();
         required(lock("production_lines", id), "خط الإنتاج غير موجود.");
         required(!used("notes", "production_line_id", id),
             "لا يمكن حذف خط إنتاج مستخدم في مذكرات.");
@@ -198,6 +209,7 @@ public class JdbcMasterDataWriteRepository implements MasterDataWriteRepository 
 
     @Override @Transactional
     public void toggleProductionLine(UUID id, boolean active, UUID actor) {
+        gate.requireWritable();
         required(lock("production_lines", id), "خط الإنتاج غير موجود.");
         required(jdbc.update("""
             update core.production_lines set is_active = ?, updated_at = now()

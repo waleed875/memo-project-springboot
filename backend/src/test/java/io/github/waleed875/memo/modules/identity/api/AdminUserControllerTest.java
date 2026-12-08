@@ -114,6 +114,18 @@ final class AdminUserControllerTest {
         verify(store).resetPassword(eq(ID), eq(ID), startsWith("$2"));
     }
 
+    @Test void readOnlyMutationReturnsConflictWithoutChangingSession() throws Exception {
+        actor("ADMIN");
+        when(store.create(any(UUID.class), anyString(), anyString(), any(UUID.class), eq(true), anyString()))
+            .thenThrow(new io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException());
+        mvc.perform(post("/api/admin/users").with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content(payload()))
+            .andExpect(status().isConflict())
+            .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+            .andExpect(jsonPath("$.message").exists());
+        mvc.perform(get("/api/admin/users")).andExpect(status().isOk());
+    }
+
     private static String payload() {
         return """
             {"user":{"username":"entry.user","fullName":"Entry User",

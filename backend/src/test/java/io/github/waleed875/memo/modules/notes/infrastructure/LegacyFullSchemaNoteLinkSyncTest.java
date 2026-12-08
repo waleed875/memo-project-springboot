@@ -63,9 +63,10 @@ class LegacyFullSchemaNoteLinkSyncTest {
         company = UUID.randomUUID();
         jdbc.update("insert into core.companies(id, name) values (?, 'Full schema test company')", company);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteLinkSyncRepository(
-            jdbc, new NamedParameterJdbcTemplate(dataSource)));
+        proxy.setTarget(new JdbcAdminNoteLinkSyncRepository(jdbc, new NamedParameterJdbcTemplate(dataSource),
+            new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(dataSource));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteLinkSyncRepository.class});
@@ -198,7 +199,7 @@ class LegacyFullSchemaNoteLinkSyncTest {
         var path=java.nio.file.Path.of("database/spring-migrations/002_entry_transfer_link_guard.sql");
         if (!java.nio.file.Files.exists(path)) path=java.nio.file.Path.of("..").resolve(path);
         String migration=java.nio.file.Files.readString(path);
-        var store=new JdbcNoteSourceStore(jdbc,new NamedParameterJdbcTemplate(jdbc));
+        var store=new JdbcNoteSourceStore(jdbc,new NamedParameterJdbcTemplate(jdbc), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER"));
         UUID transferType=jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
         UUID billed=entry(), related=entry(), x=exit(), x2=exit(), t=note(company,transferType,false);
         UUID t2=note(company,transferType,false);

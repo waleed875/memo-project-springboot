@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { api } from '../../services/api';
 import { Modal } from '../../components/common/Modal';
-import type { UserModel, RoleModel, AuditLogModel } from '../../types/memo';
+import type { UserModel, RoleModel, AuditLogModel, CompanyModel, PagedResult } from '../../types/memo';
 
 type AdminTab = 'users' | 'audit' | 'system';
 
@@ -48,19 +48,34 @@ export const AdminConsolePage: React.FC = () => {
     newPassword: '',
   });
 
-  // Audit Logs state
-  const [logs, setLogs] = useState<AuditLogModel[]>([]);
-  const [totalLogs, setTotalLogs] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  // Audit query: filters reset the page; responses belong to a single scope.
   const [logPage, setLogPage] = useState(1);
   const [actionTypes, setActionTypes] = useState<string[]>([]);
+  const [auditCompanies, setAuditCompanies] = useState<CompanyModel[]>([]);
+  const [lookupError,setLookupError]=useState(false);
   const [filterAction, setFilterAction] = useState('');
   const [filterTable, setFilterTable] = useState('');
   const [filterUser, setFilterUser] = useState('');
-  const [loadingLogs, setLoadingLogs] = useState(false);
+  const [filterCompany,setFilterCompany]=useState('');
+  const [filterNumber,setFilterNumber]=useState('');
+  const [filterDescription,setFilterDescription]=useState('');
+  const [filterFrom,setFilterFrom]=useState('');
+  const [filterTo,setFilterTo]=useState('');
+  const [attemptsOnly,setAttemptsOnly]=useState(false);
+  const [classification,setClassification]=useState('');
+  const [auditRetry,setAuditRetry]=useState(0);
+  const auditKey=JSON.stringify([logPage,filterAction,filterTable,filterUser,filterCompany,filterNumber,filterDescription,filterFrom,filterTo,attemptsOnly,classification,auditRetry]);
+  const [auditResult,setAuditResult]=useState<{key:string; data?:PagedResult<AuditLogModel>; error?:string}|null>(null);
+  const currentAudit=auditResult?.key===auditKey?auditResult:null;
+  const logs=currentAudit?.data?.items??[];
+  const totalLogs=currentAudit?.data?.totalCount??0;
+  const totalPages=currentAudit?.data?.totalPages??0;
+  const displayedPage=currentAudit?.data?.pageNumber??logPage;
+  const loadingLogs=activeTab==='audit'&&!currentAudit;
 
   // System Mode state
-  const [systemMode, setSystemMode] = useState<string>('SERVER');
+  const [systemMode, setSystemMode] = useState<string>('');
+  const [canSwitchMode, setCanSwitchMode] = useState(false);
   const [loadingMode, setLoadingMode] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
 
@@ -79,32 +94,15 @@ export const AdminConsolePage: React.FC = () => {
     }
   }, []);
 
-  const loadAuditLogs = useCallback(async () => {
-    setLoadingLogs(true);
-    try {
-      const res = await api.getAuditLogs({
-        pageNumber: logPage,
-        pageSize: 25,
-        actionType: filterAction || undefined,
-        tableName: filterTable || undefined,
-        userId: filterUser || undefined,
-      });
-      setLogs(res.items);
-      setTotalLogs(res.totalCount);
-      setTotalPages(res.totalPages || Math.ceil(res.totalCount / 25) || 1);
-    } catch (err) {
-      console.error('Failed to load audit logs', err);
-    } finally {
-      setLoadingLogs(false);
-    }
-  }, [logPage, filterAction, filterTable, filterUser]);
-
   const loadSystemMode = useCallback(async () => {
     setLoadingMode(true);
+    setCanSwitchMode(false);
     try {
       const res = await api.getSystemMode();
-      setSystemMode(res.mode);
+      setCanSwitchMode(res.canSwitch === true);
+      setSystemMode(res.mode === 'SERVER' || res.mode === 'LOCAL_READONLY' ? res.mode : '');
     } catch (err) {
+      setSystemMode('');
       console.error('Failed to load system mode', err);
     } finally {
       setLoadingMode(false);
@@ -113,15 +111,41 @@ export const AdminConsolePage: React.FC = () => {
 
   useEffect(() => {
     loadUsersAndRoles();
-    api.getAuditActions().then(setActionTypes).catch(console.error);
     loadSystemMode();
   }, [loadUsersAndRoles, loadSystemMode]);
 
-  useEffect(() => {
-    if (activeTab === 'audit') {
-      loadAuditLogs();
+  useEffect(()=>{
+    if(activeTab!=='audit')return;
+    let active=true;
+    setLookupError(false);
+    Promise.all([api.getAuditActions(),api.getCompanies()])
+      .then(([actions,companies])=>{if(active){setActionTypes(actions);setAuditCompanies(companies);}})
+      .catch(()=>{if(active)setLookupError(true);});
+    return ()=>{active=false;};
+  },[activeTab,auditRetry]);
+
+  useEffect(()=>{
+    if(activeTab!=='audit')return;
+    const controller=new AbortController();
+    if(filterFrom&&filterTo&&filterFrom>filterTo){
+      setAuditResult({key:auditKey,error:'تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.'});
+      return;
     }
-  }, [activeTab, loadAuditLogs]);
+    const timer=setTimeout(()=>{
+      api.getAuditLogs({
+        pageNumber:logPage,pageSize:25,actionType:filterAction||undefined,
+        tableName:filterTable||undefined,userId:filterUser||undefined,
+        companyId:filterCompany||undefined,noteNumber:filterNumber||undefined,
+        descriptionSearch:filterDescription||undefined,from:filterFrom||undefined,to:filterTo||undefined,
+        duplicateAttemptsOnly:attemptsOnly||undefined,duplicateClassification:classification||undefined,
+      },controller.signal).then(data=>{
+        if(!controller.signal.aborted)setAuditResult({key:auditKey,data});
+      }).catch((err:unknown)=>{
+        if(!controller.signal.aborted)setAuditResult({key:auditKey,error:err instanceof Error?err.message:'تعذر تحميل سجل التدقيق.'});
+      });
+    },200);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[activeTab,auditKey,logPage,filterAction,filterTable,filterUser,filterCompany,filterNumber,filterDescription,filterFrom,filterTo,attemptsOnly,classification]);
 
   // Save User
   const handleSaveUser = async (e: React.FormEvent) => {
@@ -188,13 +212,15 @@ export const AdminConsolePage: React.FC = () => {
 
   // Change System Mode
   const handleChangeSystemMode = async (targetMode: 'SERVER' | 'LOCAL_READONLY') => {
+    if ((isSpringBackend && !canSwitchMode) || !systemMode || loadingMode || changingMode) return;
     if (!window.confirm(`هل أنت متأكد من تحويل وضع تشغيل النظام إلى: ${targetMode === 'SERVER' ? 'الوضع الكامل (خادم)' : 'وضع القراءة فقط'}؟`)) return;
     setChangingMode(true);
     try {
       await api.setSystemMode(targetMode);
-      setSystemMode(targetMode);
-      alert('تم تغيير وضع تشغيل النظام بنجاح.');
+      await loadSystemMode();
+      alert('تم إرسال تغيير وضع التشغيل بنجاح. تحقق من الحالة المعروضة.');
     } catch (err: unknown) {
+      await loadSystemMode();
       alert(err instanceof Error ? err.message : 'فشل تغيير وضع التشغيل.');
     } finally {
       setChangingMode(false);
@@ -371,8 +397,9 @@ export const AdminConsolePage: React.FC = () => {
             <div>
               <label className="block font-semibold app-text-muted mb-1">نوع العملية</label>
               <select
+                aria-label="نوع العملية"
                 value={filterAction}
-                onChange={(e) => setFilterAction(e.target.value)}
+                onChange={(e) => {setLogPage(1);setFilterAction(e.target.value);}}
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
               >
                 <option value="">جميع أنواع العمليات</option>
@@ -385,28 +412,50 @@ export const AdminConsolePage: React.FC = () => {
               <label className="block font-semibold app-text-muted mb-1">اسم الجدول أو السجل</label>
               <input
                 type="text"
+                aria-label="اسم الجدول"
                 value={filterTable}
-                onChange={(e) => setFilterTable(e.target.value)}
+                onChange={(e) => {setLogPage(1);setFilterTable(e.target.value);}}
                 placeholder="core.notes, system.users..."
                 className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
               />
             </div>
             <div>
               <label className="block font-semibold app-text-muted mb-1">المستخدم</label>
-              <input
-                type="text"
-                value={filterUser}
-                onChange={(e) => setFilterUser(e.target.value)}
-                placeholder="اسم المستخدم أو المعرف..."
-                className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text focus:ring-1 focus:ring-blue-500"
-              />
+              <select aria-label="المستخدم" value={filterUser} onChange={e=>{setLogPage(1);setFilterUser(e.target.value);}} className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text">
+                <option value="">جميع المستخدمين</option>
+                {users.map(user=><option key={user.id} value={user.id}>{user.username} — {user.fullName}</option>)}
+              </select>
             </div>
+            <div>
+              <label className="block font-semibold app-text-muted mb-1">الشركة</label>
+              <select aria-label="شركة سجل التدقيق" value={filterCompany} onChange={e=>{setLogPage(1);setFilterCompany(e.target.value);}} className="w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text">
+                <option value="">جميع الشركات</option>
+                {auditCompanies.map(company=><option key={company.id} value={company.id}>{company.name}</option>)}
+              </select>
+            </div>
+            {[
+              {label:'رقم المذكرة',value:filterNumber,set:setFilterNumber,type:'text'},
+              {label:'البحث في الوصف',value:filterDescription,set:setFilterDescription,type:'text'},
+              {label:'من تاريخ',value:filterFrom,set:setFilterFrom,type:'date'},
+              {label:'إلى تاريخ',value:filterTo,set:setFilterTo,type:'date'}
+            ].map(field=><label key={field.label} className="block font-semibold app-text-muted">{field.label}
+              <input type={field.type} aria-label={field.label} value={field.value} onChange={e=>{setLogPage(1);field.set(e.target.value);}} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text"/>
+            </label>)}
+            <label className="block font-semibold app-text-muted">تصنيف التكرار
+              <select aria-label="تصنيف التكرار" value={classification} onChange={e=>{setLogPage(1);setClassification(e.target.value);}} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border app-border app-surface app-text">
+                <option value="">جميع التصنيفات</option>
+                <option value="COMPANY_DUPLICATE_NUMBER">تكرار رقم الشركة</option>
+                <option value="COMPANY_RESEND">إعادة إرسال الشركة</option>
+                <option value="DATA_ENTRY_DUPLICATE_ATTEMPT">محاولة إدخال مكرر</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 app-text"><input type="checkbox" checked={attemptsOnly} onChange={e=>{setLogPage(1);setAttemptsOnly(e.target.checked);}}/>محاولات الإدخال المكرر فقط</label>
             <div className="flex items-end">
               <button
                 type="button"
                 onClick={() => {
                   setLogPage(1);
-                  loadAuditLogs();
+                  setAuditRetry(n=>n+1);
                 }}
                 disabled={loadingLogs}
                 className="w-full px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
@@ -416,8 +465,10 @@ export const AdminConsolePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="app-surface rounded-xl border app-border overflow-hidden shadow-sm">
-            <table className="w-full text-right text-xs border-collapse">
+          {lookupError && <p role="alert" className="app-text-muted">تعذر تحميل قوائم الفلاتر. استخدم زر التحديث لإعادة المحاولة.</p>}
+          {currentAudit?.error && <p role="alert" className="app-text">{currentAudit.error}</p>}
+          <div className="app-surface rounded-xl border app-border overflow-x-auto shadow-sm">
+            <table aria-label="سجل التدقيق والرقابة" className="w-full text-right text-xs border-collapse">
               <thead>
                 <tr className="border-b app-border bg-slate-50/60 dark:bg-slate-900/60 font-semibold app-text-muted">
                   <th className="p-3">التاريخ والوقت</th>
@@ -431,7 +482,7 @@ export const AdminConsolePage: React.FC = () => {
                 {logs.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="p-8 text-center app-text-muted">
-                      {loadingLogs ? 'جارٍ تحميل سجل التدقيق...' : 'لا توجد سجلات تدقيق مسجلة.'}
+                      {loadingLogs ? 'جارٍ تحميل سجل التدقيق...' : currentAudit?.error ? 'تعذر تحميل البيانات.' : 'لا توجد سجلات مطابقة.'}
                     </td>
                   </tr>
                 ) : (
@@ -447,9 +498,9 @@ export const AdminConsolePage: React.FC = () => {
                         </span>
                       </td>
                       <td className="p-3 font-mono text-slate-400 whitespace-nowrap">
-                        {log.tableName || '—'}
+                        {[log.schemaName,log.tableName].filter(Boolean).join('.') || '—'}
                       </td>
-                      <td className="p-3 app-text max-w-md break-words">{log.description || '—'}</td>
+                      <td className="p-3 app-text max-w-md break-words">{log.description || '—'}{log.noteNumber && <div className="app-text-muted">المذكرة: {log.noteNumber} — {log.companyName || '—'}</div>}</td>
                     </tr>
                   ))
                 )}
@@ -459,20 +510,20 @@ export const AdminConsolePage: React.FC = () => {
             {/* Pagination for Audit Logs */}
             {totalPages > 1 && (
               <div className="flex items-center justify-between p-3 border-t app-border text-xs">
-                <span className="app-text-muted">الصفحة {logPage} من {totalPages}</span>
+                <span className="app-text-muted">الصفحة {displayedPage} من {totalPages} — {totalLogs} سجل</span>
                 <div className="flex gap-1">
                   <button
                     type="button"
-                    disabled={logPage <= 1}
-                    onClick={() => setLogPage((p) => Math.max(1, p - 1))}
+                    disabled={displayedPage <= 1 || loadingLogs}
+                    onClick={() => setLogPage(Math.max(1, displayedPage - 1))}
                     className="px-2.5 py-1 rounded border app-border disabled:opacity-40"
                   >
                     السابق
                   </button>
                   <button
                     type="button"
-                    disabled={logPage >= totalPages}
-                    onClick={() => setLogPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={displayedPage >= totalPages || loadingLogs}
+                    onClick={() => setLogPage(Math.min(totalPages, displayedPage + 1))}
                     className="px-2.5 py-1 rounded border app-border disabled:opacity-40"
                   >
                     التالي
@@ -503,12 +554,13 @@ export const AdminConsolePage: React.FC = () => {
                   {loadingMode
                     ? 'جارٍ التحقق...'
                     : systemMode === 'SERVER'
-                    ? 'خادم رئيسي (كامل الصلاحيات)'
-                    : 'قراءة فقط (Read-Only)'}
+                    ? (isSpringBackend ? 'خادم (الوضع المضبوط)' : 'خادم رئيسي (كامل الصلاحيات)')
+                    : systemMode === 'LOCAL_READONLY' ? 'قراءة فقط (Read-Only)' : 'تعذر تحديد الوضع'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                {systemMode === 'SERVER' ? (
+                {isSpringBackend && <button type="button" onClick={loadSystemMode} disabled={loadingMode || changingMode} className="central-btn">تحديث الحالة</button>}
+                {!systemMode || loadingMode || (isSpringBackend && !canSwitchMode) ? null : systemMode === 'SERVER' ? (
                   <button
                     type="button"
                     onClick={() => handleChangeSystemMode('LOCAL_READONLY')}
@@ -531,8 +583,9 @@ export const AdminConsolePage: React.FC = () => {
             </div>
 
             <div className="text-xs space-y-2 text-slate-500 dark:text-slate-400 pt-2">
+              {isSpringBackend && !canSwitchMode && <p role="status">التبديل غير متاح في إعدادات النشر الحالية أو عند تعذر تحديد الوضع.</p>}
               <p>• <strong>الوضع الكامل (SERVER):</strong> يسمح لكافة المستخدمين بإدخال المذكرات، رفع المرفقات، المراجعة والاعتماد وفق صلاحياتهم.</p>
-              <p>• <strong>وضع القراءة فقط (LOCAL_READONLY):</strong> يمنع أي عمليات كتابة أو تعديل ويحمي البيانات من أي تغيير، ومناسب لفترات الجرد أو الترحيل.</p>
+              <p>• <strong>وضع القراءة فقط (LOCAL_READONLY):</strong> يمنع عمليات الكتابة عبر التطبيق، مع استمرار القراءة. لا يمنع أدوات الصيانة أو البرامج الخارجية من الكتابة المباشرة في قاعدة البيانات.</p>
             </div>
           </div>
         </div>

@@ -16,9 +16,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class JdbcAdminUserStore implements AdminUserStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private final io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate;
 
-    public JdbcAdminUserStore(JdbcTemplate jdbc, PlatformTransactionManager manager) {
+    public JdbcAdminUserStore(JdbcTemplate jdbc, PlatformTransactionManager manager,
+            io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
         this.tx = new TransactionTemplate(manager);
     }
 
@@ -51,6 +54,8 @@ public class JdbcAdminUserStore implements AdminUserStore {
     // the same transaction. This prevents two concurrent demotions from leaving
     // no active administrator. No session stamp is ever returned to the client.
     private void lockAndAuthorize(UUID actorId) {
+        // Global lock order: APP_MODE, then business/identity locks.
+        gate.requireWritable();
         jdbc.execute("lock table auth.users in share row exclusive mode");
         Boolean allowed = jdbc.queryForObject("""
             select exists(select 1 from auth.users u join auth.roles r on r.id=u.role_id

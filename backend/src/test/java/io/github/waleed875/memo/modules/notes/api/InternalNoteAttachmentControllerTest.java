@@ -57,6 +57,30 @@ class InternalNoteAttachmentControllerTest {
         verify(reader).find(eq(note), eq(attachment), any(UUID.class));
     }
 
+    @Test void invoiceDownloadAndPreviewRequireSessionAndUseScopedReader() throws Exception {
+        String path = "/api/internal/notes/" + note + "/source/invoices/" + attachment + "/attachment";
+        when(sessions.resolve(any(HttpServletRequest.class))).thenReturn(Optional.empty());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(reader);
+        UUID user = UUID.randomUUID();
+        actor("DATA_ENTRY", user);
+        when(reader.findInvoice(note, attachment, user)).thenReturn(Optional.empty());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        byte[] pdf = "%PDF-1.4\n%%EOF".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        when(reader.findInvoice(note, attachment, user)).thenReturn(Optional.of(new DownloadedNoteAttachment("invoice.pdf",pdf)));
+        mvc.perform(get(path)).andExpect(status().isOk())
+            .andExpect(header().string("Content-Type","application/octet-stream"))
+            .andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("X-Content-Type-Options","nosniff"))
+            .andExpect(header().string("Content-Disposition",org.hamcrest.Matchers.containsString("attachment")))
+            .andExpect(content().bytes(pdf));
+        mvc.perform(get(path).param("preview","true")).andExpect(status().isOk())
+            .andExpect(header().string("Content-Type","application/pdf")).andExpect(content().bytes(pdf));
+        when(reader.findInvoice(note, attachment, user)).thenReturn(Optional.of(new DownloadedNoteAttachment("fake.pdf",new byte[]{1,2,3})));
+        mvc.perform(get(path).param("preview","true")).andExpect(status().isUnsupportedMediaType());
+        verify(reader,never()).find(any(),any(),any());
+    }
+
     @Test void authorizedDownloadForcesSafeHeadersAndAttachmentDisposition() throws Exception {
         UUID user = UUID.randomUUID();
         actor("DATA_ENTRY", user);

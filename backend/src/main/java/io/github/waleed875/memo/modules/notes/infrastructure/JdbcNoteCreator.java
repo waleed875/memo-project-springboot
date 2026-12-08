@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -43,10 +44,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcNoteCreator implements NoteCreator {
     private static final UUID ZERO = new UUID(0, 0);
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
     private final NamedParameterJdbcTemplate named;
 
-    public JdbcNoteCreator(JdbcTemplate jdbc, NamedParameterJdbcTemplate named) {
+    public JdbcNoteCreator(JdbcTemplate jdbc, NamedParameterJdbcTemplate named, MasterDataWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
         this.named = named;
     }
 
@@ -379,6 +382,7 @@ public class JdbcNoteCreator implements NoteCreator {
     @Override
     @Transactional
     public UUID create(NoteCreateCommand command, UUID actor, LocalDate operationalToday) {
+        gate.requireWritable();
         if (command == null || command.candidate() == null || actor == null
             || command.operationId() == null || ZERO.equals(command.operationId())
             || command.noteId() == null || ZERO.equals(command.noteId())) {

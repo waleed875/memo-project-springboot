@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -41,18 +42,21 @@ public class JdbcAdminNoteLinkSyncRepository implements AdminNoteLinkSyncReposit
     ) {}
 
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
     private final NamedParameterJdbcTemplate named;
 
     public JdbcAdminNoteLinkSyncRepository(
-        JdbcTemplate jdbc, NamedParameterJdbcTemplate named
+        JdbcTemplate jdbc, NamedParameterJdbcTemplate named, MasterDataWriteGate gate
     ) {
         this.jdbc = jdbc;
+        this.gate = gate;
         this.named = named;
     }
 
     @Override
     @Transactional
     public SyncResult sync(AdminNoteLinkSyncCommand command, UUID actorId) {
+        gate.requireWritable();
         // Validate again to avoid bypass by a repository-only caller.
         AdminNoteLinkSyncService.validate(command);
         requireAdmin(actorId);

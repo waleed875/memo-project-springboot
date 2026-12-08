@@ -73,8 +73,9 @@ class AdminNoteAttachmentUploadPostgresIT {
         jdbc.update("insert into core.companies(id, name) values (?, 'Company')", COMPANY);
         jdbc.update("insert into core.note_types(id, code, name_ar) values (?, 'ENTRY', 'Entry')", TYPE);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteAttachmentUploadRepository(jdbc));
+        proxy.setTarget(new JdbcAdminNoteAttachmentUploadRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteAttachmentUploadRepository.class});
@@ -335,5 +336,22 @@ class AdminNoteAttachmentUploadPostgresIT {
         assertEquals(1, count("core.note_attachments", "note_id", id));
         assertEquals(0, count("audit.logs", "record_id", id));
         assertEquals(before, version(id));
+    }
+
+    @Test void uploadsAndReplacementsRecheckModeWithoutChangingExistingBytes() {
+        UUID id=note();
+        jdbc.update("update core.notes set status='DRAFT' where id=?",id);
+        UUID file=jdbc.queryForObject("select id from core.note_attachments where note_id=?",UUID.class,id);
+        var before=version(id);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.upload(id,before,newAttachment(),ADMIN));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.uploadBatch(id,before,java.util.List.of(newAttachment()),ADMIN));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.replace(id,file,before,newAttachment(),ADMIN));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.replaceOwned(id,file,before,newAttachment(),ENTRY));
+        assertEquals(before,version(id));
+        assertEquals(1,count("core.note_attachments","note_id",id));
+        assertArrayEquals(pdf("old"),jdbc.queryForObject("select file_data from core.note_attachments where id=?",byte[].class,file));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
     }
 }

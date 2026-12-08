@@ -75,8 +75,8 @@ jobs:
         env:
           MEMO_FULL_LEGACY_SCHEMA: 'true'
         run: |
-          mvn -B -ntp -f backend/pom.xml -Dtest=LegacyFullSchemaNoteLinkSyncTest,LegacyFullSchemaSharedLockProtocolTest,LegacyFullSchemaSpringSourceLinkLockTest,LegacyFullSchemaReviewAuditParityTest,LegacyFullSchemaNoteCreateParityTest,LegacyFullSchemaOwnerDraftMediaLinksIT,LegacyFullSchemaAdminApprovedMetadataEditIT test
-      - name: Assert all seven full-schema suites actually executed
+          mvn -B -ntp -f backend/pom.xml -Dtest=LegacyFullSchemaNoteLinkSyncTest,LegacyFullSchemaSharedLockProtocolTest,LegacyFullSchemaSpringSourceLinkLockTest,LegacyFullSchemaReviewAuditParityTest,LegacyFullSchemaNoteCreateParityTest,LegacyFullSchemaOwnerDraftMediaLinksIT,LegacyFullSchemaAdminApprovedMetadataEditIT,LegacyFullSchemaAuditLogParityTest test
+      - name: Assert all eight full-schema suites actually executed
         run: python3 backend/scripts/verify_full_schema_reports.py backend/target/surefire-reports
       - name: Upload full-schema test evidence
         if: always()

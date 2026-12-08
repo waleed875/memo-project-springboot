@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import type { PdfDocument, PdfLoadingTask, PdfRenderTask } from '../../services/pdfRendering'
 
-type Props = { noteId: string; attachmentId: string; fileName: string }
+type Props = { noteId: string; attachmentId: string; fileName: string; invoice?: boolean }
 
 export function ProtectedPdfPreview(props: Props) {
-  return <PdfContent key={JSON.stringify([props.noteId, props.attachmentId])} {...props} />
+  return <PdfContent key={JSON.stringify([props.noteId, props.attachmentId, props.invoice])} {...props} />
 }
 
-function PdfContent({ noteId, attachmentId, fileName }: Props) {
+function PdfContent({ noteId, attachmentId, fileName, invoice }: Props) {
   const [attempt, setAttempt] = useState(0)
   const [document, setDocument] = useState<PdfDocument | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -30,7 +30,7 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
     setPainted(null)
     void (async () => {
       try {
-        const blob = await api.getPdfPreview(noteId, attachmentId, controller.signal)
+        const blob = await (invoice ? api.getPdfPreview(noteId, attachmentId, controller.signal, true) : api.getPdfPreview(noteId, attachmentId, controller.signal))
         const data = new Uint8Array(await blob.arrayBuffer())
         const { loadPdf } = await import('../../services/pdfRendering')
         if (controller.signal.aborted) return
@@ -45,7 +45,7 @@ function PdfContent({ noteId, attachmentId, fileName }: Props) {
       controller.abort()
       if (task) void task.destroy().catch(() => {})
     }
-  }, [noteId, attachmentId, attempt])
+  }, [noteId, attachmentId, attempt, invoice])
 
   useEffect(() => {
     if (!document || !canvas.current) return

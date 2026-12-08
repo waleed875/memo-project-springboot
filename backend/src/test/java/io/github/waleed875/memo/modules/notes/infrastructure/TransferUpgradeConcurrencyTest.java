@@ -48,9 +48,11 @@ class TransferUpgradeConcurrencyTest {
             System.getenv("PGUSER"), System.getenv("PGPASSWORD"));
         jdbc = new JdbcTemplate(ds);
         manager = new JdbcTransactionManager(ds);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
+        var gate = new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER");
         var sourceProxy = new TransactionProxyFactoryBean();
         sourceProxy.setTarget(new JdbcNoteSourceStore(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), gate));
         sourceProxy.setTransactionManager(manager);
         sourceProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         sourceProxy.setProxyInterfaces(new Class<?>[]{NoteSourceStore.class});
@@ -59,7 +61,7 @@ class TransferUpgradeConcurrencyTest {
 
         var linkProxy = new TransactionProxyFactoryBean();
         linkProxy.setTarget(new JdbcAdminNoteLinkSyncRepository(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), gate));
         linkProxy.setTransactionManager(manager);
         linkProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         linkProxy.setProxyInterfaces(new Class<?>[]{AdminNoteLinkSyncRepository.class});

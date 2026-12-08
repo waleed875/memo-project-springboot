@@ -9,13 +9,18 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcUserPasswordWriter implements UserPasswordWriter {
     private final JdbcTemplate jdbc;
+    private final io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate;
 
-    public JdbcUserPasswordWriter(JdbcTemplate jdbc) {
+    public JdbcUserPasswordWriter(JdbcTemplate jdbc,
+            io.github.waleed875.memo.modules.identity.application.IdentityWriteGate gate) {
         this.jdbc = jdbc;
+        this.gate = gate;
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public boolean replaceHashIfCurrent(UUID userId, String expectedHash, String replacementHash) {
+        gate.requireWritable();
         int updated = jdbc.update("""
             update auth.users
             set password_hash = ?, must_change_password = false,
