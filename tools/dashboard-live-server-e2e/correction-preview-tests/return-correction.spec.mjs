@@ -302,7 +302,10 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       }
       await openNote(page);
       await page.getByRole('button', { name: 'تعديل الملاحظات إدارياً', exact: true }).click();
-      await page.getByLabel('الملاحظات الإدارية', { exact: true }).fill(text);
+      const textField = page.getByRole('textbox', { name: 'الملاحظات الإدارية', exact: true });
+      await expect(textField).toBeVisible({ timeout: 10000 });
+      await expect(textField).toHaveValue(before.notes ?? '');
+      await textField.fill(text);
       const pending = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
       await page.getByRole('button', { name: 'حفظ الملاحظات الإدارية', exact: true }).click();
       const response = await pending;
