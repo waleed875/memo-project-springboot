@@ -142,7 +142,14 @@ describe('restricted basic note create', () => {
     expect(init.method).toBe('POST')
     expect(init.credentials).toBe('same-origin')
     expect(new Headers(init.headers).get('X-CSRF-TOKEN')).toBe('test-csrf')
-    expect(JSON.parse(await ((init.body as FormData).get('command') as Blob).text())).toEqual(command)
+    const part = (init.body as FormData).get('command') as Blob
+    const encoded = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsText(part)
+    })
+    expect(JSON.parse(encoded)).toEqual(command)
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ id: 'wrong' })))
     await expect(api.createBasicNote(command, [defaultFile])).rejects.toMatchObject({ code: 'invalid_create_result' })
   })

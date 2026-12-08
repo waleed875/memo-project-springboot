@@ -111,7 +111,6 @@ export function AdminLoginPage({ onAuthenticated, onOpenSetup, onOpenSystemStatu
               <input
                 required
                 maxLength={128}
-                dir="auto"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 className="w-full rounded-lg border app-border app-surface px-3 py-2 text-sm app-text focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
