@@ -21,9 +21,14 @@ interface AppLayoutProps {
 
 export const AppLayout: React.FC<AppLayoutProps> = ({ currentView, onNavigate, children }) => {
   const [systemMode, setSystemMode] = useState<string>('SERVER');
+  const [connected, setConnected] = useState<boolean | null>(null);
 
   useEffect(() => {
-    api.getSystemMode().then((r) => setSystemMode(r.mode)).catch(() => {});
+    let active = true;
+    const controller = new AbortController();
+    api.getSystemMode().then((r) => { if (active) setSystemMode(r.mode); }).catch(() => {});
+    api.getHealth(controller.signal).then(r => { if (active) setConnected(r.status === 'ok' || r.status === 'UP'); }).catch(() => { if (active) setConnected(false); });
+    return () => { active = false; controller.abort(); };
   }, []);
 
   return (
@@ -40,7 +45,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ currentView, onNavigate, c
         sidebar
         activeView={currentView}
         onNavigate={(v) => onNavigate(v as ActiveNavView)}
-        isConnected={true}
+        isConnected={connected === true}
+        connectionUnknown={connected === null}
         onRefresh={() => window.location.reload()}
       />
 
