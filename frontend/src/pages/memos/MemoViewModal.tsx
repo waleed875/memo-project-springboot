@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { ProtectedPdfPreview } from './ProtectedPdfPreview';
 import { AdminNoteIndicatorEditor } from './AdminNoteIndicatorEditor';
+import { AdminApprovedMetadataEditor } from './AdminApprovedMetadataEditor';
 import { AdminAttachmentActions } from './AdminAttachmentActions';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -661,6 +662,16 @@ const MemoViewContent: React.FC<MemoViewModalProps> = ({
                   </div>
                 </div>
               )}
+
+              {spring && hasRole('ADMIN') && note.status === 'APPROVED' && <AdminApprovedMetadataEditor note={note}
+                disabled={loading || actionLoading}
+                onRefresh={async () => {
+                  const current = await api.getNote(note.id);
+                  if (current.id !== note.id || !current.updatedAt) throw new Error('تعذر التحقق من نسخة المذكرة.');
+                  setNote(current);
+                  onStatusChanged?.();
+                  return current;
+                }} />}
 
               {/* Action Buttons Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-800">
