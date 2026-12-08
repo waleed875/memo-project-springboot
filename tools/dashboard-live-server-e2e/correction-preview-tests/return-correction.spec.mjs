@@ -184,10 +184,22 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       const large = memoFile('large-scan.pdf', pdf('x'.repeat(2 * 1024 * 1024)));
       expect(large.buffer.length).toBeGreaterThan(1024 * 1024);
       await captureMemoCreates(view);
-      await editor.locator('input[type=file]').setInputFiles(large);
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAP0lEQVR4nO3OIQHAIAAAQSDeKqDpX2F+5iUTdwlu7vOMP1m3A19CRagIFaEiVISKUBEqQkWoCBWhIlSEilB5ASqYAUrDe5aOAAAAAElFTkSuQmCC','base64');
+      await editor.locator('input[type=file]').setInputFiles([large, {name:'local-scan.png',mimeType:'image/png',buffer:png}]);
       const localPane = view.getByRole('region', {name:'معاينة المرفق قبل الحفظ'});
       await expect(localPane).toBeVisible();
       await expect(localPane.locator('canvas')).toHaveAttribute('data-pdf-ready','true');
+      await localPane.getByRole('button',{name:'2. local-scan.png',exact:true}).click();
+      const localImage = localPane.getByRole('img',{name:'local-scan.png',exact:true});
+      await expect(localImage).toHaveAttribute('data-image-ready','true');
+      await localPane.getByRole('button',{name:'تدوير الصورة',exact:true}).click();
+      await expect(localImage).toHaveCSS('transform', /matrix/);
+      await localPane.getByRole('button',{name:'توسيع المعاينة',exact:true}).click();
+      await expect(localPane.getByRole('button',{name:'عرض متوازن',exact:true})).toBeVisible();
+      // Remove only the active image; the PDF remains staged and becomes active again.
+      await editor.getByTitle('إلغاء هذا الملف',{exact:true}).nth(1).click();
+      await expect(localPane.locator('canvas')).toHaveAttribute('data-pdf-ready','true');
+      await expect(localImage).toHaveCount(0);
       expect((await readMemoCreates(view)).commands).toHaveLength(0);
       await expect(numberInput).toHaveValue(number);
       await localPane.getByRole('button',{name:'إغلاق المعاينة',exact:true}).click();
@@ -211,7 +223,10 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect(command.candidate.saveAsDraft).toBe(false);
       await expect(heading).toHaveCount(0);
 
-      const stored = await json(view, '/api/notes/' + id);
+      const stored = await json(view, '/api/notes/' + id + '?includeAttachmentData=false');
+      expect(stored.attachmentData ?? null).toBeNull();
+      const legacyDetail = await json(view, '/api/notes/' + id);
+      expect(Buffer.from(legacyDetail.attachmentData, 'base64').equals(large.buffer)).toBe(true);
       expect(stored).toMatchObject({
         id, noteNumber: number, companyId: company.id, noteTypeId: type.id,
         status: 'COMPLETE', createdBy: owner.id, notes: 'CI correction fixture',
