@@ -3,6 +3,7 @@ import { api } from '../src/services/api'
 import { prepareBasicCreate, basicCreateBody, type BasicCreateInput } from '../src/services/basicNoteCreate'
 import { IndicatorValue } from '../src/types/memo'
 
+const defaultFile = new File(['%PDF-1.4'], 'default.pdf', { type: 'application/pdf' })
 const input = (): BasicCreateInput => ({
   note: {
     id: 'ignored', noteNumber: '١٢٣', companyId: 'company', companyName: 'company name',
@@ -13,12 +14,15 @@ const input = (): BasicCreateInput => ({
       fieldValue: IndicatorValue.Incorrect, inactiveReason: 'سبب الخطأ' }],
     reviewHistory: [], relatedNoteIds: [],
   },
-  saveAsDraft: true, selectedFileCount: 0, duplicateDetected: false,
+  saveAsDraft: true, selectedFileCount: 1, selectedFiles: [defaultFile], duplicateDetected: false,
 })
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('restricted basic note create', () => {
+  it('rejects a new memo with no attachments', () => {
+    expect(() => prepareBasicCreate({ ...input(), selectedFiles: [], selectedFileCount: 0 }, null)).toThrow('يجب إرفاق')
+  })
   it('maps only supported data and preserves indicator comments', () => {
     expect(basicCreateBody(input())).toEqual({
       candidate: {
@@ -83,7 +87,7 @@ describe('restricted basic note create', () => {
     expect(() => basicCreateBody(current)).toThrow('لا يمكن جمع')
   })
   it('rejects pending media and known duplicates rather than silently dropping them', () => {
-    expect(() => prepareBasicCreate({ ...input(), selectedFileCount: 1 }, null)).toThrow('المرفقات')
+    expect(() => prepareBasicCreate({ ...input(), selectedFileCount: 2 }, null)).toThrow('المرفقات')
     expect(() => prepareBasicCreate({ ...input(), duplicateDetected: true }, null)).toThrow('مكرر')
   })
   it('retains exactly the original immutable file across uncertain retries', () => {
@@ -131,15 +135,15 @@ describe('restricted basic note create', () => {
       return new Response(JSON.stringify({ id: command.noteId, message: 'saved' }))
     })
     vi.stubGlobal('fetch', fetchMock)
-    expect((await api.createBasicNote(command)).id).toBe(command.noteId)
+    expect((await api.createBasicNote(command, [defaultFile])).id).toBe(command.noteId)
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/internal/notes')
     expect(call).toBeDefined()
     const init = call![1] as RequestInit
     expect(init.method).toBe('POST')
     expect(init.credentials).toBe('same-origin')
     expect(new Headers(init.headers).get('X-CSRF-TOKEN')).toBe('test-csrf')
-    expect(JSON.parse(init.body as string)).toEqual(command)
+    expect(JSON.parse(await ((init.body as FormData).get('command') as Blob).text())).toEqual(command)
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ id: 'wrong' })))
-    await expect(api.createBasicNote(command)).rejects.toMatchObject({ code: 'invalid_create_result' })
+    await expect(api.createBasicNote(command, [defaultFile])).rejects.toMatchObject({ code: 'invalid_create_result' })
   })
 })

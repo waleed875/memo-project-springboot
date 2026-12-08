@@ -502,6 +502,11 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       return;
     }
 
+    if (!noteId && selectedFiles.length === 0) {
+      setError('يجب إرفاق صورة أو ملف PDF واحد على الأقل لحفظ المذكرة الجديدة.');
+      return;
+    }
+
     if (basicCreate && decisionUncertain) {
       setError('تحقق من سجل العمليات قبل بدء عملية حفظ جديدة.');
       return;
@@ -580,9 +585,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         }, previous);
         createAttempt.current = attempt;
         try {
-          const result = attempt.attachments.length
-            ? await api.createBasicNote(attempt.command, attempt.attachments)
-            : await api.createBasicNote(attempt.command);
+          const result = await api.createBasicNote(attempt.command, attempt.attachments);
           savedNoteId = result.id;
           createAttempt.current = null;
         } catch (err) {
@@ -1102,7 +1105,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <label className="text-xs font-bold text-slate-200 block">{basicCreate ? 'مرفقات المذكرة (حتى عشرة ملفات)' : 'مرفقات المذكرة (صور أو ملفات PDF متعددة)'}</label>
+                <label className="text-xs font-bold text-slate-200 block">{basicCreate ? 'مرفقات المذكرة (حتى عشرة ملفات)' : 'مرفقات المذكرة (صور أو ملفات PDF متعددة)'}{!noteId && <span className="text-rose-400"> * مطلوب مرفق واحد على الأقل</span>}</label>
                 <p className="text-[11px] text-slate-400">{basicCreate ? 'حتى عشرة ملفات PDF أو صور مدعومة بإجمالي 10 ميغابايت. تحفظ مع المذكرة في عملية واحدة. آخر ملف هو المرفق الأساسي.' : 'يمكنك رفع أكثر من ملف (PDF أو صور JPG/PNG/WEBP بحجم يصل إلى 20 ميغابايت لكل ملف)'}</p>
               </div>
               <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold shadow-sm transition-all self-start sm:self-auto">

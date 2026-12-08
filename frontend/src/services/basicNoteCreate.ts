@@ -24,6 +24,7 @@ export function basicCreateBody(input: BasicCreateInput) {
   if (input.selectedFileCount !== files.length || files.length > 10) {
     throw new Error('تحقق من المرفقات المحددة. الحد الأقصى عشرة مرفقات.')
   }
+  if (files.length === 0) throw new Error('يجب إرفاق صورة أو ملف PDF واحد على الأقل لحفظ المذكرة الجديدة.')
   if (files.some(file => !file.size || !/\.(pdf|png|jpe?g|bmp|gif|tiff?)$/i.test(file.name))) {
     throw new Error('المرفق غير مدعوم أو فارغ.')
   }
