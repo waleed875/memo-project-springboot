@@ -38,6 +38,10 @@ public final class NoteCreateService {
             throw new NoteSaveValidationException(
                 "معرّف العملية والمذكرة المثبتان وبيانات المذكرة مطلوبة.");
         }
+        if (command.attachments().isEmpty()) {
+            throw new NoteSaveValidationException("يجب إرفاق صورة أو ملف PDF واحد على الأقل لحفظ المذكرة الجديدة.");
+        }
+        command.attachments().forEach(io.github.waleed875.memo.modules.notes.domain.NoteAttachmentPolicy::validate);
         return creator.create(command, actor.id(), LocalDate.now(operationalClock));
     }
 }

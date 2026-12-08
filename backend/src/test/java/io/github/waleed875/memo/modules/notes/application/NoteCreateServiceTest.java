@@ -35,7 +35,7 @@ class NoteCreateServiceTest {
         return new NoteCreateCommand(UUID.randomUUID(), UUID.randomUUID(),
             new NoteSaveCandidate("123", UUID.randomUUID(), UUID.randomUUID(),
                 null, null, null, LocalDate.of(2026, 11, 24), true,
-                false, List.of()), null);
+                false, List.of()), null, new io.github.waleed875.memo.modules.notes.domain.NoteAttachment("scan.pdf", "%PDF-1.4\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII)), List.of());
     }
     static UserProfile user(String role) {
         return new UserProfile(UUID.randomUUID(), "user", "User", role);
@@ -69,6 +69,15 @@ class NoteCreateServiceTest {
         assertThrows(NoteSaveValidationException.class,
             () -> service.create(user("ADMIN"), new NoteCreateCommand(
                 c.operationId(), new UUID(0, 0), c.candidate(), null)));
+        assertEquals(0, r.saves);
+    }
+
+    @Test void missingAttachmentCannotReachPersistence() {
+        Recorder r = new Recorder();
+        var service = new NoteCreateService(r, () -> {}, CLOCK);
+        var c = command();
+        assertThrows(NoteSaveValidationException.class, () -> service.create(user("DATA_ENTRY"),
+            new NoteCreateCommand(c.operationId(), c.noteId(), c.candidate(), null)));
         assertEquals(0, r.saves);
     }
 
