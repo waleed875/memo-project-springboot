@@ -235,3 +235,17 @@
 }
 
 @media(min-width:1024px){.memo-detail-split.memo-detail-split-wide{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}}
+
+/* Keep dense Arabic registers readable without shrinking the whole UI. */
+@media screen {
+  .olive-nav-link{font-size:var(--font-ui-body);line-height:var(--line-ui);min-height:44px}
+  .olive-sidebar-brand small,.olive-topbar-date,.olive-heading p,.olive-dashboard-filters label,.olive-kpi p,.olive-module-description,.olive-module-detail{font-size:var(--font-ui-small);line-height:var(--line-ui)}
+  .olive-quick-search input{font-size:var(--font-ui-body)}
+  .olive-data-table,.olive-data-table :is(th,td){font-size:var(--font-ui-small);line-height:var(--line-ui)}
+  .olive-data-table th{font-weight:700}
+  .olive-status,.olive-register-table .memo-register-action,.olive-admin-tab{font-size:var(--font-ui-small);line-height:var(--line-ui)}
+  .olive-panel h2,.olive-module-title{font-size:1rem;line-height:1.5}
+  .olive-month-column{font-size:var(--font-ui-caption)}
+  .olive-donut small{font-size:var(--font-ui-caption)}
+  .olive-modal-content .memo-detail-pane{line-height:var(--line-ui)}
+}
