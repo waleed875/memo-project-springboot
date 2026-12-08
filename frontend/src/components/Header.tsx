@@ -10,6 +10,7 @@ import SyrianLogo from '../assets/Syrian_logo_icon_gold.svg'
 
 interface HeaderProps {
   sidebar?: boolean
+  connectionUnknown?: boolean
   isConnected?: boolean
   isLoading?: boolean
   lastUpdated?: Date | null
@@ -39,6 +40,7 @@ const buttonBase =
 
 export function Header({
   sidebar = false,
+  connectionUnknown = false,
   isConnected = true,
   isLoading = false,
   lastUpdated = null,
@@ -161,6 +163,7 @@ export function Header({
             placeholder="بحث سريع برقم المذكرة..." />
           <button type="submit" aria-label="تنفيذ البحث السريع" disabled={!quickSearch.trim()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></button>
         </form>}
+        {sidebar && <time className="olive-topbar-date" dateTime={new Date().toISOString().slice(0,10)}>{new Intl.DateTimeFormat(language === 'ar' ? 'ar-SY' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'short' }).format(new Date())}</time>}
         {/* User profile & Action controls */}
         <div className="print-controls flex flex-wrap items-center gap-2 text-xs">
           {(isDataEntry || isAdmin) && (
@@ -207,9 +210,9 @@ export function Header({
 
           <span className="flex items-center gap-1.5 rounded-lg border app-border app-surface-muted px-2.5 py-1.5 app-text">
             <span
-              className={'h-2 w-2 rounded-full ' + (isConnected ? 'animate-pulse bg-emerald-500' : 'bg-rose-500')}
+              className={'h-2 w-2 rounded-full ' + (connectionUnknown ? 'bg-slate-400' : isConnected ? 'bg-emerald-500' : 'bg-rose-500')}
             />
-            {isConnected ? t('common.connected') : t('common.disconnected')}
+            {connectionUnknown ? 'جارٍ التحقق من الاتصال' : isConnected ? t('common.connected') : t('common.disconnected')}
           </span>
 
           {lastUpdated && (
