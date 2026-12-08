@@ -118,16 +118,42 @@ class InternalNoteAttachmentControllerTest {
         verify(reader, times(2)).find(note, attachment, user);
     }
 
-    @Test void pdfPreviewRejectsMislabelledContentAndUnsupportedTypes() throws Exception {
+    @Test void previewRejectsMislabelledContentAndUnsupportedTypes() throws Exception {
         UUID user = UUID.randomUUID();
         actor("REVIEWER", user);
         when(reader.find(note, attachment, user)).thenReturn(Optional.of(
             new DownloadedNoteAttachment("report.pdf", "<html>not a PDF</html>".getBytes())))
-            .thenReturn(Optional.of(new DownloadedNoteAttachment("picture.gif", "GIF89a".getBytes())));
+            .thenReturn(Optional.of(new DownloadedNoteAttachment("picture.tiff", new byte[]{73,73,42,0})));
         mvc.perform(get(download()).param("preview", "true"))
             .andExpect(status().isUnsupportedMediaType()).andExpect(content().string(""));
         mvc.perform(get(download()).param("preview", "true"))
             .andExpect(status().isUnsupportedMediaType()).andExpect(content().string(""));
+    }
+
+    @Test void supportedRasterPreviewsUseValidatedMimeAndRetainDownloadContract() throws Exception {
+        UUID user=UUID.randomUUID();
+        actor("DATA_ENTRY",user);
+        var images=java.util.Map.of(
+            "scan.png",new byte[]{(byte)137,80,78,71,13,10,26,10},
+            "scan.jpg",new byte[]{(byte)255,(byte)216,(byte)255},
+            "scan.gif","GIF89a".getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+            "scan.bmp",new byte[]{66,77});
+        var types=java.util.Map.of("scan.png","image/png","scan.jpg","image/jpeg","scan.gif","image/gif","scan.bmp","image/bmp");
+        for(var image:images.entrySet()) {
+            when(reader.find(note,attachment,user)).thenReturn(Optional.of(new DownloadedNoteAttachment(image.getKey(),image.getValue())));
+            mvc.perform(get(download()).param("preview","true")).andExpect(status().isOk())
+                .andExpect(header().string("Content-Type",types.get(image.getKey())))
+                .andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(header().string("X-Content-Type-Options","nosniff"))
+                .andExpect(header().string("Content-Disposition",org.hamcrest.Matchers.containsString("attachment")))
+                .andExpect(content().bytes(image.getValue()));
+            mvc.perform(get(download())).andExpect(status().isOk())
+                .andExpect(header().string("Content-Type","application/octet-stream"));
+        }
+        when(reader.find(note,attachment,user)).thenReturn(Optional.of(new DownloadedNoteAttachment("fake.png","<svg/>".getBytes())));
+        mvc.perform(get(download()).param("preview","true")).andExpect(status().isUnsupportedMediaType());
+        when(reader.find(note,attachment,user)).thenReturn(Optional.of(new DownloadedNoteAttachment("active.svg","<svg/>".getBytes())));
+        mvc.perform(get(download()).param("preview","true")).andExpect(status().isUnsupportedMediaType());
     }
 
     @Test void previewUsesSameSessionAndScopedReaderAsDownload() throws Exception {

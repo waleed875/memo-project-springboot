@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
-import { ProtectedPdfPreview } from './ProtectedPdfPreview';
+import { ProtectedAttachmentPreview, attachmentPreviewKind } from './ProtectedAttachmentPreview';
 import type {
   NoteSourceType,
   NoteSourceExitReferenceModel,
@@ -46,7 +46,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
   onSourceChanged,
 }) => {
   const spring = import.meta.env.VITE_MEMO_BACKEND === 'spring';
-  const [preview, setPreview] = useState<{ noteId: string; invoiceId: string; fileName: string } | null>(null);
+  const [preview, setPreview] = useState<{ noteId: string; invoiceId: string; fileName: string; contentType?: string } | null>(null);
   const [sourceVersion, setSourceVersion] = useState<{ noteId: string; token: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -498,7 +498,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
                           <td className="px-3 py-2">
                             {inv.id && inv.hasExistingAttachment ? (
                               <div className="flex flex-wrap items-center gap-2">
-                              {spring && /\.pdf$/i.test(inv.attachmentFileName || '') && <button type="button" disabled={saving || loading} onClick={() => setPreview({ noteId, invoiceId: inv.id!, fileName: inv.attachmentFileName! })} className="text-xs text-teal-300 underline">معاينة PDF</button>}
+                              {spring && attachmentPreviewKind(inv.attachmentFileName || '',inv.attachmentContentType) && <button type="button" disabled={saving || loading} onClick={() => setPreview({ noteId, invoiceId: inv.id!, fileName: inv.attachmentFileName!, contentType: inv.attachmentContentType })} className="text-xs text-teal-300 underline">{attachmentPreviewKind(inv.attachmentFileName || "",inv.attachmentContentType)==="pdf"?"معاينة PDF":"معاينة الصورة"}</button>}
                               <a
                                 href={api.getNoteSourceInvoiceAttachmentUrl(noteId, inv.id, spring)}
                                 target="_blank"
@@ -540,7 +540,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
 
           {isOpen && spring && sourceType === 'Invoice' && preview?.noteId === noteId && <section className="space-y-2 rounded-xl border border-slate-700 p-3">
             <button type="button" onClick={() => setPreview(null)} className="text-xs text-teal-300 underline">إغلاق المعاينة</button>
-            <ProtectedPdfPreview noteId={noteId} attachmentId={preview.invoiceId} fileName={preview.fileName} invoice />
+            <ProtectedAttachmentPreview noteId={noteId} attachmentId={preview.invoiceId} fileName={preview.fileName} contentType={preview.contentType} invoice />
           </section>}
           {sourceType === 'Loot' && (
             <div className="space-y-2 pt-2 border-t border-slate-800">
