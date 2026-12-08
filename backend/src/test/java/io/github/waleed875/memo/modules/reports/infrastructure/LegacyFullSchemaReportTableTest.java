@@ -188,6 +188,9 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(document.contains(report.identity().republicNameArabic()));
         assertTrue(document.contains("التطور الشهري"));
         assertTrue(document.contains("أداء المصانع"));
+        assertTrue(document.contains("الملخص التنفيذي لتقييم الأداء"));
+        assertTrue(document.contains("توزيع التأخير والالتزام الزمني"));
+        assertTrue(document.contains("كفاءة ربط الآليات ومطابقة الإدخالات"));
         assertTrue(parts.get("word/footer1.xml").contains("NUMPAGES"));
         assertFalse(parts.get("word/_rels/document.xml.rels").contains("TargetMode=\"External\""));
 
@@ -198,6 +201,15 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(html.contains(report.identity().republicNameArabic()));
         assertTrue(html.contains("كفاءة النموذج (يدوي)</th><td>0</td>"));
         assertFalse(html.contains("<script"));
+        assertTrue(html.contains("الملخص التنفيذي لتقييم الأداء"));
+        assertTrue(html.contains("توزيع التأخير والالتزام الزمني"));
+        assertTrue(html.contains("class=\"rate-bar\""));
+        var rows=ReportExcelService.companySheet(report).rows();
+        var onTime=rows.stream().filter(row->row.cells().getFirst().equals("ضمن المدة النظامية")).findFirst().orElseThrow();
+        assertEquals(report.metrics().onTimeNotes(),onTime.cells().get(1));
+        var linked=rows.stream().filter(row->row.cells().getFirst().equals("مذكرات إدخال مربوطة")).findFirst().orElseThrow();
+        assertEquals(report.metrics().linkedEntryNotes(),linked.cells().get(1));
+        assertEquals(report.metrics().linkEfficiencyPercentage(),linked.cells().get(2));
         var tableHtml=new ReportHtmlService().table(read(owner,"MemoLogExport",filter));
         assertTrue(tableHtml.contains("902"));
         assertTrue(tableHtml.contains("903"));
@@ -212,6 +224,13 @@ class LegacyFullSchemaReportTableTest {
         assertTrue(excluded.fieldErrors().isEmpty());
         assertEquals(0,excluded.monthly().getLast().totalNotes());
         assertNull(excluded.monthly().getLast().itemQualityPercentage());
+        var emptyRows=ReportExcelService.companySheet(excluded).rows();
+        for(String label:List.of("ضمن المدة النظامية","مذكرات إدخال مربوطة","مذكرات إدخال غير مربوطة")){
+            var row=emptyRows.stream().filter(r->r.cells().getFirst().equals(label)).findFirst().orElseThrow();
+            assertEquals(0,row.cells().get(1));
+            assertNull(row.cells().get(2));
+        }
+        assertFalse(new ReportHtmlService().company(excluded).contains("class=\"rate-bar\""));
         assertThrows(MasterDataForbiddenException.class,()->companyReports.read(
             new UserProfile(owner,"entry","Entry","DATA_ENTRY"),filter,null,null,null,null,null,null,null,null));
     }
