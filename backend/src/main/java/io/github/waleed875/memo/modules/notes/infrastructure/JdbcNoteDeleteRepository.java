@@ -5,6 +5,7 @@ import io.github.waleed875.memo.modules.notes.application.NoteDeleteRepository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,14 +18,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcNoteDeleteRepository implements NoteDeleteRepository {
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcNoteDeleteRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public JdbcNoteDeleteRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) {
+        this.jdbc = jdbc; this.gate = gate;
     }
 
     @Override
     @Transactional
     public void delete(UUID noteId, UUID actorId, LocalDateTime expectedUpdatedAt) {
+        gate.requireWritable();
         // Global link lock before note row lock; deletion removes links.
         NoteLinkWriteLock.acquire(jdbc);
         List<String> details = jdbc.query("""

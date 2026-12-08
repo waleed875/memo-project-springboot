@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,9 +37,10 @@ public class JdbcAdminNoteIndicatorEditRepository implements AdminNoteIndicatorE
     ) {}
 
     private final JdbcTemplate jdbc;
+    private final MasterDataWriteGate gate;
 
-    public JdbcAdminNoteIndicatorEditRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public JdbcAdminNoteIndicatorEditRepository(JdbcTemplate jdbc, MasterDataWriteGate gate) {
+        this.jdbc = jdbc; this.gate = gate;
     }
 
     @Override
@@ -46,6 +48,7 @@ public class JdbcAdminNoteIndicatorEditRepository implements AdminNoteIndicatorE
     public LocalDateTime updateIndicators(
         AdminNoteIndicatorEditCommand command, UUID actorId, LocalDate operationalToday
     ) {
+        gate.requireWritable();
         requireActiveAdmin(actorId);
         Existing before = lockNote(command.noteId());
         if (!command.expectedUpdatedAt().equals(before.updatedAt())) {

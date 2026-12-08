@@ -90,8 +90,9 @@ class AdminNoteIndicatorEditPostgresIT {
             values (?, ?, ?, 1, true), (?, ?, ?, 2, true)
             """, UUID.randomUUID(), TYPE, ACTIVE, UUID.randomUUID(), TYPE, HISTORIC);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteIndicatorEditRepository(jdbc));
+        proxy.setTarget(new JdbcAdminNoteIndicatorEditRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteIndicatorEditRepository.class});
@@ -220,5 +221,17 @@ class AdminNoteIndicatorEditPostgresIT {
         assertEquals((short) 2, value(id, HISTORIC));
         assertEquals(before, revision(id));
         assertEquals(0, count("audit.logs", id, "record_id"));
+    }
+
+    @Test void indicatorsRecheckModeAndPreserveValuesAndAudit() {
+        UUID id=memo("APPROVED");
+        var command=command(id,IndicatorValue.Correct);
+        var before=revision(id);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.updateIndicators(command,ADMIN,TODAY));
+        assertEquals(before,revision(id));
+        assertEquals(1,jdbc.queryForObject("select field_value from core.note_field_values where note_id=? and field_id=?",Integer.class,id,ACTIVE));
+        assertEquals(0,count("audit.logs",id,"record_id"));
     }
 }
