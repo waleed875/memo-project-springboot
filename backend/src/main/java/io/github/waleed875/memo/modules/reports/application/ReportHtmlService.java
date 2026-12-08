@@ -39,6 +39,13 @@ public final class ReportHtmlService {
                 b.append("<tr><td colspan=\"5\" class=\"summary\">").append(escape(value(row.cells().getFirst()))).append("</td></tr>");
             }else if(!row.heading() && (section.equals("توزيع التأخير والالتزام الزمني") || section.equals("كفاءة ربط الآليات ومطابقة الإدخالات")) && row.cells().size()==3){
                 renderDistribution(b,row);
+            }else if(!row.heading() && section.equals("التطور الشهري") && row.cells().size()==5){
+                var cells=row.cells();
+                b.append("<tr><th scope=\"row\">").append(escape(value(cells.get(0)))).append("</th><td>")
+                    .append(escape(value(cells.get(1)))).append("</td><td>");
+                renderRate(b,cells.get(2));
+                b.append("</td><td>").append(escape(value(cells.get(3)))).append("</td><td>")
+                    .append(escape(value(cells.get(4)))).append("</td></tr>");
             }else renderRow(b,row,sheet.width(),true);
         }
         if(open)b.append("</tbody></table>");
@@ -81,13 +88,16 @@ public final class ReportHtmlService {
         Object rate=cells.get(2);
         b.append("<tr><th scope=\"row\">").append(escape(value(cells.get(0))))
             .append("</th><td>").append(escape(value(cells.get(1)))).append("</td><td colspan=\"3\">");
+        renderRate(b,rate);
+        b.append("</td></tr>");
+    }
+    private static void renderRate(StringBuilder b,Object rate){
         if(rate instanceof BigDecimal n){
-            int width=n.max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)).intValue();
+            String width=n.max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString();
             b.append("<div class=\"rate-track\"><div class=\"rate-bar\" style=\"width:").append(width)
                 .append("%\">&#160;</div></div>");
             b.append(escape(value(n))).append("%");
         }else b.append("غير منطبق");
-        b.append("</td></tr>");
     }
     private static void renderRow(StringBuilder b,Row row,int width,boolean labelled){
         b.append("<tr>");
