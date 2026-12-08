@@ -225,9 +225,11 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       // creation, rather than opening a second application startup session.
       await expect(view.getByRole('heading', { name: 'سجل مذكرات التدقيق' })).toBeVisible();
       await view.getByPlaceholder('بحث بالرقم...').fill(number);
-      const row = view.getByRole('row').filter({ has: view.getByRole('button', { name: number, exact: true }) });
-      await expect(view.getByRole('columnheader', { name: 'مدخل البيانات', exact: true })).toBeVisible();
-      await expect(row.getByRole('cell', { name: 'CI correction DATA_ENTRY', exact: true })).toBeVisible();
+      const table = view.locator('table[aria-label="سجل مذكرات التدقيق"]');
+      await expect(table).toBeVisible();
+      await expect(table.locator('thead th').filter({ hasText: /^مدخل البيانات$/ })).toBeVisible();
+      const row = table.locator('tbody tr').filter({ has: view.getByRole('button', { name: number, exact: true }) });
+      await expect(row.locator('td[data-column="creator"]')).toHaveText('CI correction DATA_ENTRY');
       for (const label of ['عرض', 'ربط', 'المصدر', 'معاينة']) {
         const button = row.getByRole('button', { name: label, exact: true });
         await expect(button).toBeVisible();

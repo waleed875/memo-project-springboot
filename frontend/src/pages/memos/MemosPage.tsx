@@ -448,18 +448,18 @@ export const MemosPage: React.FC = () => {
       {/* Table Section */}
       <div className="olive-register-table rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs olive-data-table">
+          <table role="table" aria-label="سجل مذكرات التدقيق" className="w-full text-right text-xs olive-data-table">
             <thead className="border-b border-slate-800 bg-slate-800/40 text-slate-400 font-semibold">
               <tr>
-                <th className="px-4 py-3">رقم المذكرة</th>
-                <th className="px-4 py-3">النوع</th>
-                <th className="px-4 py-3">الشركة / المعمل</th>
-                <th className="px-4 py-3">مدخل البيانات</th>
-                <th className="px-4 py-3">تحرير / ورود</th>
-                <th className="px-4 py-3">المؤشرات (دقة %)</th>
-                <th className="px-4 py-3">الحالة</th>
-                <th className="px-4 py-3">المرفقات</th>
-                <th className="px-4 py-3 text-center">الإجراءات</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">رقم المذكرة</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">النوع</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">الشركة / المعمل</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">مدخل البيانات</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">تحرير / ورود</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">المؤشرات (دقة %)</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">الحالة</th>
+                <th scope="col" role="columnheader" className="px-4 py-3">المرفقات</th>
+                <th scope="col" role="columnheader" className="px-4 py-3 text-center">الإجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-slate-300">
@@ -516,7 +516,7 @@ export const MemosPage: React.FC = () => {
                       <div>{n.companyName}</div>
                       {n.factoryName && <div className="text-[11px] text-slate-400">{n.factoryName}</div>}
                     </td>
-                    <td className="px-4 py-3">{n.createdByName?.trim() || "غير مسجل"}</td>
+                    <td className="px-4 py-3" data-column="creator">{n.createdByName?.trim() || "غير مسجل"}</td>
                     <td className="px-4 py-3">
                       <div>ورود: {n.arrivalAt}</div>
                       {n.writingDate ? (
