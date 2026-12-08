@@ -308,7 +308,15 @@ class LegacyFullSchemaNoteCreateParityTest {
         var reader = new JdbcCreateNoteLinkCandidateReader(new NamedParameterJdbcTemplate(jdbc.getDataSource()));
         String number = jdbc.queryForObject("select note_number from core.notes where id=?", String.class, first);
         assertTrue(reader.search(user, company, entryType, number).stream().anyMatch(c -> c.noteId().equals(first)));
-        assertTrue(reader.search(user, company, entryType, "").isEmpty());
+        assertTrue(reader.search(user, company, entryType, "").stream().anyMatch(c -> c.noteId().equals(first)));
+        UUID other = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        jdbc.update("insert into auth.users(id, username, password_hash, full_name, role_id) select ?, ?, 'test-only-no-login', 'Other actor', id from auth.roles where code='DATA_ENTRY'", other, "other_" + other);
+        jdbc.update("insert into auth.users(id, username, password_hash, full_name, role_id) select ?, ?, 'test-only-no-login', 'Admin actor', id from auth.roles where code='ADMIN'", admin, "admin_" + admin);
+        assertFalse(reader.search(other, company, entryType, "").stream().anyMatch(c -> c.noteId().equals(first)));
+        assertTrue(reader.search(other, company, entryType, number).stream().anyMatch(c -> c.noteId().equals(first)));
+        assertTrue(reader.search(admin, company, entryType, "").stream().anyMatch(c -> c.noteId().equals(first)));
+        assertTrue(reader.search(admin, UUID.randomUUID(), entryType, "").isEmpty());
         assertTrue(reader.search(user, UUID.randomUUID(), entryType, number).isEmpty());
         assertTrue(reader.search(user, company, exitType, number).isEmpty());
         var command = command(true, false, List.of(first, second), List.of());
@@ -318,6 +326,7 @@ class LegacyFullSchemaNoteCreateParityTest {
         assertEquals(command.noteId(), service.create(actor, command));
         assertEquals(2, physicalLinks(command.noteId()));
         assertFalse(reader.search(user, company, entryType, number).stream().anyMatch(c -> c.noteId().equals(first)));
+        assertFalse(reader.search(admin, company, entryType, "").stream().anyMatch(c -> c.noteId().equals(first)));
     }
 
     @Test

@@ -35,14 +35,16 @@ public class JdbcCreateNoteLinkCandidateReader implements CreateNoteLinkCandidat
     @Override
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public List<Candidate> search(UUID actorId, UUID companyId, UUID noteTypeId, String noteNumberSearch) {
-        var allowed = jdbc.queryForObject("""
-            select exists(select 1 from auth.users u join auth.roles r on r.id=u.role_id
+        var roles = jdbc.queryForList("""
+            select r.code from auth.users u join auth.roles r on r.id=u.role_id
             where u.id=:actor and u.is_active and not u.is_deleted and r.is_active
-              and r.code in ('ADMIN','DATA_ENTRY'))
-            """, Map.of("actor", actorId), Boolean.class);
-        if (!Boolean.TRUE.equals(allowed)) throw new MasterDataForbiddenException();
-        String normalized = NoteNumberNormalizer.normalize(noteNumberSearch == null ? "" : noteNumberSearch);
-        if (normalized.isBlank()) return List.of();
+              and r.code in ('ADMIN','DATA_ENTRY')
+            """, Map.of("actor", actorId), String.class);
+        if (roles.isEmpty()) throw new MasterDataForbiddenException();
+        boolean admin = roles.contains("ADMIN");
+        String raw = noteNumberSearch == null ? "" : noteNumberSearch.trim();
+        String normalized = NoteNumberNormalizer.normalize(raw);
+        if (!raw.isEmpty() && normalized.isBlank()) return List.of();
         return jdbc.query("""
             select n.id, n.note_number, c.name as company_name, t.name_ar as type_name,
                    f.name as factory_name, p.name as line_name, n.writing_date,
@@ -57,12 +59,13 @@ public class JdbcCreateNoteLinkCandidateReader implements CreateNoteLinkCandidat
               and not exists(select 1 from core.note_sources ns where ns.note_id=n.id and ns.source_type='LOOT')
               and ((s.code='ENTRY' and t.code='EXIT') or (s.code='EXIT' and t.code='ENTRY')
                 or (:transfer and ((s.code='ENTRY' and t.code='TRANSFER') or (s.code='TRANSFER' and t.code='ENTRY'))))
-              and position(:search in n.note_number_normalized)>0
+              and (:search='' or position(:search in n.note_number_normalized)>0)
+              and (:search<>'' or :admin or n.created_by=:actor)
               and (t.code in ('ENTRY','TRANSFER') or not exists(select 1 from core.v_note_links_compat l
                       where l.source_note_id=n.id or l.related_note_id=n.id))
             order by n.arrival_at desc, n.note_number, n.id
             limit 100
-            """, Map.of("company",companyId,"type",noteTypeId,"search",normalized,"transfer",TransferLinkCapability.enabled(jdbc.getJdbcOperations())),
+            """, Map.of("company",companyId,"type",noteTypeId,"search",normalized,"admin",admin,"actor",actorId,"transfer",TransferLinkCapability.enabled(jdbc.getJdbcOperations())),
             (rs,i)->new Candidate(rs.getObject("id",UUID.class),rs.getString("note_number"),
                 rs.getString("company_name"),rs.getString("type_name"),rs.getString("factory_name"),
                 rs.getString("line_name"),rs.getObject("writing_date",LocalDate.class),
