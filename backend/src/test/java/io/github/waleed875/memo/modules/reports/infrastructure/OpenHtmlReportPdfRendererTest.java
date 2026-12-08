@@ -39,6 +39,19 @@ class OpenHtmlReportPdfRendererTest {
             assertTrue(embedded);
         }
     }
+    @Test @EnabledOnOs(OS.LINUX)
+    void embedsBundledReportLogoWithoutExternalResourceAccess() throws Exception {
+        String html="<!doctype html><html><head><style>body{font-family:Arial,Tahoma,sans-serif}</style></head><body><img width=\"84\" height=\"64\" src=\""+ReportBrand.logoDataUri()+"\" /></body></html>";
+        byte[] bytes=new OpenHtmlReportPdfRenderer("/usr/share/fonts/truetype/dejavu").render(html);
+        try(var doc=Loader.loadPDF(bytes)){
+            boolean found=false;
+            for(var page:doc.getPages())for(var name:page.getResources().getXObjectNames()){
+                if(page.getResources().getXObject(name) instanceof org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject image)
+                    if(image.getWidth()==168&&image.getHeight()==128)found=true;
+            }
+            assertTrue(found,"Bundled emblem must actually be embedded in PDF");
+        }
+    }
     @Test void missingFontsAndOversizeFailClosed(){
         var renderer=new OpenHtmlReportPdfRenderer("/nonexistent-memo-fonts");
         assertThrows(ReportPdfUnavailable.class,()->renderer.render("<html/>"));
