@@ -53,8 +53,10 @@ class AdminNoteLinkSyncPostgresIT {
         jdbc.update("insert into auth.users(id,username,password_hash,full_name,role_id) values (?,'admin','hash','Admin',?)",USER,ROLE);
         jdbc.update("insert into core.companies(id,name) values (?,'Company'),(?,'Other')",COMPANY,OTHER_COMPANY);
         jdbc.update("insert into core.note_types(id,code,name_ar) values (?,'ENTRY','Entry'),(?,'EXIT','Exit')",ENTRY,EXIT);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy=new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteLinkSyncRepository(jdbc,new NamedParameterJdbcTemplate(ds)));
+        proxy.setTarget(new JdbcAdminNoteLinkSyncRepository(jdbc, new NamedParameterJdbcTemplate(ds),
+            new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteLinkSyncRepository.class});
@@ -134,5 +136,18 @@ class AdminNoteLinkSyncPostgresIT {
             assertEquals(1,successes.get());assertEquals(1,conflicts.get());
             assertEquals(1,links(n));assertEquals(1,audits(n));
         } finally {go.countDown();pool.shutdownNow();}
+    }
+
+    @Test void linkSyncRechecksModeWithoutChangingLinksOrAudit() {
+        UUID n=memo(COMPANY,ENTRY,false),target=memo(COMPANY,EXIT,false);
+        var command=cmd(n,target);
+        var before=version(n);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc,true,"SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class,
+            () -> repository.sync(command,USER));
+        assertEquals(0,links(n));
+        assertEquals(0,audits(n));
+        assertEquals(before,version(n));
     }
 }

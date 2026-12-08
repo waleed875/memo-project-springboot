@@ -26,9 +26,9 @@ async function post(page, path, data) {
 
 async function login(page, username, password, role, rotated) {
   await page.goto('/?view=admin');
-  async function submit() {
+  async function submit(secret = password) {
     await page.getByLabel('اسم المستخدم', { exact: true }).fill(username);
-    await page.getByLabel('كلمة المرور', { exact: true }).fill(password);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(secret);
     const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
     return response;
@@ -46,7 +46,26 @@ async function login(page, username, password, role, rotated) {
     await expect(page.getByText('يجب عليك تعيين كلمة مرور جديدة لحسابك للمتابعة لأسباب أمنية.')).toBeVisible();
     await page.getByPlaceholder('8 محارف على الأقل').fill(rotated);
     await page.getByPlaceholder('أعد إدخال كلمة المرور').fill(rotated);
+    const rotationResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/change-password' && r.request().method() === 'POST');
+    const reloginResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/login' && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'حفظ والدخول' }).click();
+    const changed = await rotationResponse;
+    expect(changed.status()).toBe(200);
+    expect((await changed.json()).success).toBe(true);
+    const relogin = await reloginResponse;
+    if (relogin.status() === 429) {
+      // Honor the real rate limit; the committed rotation must not be repeated.
+      const seconds = Number(relogin.headers()['retry-after']);
+      expect(seconds).toBeGreaterThanOrEqual(1);
+      expect(seconds).toBeLessThanOrEqual(60);
+      await expect(page.getByText(/تم تغيير كلمة المرور بنجاح/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeEnabled();
+      await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+      expect((await submit(rotated)).status()).toBe(200);
+    } else {
+      expect(relogin.status()).toBe(200);
+      expect((await relogin.json()).authenticated).toBe(true);
+    }
   }
   await expect.poll(async () => {
     const s = await json(page, '/api/admin/session');
@@ -89,6 +108,46 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
   const adminPassword = process.env.MEMO_CI_CORRECTION_ADMIN_PASSWORD;
   expect(Boolean(adminPassword)).toBe(true);
   await login(page, 'admin', adminPassword, 'ADMIN');
+  await test.step('administrator switches operational mode through React and restores writable mode', async () => {
+    await page.goto('/?view=admin');
+    await page.getByRole('button', { name: 'وضع التشغيل وإعدادات الأمان', exact: true }).click();
+    const switchToReadOnly = page.getByRole('button', { name: 'تحويل إلى وضع القراءة فقط', exact: true });
+    const switchToServer = page.getByRole('button', { name: 'تحويل إلى الوضع الكامل (خادم)', exact: true });
+    expect(await json(page, '/api/admin/system-mode')).toMatchObject({ mode: 'SERVER', canSwitch: true });
+    const acceptDialog = dialog => dialog.accept();
+    page.on('dialog', acceptDialog);
+    try {
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/system-mode' && r.request().method() === 'POST');
+      await switchToReadOnly.click();
+      const changed = await response;
+      expect(changed.status()).toBe(200);
+      expect(await changed.json()).toMatchObject({ mode: 'LOCAL_READONLY' });
+      await expect(switchToServer).toBeEnabled();
+      expect(await json(page, '/api/admin/system-mode')).toMatchObject({ mode: 'LOCAL_READONLY', canSwitch: true });
+      const name = 'CI blocked mode probe ' + randomUUID();
+      const { token } = await json(page, '/api/admin/csrf');
+      const blocked = await page.request.post('/api/master/companies', {
+        headers: { 'X-CSRF-TOKEN': token }, data: { name, isActive: true },
+      });
+      expect(blocked.status()).toBe(409);
+      expect((await json(page, '/api/master/companies')).some(company => company.name === name)).toBe(false);
+    } finally {
+      try {
+        const current = await json(page, '/api/admin/system-mode');
+        if (current.mode === 'LOCAL_READONLY') {
+          const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/system-mode' && r.request().method() === 'POST');
+          await switchToServer.click();
+          const restored = await response;
+          expect(restored.status()).toBe(200);
+          expect(await restored.json()).toMatchObject({ mode: 'SERVER' });
+          await expect(switchToReadOnly).toBeEnabled();
+        }
+        expect(await json(page, '/api/admin/system-mode')).toMatchObject({ mode: 'SERVER', canSwitch: true });
+      } finally {
+        page.off('dialog', acceptDialog);
+      }
+    }
+  });
   const roles = await json(page, '/api/admin/roles');
   const owner = await provision(page, browser, roles, 'DATA_ENTRY');
   let reviewer;

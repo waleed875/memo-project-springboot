@@ -56,7 +56,7 @@ class NoteDeletePostgresIT {
         ).execute(ds);
         jdbc = new JdbcTemplate(ds);
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcNoteDeleteRepository(jdbc));
+        proxy.setTarget(new JdbcNoteDeleteRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteDeleteRepository.class});
@@ -74,6 +74,7 @@ class NoteDeletePostgresIT {
 
     @BeforeEach
     void reset() {
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         jdbc.update("delete from audit.logs");
         jdbc.update("delete from core.note_links");
         jdbc.update("delete from core.notes");
@@ -162,5 +163,14 @@ class NoteDeletePostgresIT {
         assertEquals(0L, audits());
         assertEquals(Boolean.FALSE, jdbc.queryForObject(
             "select is_deleted from core.notes where id = ?", Boolean.class, NOTE));
+    }
+
+    @Test void deletionRechecksModeAndPreservesLinksAndAudit() {
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.delete(NOTE, ADMIN, STAMP));
+        assertEquals(1L, links());
+        assertEquals(0L, audits());
+        assertEquals(Boolean.FALSE, jdbc.queryForObject("select is_deleted from core.notes where id=?", Boolean.class, NOTE));
     }
 }

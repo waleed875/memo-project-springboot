@@ -46,9 +46,10 @@ class LegacyFullSchemaAdminApprovedMetadataEditIT {
                 + System.getenv("PGPORT") + "/" + System.getenv("PGDATABASE"),
             System.getenv("PGUSER"), System.getenv("PGPASSWORD"));
         jdbc = new JdbcTemplate(ds);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
         proxy.setTarget(new JdbcAdminApprovedMetadataEditRepository(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminApprovedMetadataEditRepository.class});
@@ -207,6 +208,23 @@ class LegacyFullSchemaAdminApprovedMetadataEditIT {
             jdbc.execute("""
                 alter table audit.logs drop constraint if exists ck_admin_metadata_reject
                 """);
+        }
+    }
+
+    @Test void approvedMetadataRechecksModeAndPreservesNoteAndAudit() {
+        UUID id=note("APPROVED");
+        var before=version(id);
+        String original=number(id);
+        var command=command(id,"82135");
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        try {
+            assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> service.edit(adminActor,command));
+            assertEquals(before,version(id));
+            assertEquals(original,number(id));
+            assertEquals(0,audits(id));
+        } finally {
+            jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
         }
     }
 }

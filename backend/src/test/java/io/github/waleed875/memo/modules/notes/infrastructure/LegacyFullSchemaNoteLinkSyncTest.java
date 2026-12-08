@@ -63,9 +63,10 @@ class LegacyFullSchemaNoteLinkSyncTest {
         company = UUID.randomUUID();
         jdbc.update("insert into core.companies(id, name) values (?, 'Full schema test company')", company);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteLinkSyncRepository(
-            jdbc, new NamedParameterJdbcTemplate(dataSource)));
+        proxy.setTarget(new JdbcAdminNoteLinkSyncRepository(jdbc, new NamedParameterJdbcTemplate(dataSource),
+            new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(dataSource));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteLinkSyncRepository.class});

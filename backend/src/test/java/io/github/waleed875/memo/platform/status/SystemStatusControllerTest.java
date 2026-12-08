@@ -37,10 +37,11 @@ class SystemStatusControllerTest {
     @MockitoBean JdbcTemplate jdbc;
 
     private MockHttpSession sessionFor(MemoRole role) throws Exception {
-        UserAccount user = new UserAccount(ID, "tester", "Test User", "stored",
+        UUID id = role == MemoRole.ADMIN ? ID : UUID.randomUUID();
+        UserAccount user = new UserAccount(id, "tester", "Test User", "stored",
             role, false, STAMP);
         when(accounts.findActiveByUsername("tester")).thenReturn(Optional.of(user));
-        when(accounts.findActiveById(ID)).thenReturn(Optional.of(user));
+        when(accounts.findActiveById(id)).thenReturn(Optional.of(user));
         when(verifier.matches("valid-password", "stored")).thenReturn(true);
 
         MvcResult login = mvc.perform(post("/api/admin/login").with(csrf())
@@ -86,6 +87,7 @@ class SystemStatusControllerTest {
             .andExpect(jsonPath("$.database").value("CONNECTED"))
             .andExpect(jsonPath("$.databaseVersion").value("070"))
             .andExpect(jsonPath("$.migrations").value("CURRENT"))
+            .andExpect(jsonPath("$.versionRelation").value("MATCHING"))
             .andExpect(jsonPath("$.password").doesNotExist())
             .andExpect(jsonPath("$.host").doesNotExist());
     }
@@ -101,8 +103,57 @@ class SystemStatusControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.database").value("CONNECTED"))
             .andExpect(jsonPath("$.migrations").value("UNKNOWN"))
+            .andExpect(jsonPath("$.versionRelation").value("UNKNOWN"))
             .andExpect(jsonPath("$.databaseVersion").doesNotExist())
             .andExpect(content().string(org.hamcrest.Matchers.not(
                 org.hamcrest.Matchers.containsString("secret connection info"))));
+    }
+
+    @Test void configuredModeRequiresLiveAdminAndLocalDeploymentCannotSwitch() throws Exception {
+        mvc.perform(get("/api/admin/system-mode")).andExpect(status().isUnauthorized());
+        var viewer = sessionFor(MemoRole.VIEWER);
+        mvc.perform(get("/api/admin/system-mode").session(viewer)).andExpect(status().isForbidden());
+        var admin = sessionFor(MemoRole.ADMIN);
+        mvc.perform(get("/api/admin/system-mode").session(admin))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+            .andExpect(jsonPath("$.mode").value("LOCAL_READONLY"))
+            .andExpect(jsonPath("$.canSwitch").value(false));
+        mvc.perform(post("/api/admin/system-mode").session(admin)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/system-mode").with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/admin/system-mode").session(viewer).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/system-mode").session(admin).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":0}"))
+            .andExpect(status().isForbidden());
+        when(accounts.findActiveById(ID)).thenReturn(Optional.empty());
+        mvc.perform(get("/api/admin/system-mode").session(admin)).andExpect(status().isUnauthorized());
+    }
+
+    @Test void schemaVersionDirectionAndMalformedMetadataAreReportedSafely() throws Exception {
+        var admin = sessionFor(MemoRole.ADMIN);
+        when(jdbc.queryForObject("select 1", Integer.class)).thenReturn(1);
+        when(jdbc.queryForObject(
+            "select database_version from system.database_settings where singleton = true",
+            String.class)).thenReturn("069", "071", "invalid-metadata-private-text");
+        mvc.perform(get("/api/admin/system-status").session(admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.databaseVersion").value("069"))
+            .andExpect(jsonPath("$.migrations").value("REQUIRES_REVIEW"))
+            .andExpect(jsonPath("$.versionRelation").value("OLDER"));
+        mvc.perform(get("/api/admin/system-status").session(admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.databaseVersion").value("071"))
+            .andExpect(jsonPath("$.migrations").value("REQUIRES_REVIEW"))
+            .andExpect(jsonPath("$.versionRelation").value("NEWER"));
+        mvc.perform(get("/api/admin/system-status").session(admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.databaseVersion").doesNotExist())
+            .andExpect(jsonPath("$.migrations").value("UNKNOWN"))
+            .andExpect(jsonPath("$.versionRelation").value("UNKNOWN"))
+            .andExpect(content().string(org.hamcrest.Matchers.not(
+                org.hamcrest.Matchers.containsString("invalid-metadata-private-text"))));
     }
 }

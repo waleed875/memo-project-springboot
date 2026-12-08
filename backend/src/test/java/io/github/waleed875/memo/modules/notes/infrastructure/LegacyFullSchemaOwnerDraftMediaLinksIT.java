@@ -43,9 +43,10 @@ class LegacyFullSchemaOwnerDraftMediaLinksIT {
                 + System.getenv("PGPORT") + "/" + System.getenv("PGDATABASE"),
             System.getenv("PGUSER"), System.getenv("PGPASSWORD"));
         jdbc = new JdbcTemplate(ds);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
         proxy.setTarget(new JdbcNoteDraftEditRepository(
-            jdbc, new NamedParameterJdbcTemplate(ds)));
+            jdbc, new NamedParameterJdbcTemplate(ds), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteDraftEditRepository.class});

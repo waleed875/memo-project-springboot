@@ -74,8 +74,9 @@ class AdminNoteAttachmentDeletePostgresIT {
         jdbc.update("insert into core.companies(id, name) values (?, 'Company')", COMPANY);
         jdbc.update("insert into core.note_types(id, code, name_ar) values (?, 'ENTRY', 'Entry')", TYPE);
 
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcAdminNoteAttachmentDeleteRepository(jdbc));
+        proxy.setTarget(new JdbcAdminNoteAttachmentDeleteRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{AdminNoteAttachmentDeleteRepository.class});
@@ -254,5 +255,17 @@ class AdminNoteAttachmentDeletePostgresIT {
             order by created_at asc, id asc limit 1
             """, String.class, note);
         assertEquals(expected, deleted.nextPrimaryFileName());
+    }
+
+    @Test void deletionRechecksModeForAdminAndOwner() {
+        UUID id=note("DRAFT"), file=attach(id,"old.pdf","2026-11-20T09:00:00Z");
+        var before=version(id);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.delete(id,file,before,ADMIN));
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.deleteOwned(id,file,before,ENTRY));
+        assertEquals(1,count("core.note_attachments","note_id",id));
+        assertEquals(before,version(id));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from audit.logs",Long.class));
     }
 }

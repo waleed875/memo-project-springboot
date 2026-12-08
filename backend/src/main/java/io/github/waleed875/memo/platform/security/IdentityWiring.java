@@ -14,6 +14,19 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class IdentityWiring {
     @Bean
+    io.github.waleed875.memo.modules.identity.application.IdentityWriteGate identityWriteGate(
+        io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate gate
+    ) {
+        return () -> {
+            try {
+                gate.requireWritable();
+            } catch (io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException denied) {
+                throw new io.github.waleed875.memo.modules.identity.application.IdentityReadOnlyException();
+            }
+        };
+    }
+
+    @Bean
     Clock systemClock() {
         return Clock.systemUTC();
     }
