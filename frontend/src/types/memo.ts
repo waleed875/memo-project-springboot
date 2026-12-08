@@ -156,6 +156,7 @@ export interface NoteDetailsModel {
   isLoot?: boolean;
   isInvoice?: boolean;
   linkCount?: number;
+  hasAttachment?: boolean;
 }
 
 export interface PagedResult<T> {

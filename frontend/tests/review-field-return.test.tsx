@@ -37,16 +37,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('review field correction return', () => {
-  it('requires a remark for each chosen active field and sends the original revision', async () => {
+  it('inherits the general remark and permits specific overrides on the original revision', async () => {
     await open()
     expect(screen.queryByRole('checkbox', { name: 'بند قديم' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('سبب الإعادة *'), { target: { value: '  تصحيح البيانات  ' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: '  تصحيح البيانات  ' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'الكمية', exact: true }))
     const submit = screen.getByRole('button', { name: 'تأكيد الإعادة' })
-    expect(submit).toBeDisabled()
+    expect(submit).toBeEnabled()
     fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: '  خطأ الوزن  ' } })
-    expect(submit).toBeDisabled()
+    expect(submit).toBeEnabled()
     fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الكمية'), { target: { value: 'خطأ العدد' } })
     expect(submit).toBeEnabled()
     fireEvent.click(submit)
@@ -54,9 +54,29 @@ describe('review field correction return', () => {
       { fieldId: 'weight', remark: 'خطأ الوزن' }, { fieldId: 'qty', remark: 'خطأ العدد' },
     ]))
   })
+  it('writes one shared remark for selected fields without requiring duplicates', async () => {
+    await open()
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'غير موجودة' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإعادة' }))
+    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'غير موجودة', original.updatedAt, [
+      { fieldId: 'weight', remark: 'غير موجودة' },
+    ]))
+  })
+  it('permits field-only guidance and rejects blank selected fields', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
+    const submit = screen.getByRole('button', { name: 'تأكيد الإعادة' })
+    expect(submit).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'غير موجودة' } })
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'يرجى تصحيح البنود المحددة وفق الملاحظات المرفقة.', original.updatedAt, [
+      { fieldId: 'weight', remark: 'غير موجودة' },
+    ]))
+  })
   it('keeps the general-reason-only request compatible and removes deselected remarks', async () => {
     await open()
-    fireEvent.change(screen.getByLabelText('سبب الإعادة *'), { target: { value: 'سبب عام' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'سبب عام' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
     fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'ملاحظة' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
@@ -68,7 +88,7 @@ describe('review field correction return', () => {
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'إعادة للتصحيح', exact: true }))
     expect(await screen.findByRole('alert')).toHaveTextContent('تعذر تحميل بنود الفحص')
-    fireEvent.change(screen.getByLabelText('سبب الإعادة *'), { target: { value: 'سبب' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'سبب' } })
     expect(screen.getByRole('button', { name: 'تأكيد الإعادة' })).toBeDisabled()
     expect(api.returnNote).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }))
@@ -78,7 +98,7 @@ describe('review field correction return', () => {
   it('retains selected remarks and displays the server error in the dialog', async () => {
     vi.mocked(api.returnNote).mockRejectedValueOnce(new Error('الترحيل غير متاح'))
     await open()
-    fireEvent.change(screen.getByLabelText('سبب الإعادة *'), { target: { value: 'سبب' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'سبب' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
     fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'ملاحظة الوزن' } })
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإعادة' }))

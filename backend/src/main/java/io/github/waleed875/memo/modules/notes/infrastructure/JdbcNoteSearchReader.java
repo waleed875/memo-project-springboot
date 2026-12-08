@@ -39,6 +39,10 @@ public class JdbcNoteSearchReader implements NoteSearchReader {
                d.approved_at, d.approved_by_name, n.updated_at,
                d.factory_id, d.factory_name, d.production_line_id, d.production_line_name,
                n.is_loot, n.is_invoice,
+               (coalesce(octet_length(n.attachment_data) between 1 and 10485760
+                    and nullif(btrim(n.attachment_file_name), '') is not null, false)
+                or exists (select 1 from core.note_attachments a
+                    where a.note_id = n.id and octet_length(a.file_data) between 1 and 10485760)) as has_attachment,
                (select count(*) from core.note_links nl
                 where nl.source_note_id = d.note_id
                    or nl.related_note_id = d.note_id) as link_count
@@ -192,7 +196,7 @@ public class JdbcNoteSearchReader implements NoteSearchReader {
             rs.getInt("total_fields"), rs.getInt("active_count"),
             rs.getInt("inactive_count"), rs.getInt("unknown_count"),
             rs.getBigDecimal("accuracy_percentage"), rs.getBigDecimal("error_percentage"),
-            rs.getBoolean("is_loot"), rs.getBoolean("is_invoice"), rs.getInt("link_count")
+            rs.getBoolean("is_loot"), rs.getBoolean("is_invoice"), rs.getInt("link_count"), rs.getBoolean("has_attachment")
         );
     }
 }

@@ -34,5 +34,6 @@ public record NoteSearchItem(
     BigDecimal errorPercentage,
     boolean isLoot,
     boolean isInvoice,
-    int linkCount
+    int linkCount,
+    boolean hasAttachment
 ) {}

@@ -34,6 +34,24 @@ describe('memo register read-state', () => {
     expect(api.searchNotes).toHaveBeenCalledWith(expect.objectContaining({ createdBy: undefined }))
   })
 
+  it('renders actual creator and attachment presence for a data-entry user without an admin lookup', async () => {
+    vi.stubEnv('VITE_MEMO_BACKEND', 'spring')
+    const row = { noteId: 'memo', noteNumber: '123', noteTypeName: 'إدخال',
+      companyName: 'شركة', arrivalAt: '2026-11-24', status: 'COMPLETE' as const,
+      createdBy: 'test-user', createdByName: 'خالد أحمد', createdAt: '2026-11-24T10:00:00',
+      updatedAt: '2026-11-24T10:00:00', totalFields: 1, activeCount: 1, inactiveCount: 0,
+      unknownCount: 0, accuracyPercentage: 100, errorPercentage: 0, imagePath: null }
+    vi.mocked(api.searchNotes).mockResolvedValue({ ...empty, totalCount: 2, items: [
+      { ...row, hasAttachment: true }, { ...row, noteId: 'old', noteNumber: '124', hasAttachment: false },
+    ] })
+    renderRole('DATA_ENTRY')
+    expect(await screen.findByRole('columnheader', { name: 'مدخل البيانات' })).toBeVisible()
+    expect(await screen.findAllByRole('cell', { name: 'خالد أحمد' })).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'معاينة', exact: true })).toHaveClass('memo-register-action')
+    expect(screen.getByText('بلا مرفق')).toBeVisible()
+    expect(api.getUsers).not.toHaveBeenCalled()
+  })
+
   it('opens the actual stored return reason from the owner register only for returned memos', async () => {
     const row = { noteId: 'returned', noteNumber: '123', noteTypeName: 'إدخال',
       companyName: 'شركة', arrivalAt: '2026-11-24', status: 'RETURNED_FOR_CORRECTION' as const,
