@@ -23,7 +23,8 @@ describe('administrator note text editor', () => {
     fireEvent.change(input(), { target: { value: updated.notes } })
     fireEvent.click(save())
     await screen.findByText('تم حفظ الملاحظات الإدارية بنجاح.')
-    expect(write).toHaveBeenCalledExactlyOnceWith(original.id, original.updatedAt, updated.notes)
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(write).toHaveBeenCalledWith(original.id, original.updatedAt, updated.notes)
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
