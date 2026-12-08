@@ -74,7 +74,7 @@ class LegacyFullSchemaNoteCreateParityTest {
             Clock.fixed(Instant.parse("2026-11-25T10:00:00Z"), ZoneOffset.UTC));
         var decisionProxy = new TransactionProxyFactoryBean();
         decisionProxy.setTarget(new JdbcNoteDuplicateDecisionRepository(
-            jdbc, new NamedParameterJdbcTemplate(dataSource)));
+            jdbc, new NamedParameterJdbcTemplate(dataSource), new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         decisionProxy.setTransactionManager(new JdbcTransactionManager(dataSource));
         decisionProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         decisionProxy.setProxyInterfaces(new Class<?>[]{NoteDuplicateDecisionRepository.class});
@@ -604,6 +604,24 @@ class LegacyFullSchemaNoteCreateParityTest {
             jdbc.execute("""
                 alter table audit.logs drop constraint if exists ck_resend_forced_failure
                 """);
+        }
+    }
+
+    @Test void duplicateDecisionRechecksModeWithoutCreatingIncidentsOrAudits() {
+        var original=command(true,false,List.of(),List.of());
+        service.create(actor,original);
+        int before=auditCount(original.noteId());
+        var resend=decision(original,NoteDuplicateClassification.COMPANY_RESEND,original.noteId());
+        var attempt=decision(original,NoteDuplicateClassification.DATA_ENTRY_DUPLICATE_ATTEMPT,original.noteId());
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        try {
+            assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> decisions.record(actor,resend));
+            assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> decisions.record(actor,attempt));
+            assertEquals(0,incidents(original.noteId(),"COMPANY_RESEND"));
+            assertEquals(before,auditCount(original.noteId()));
+        } finally {
+            jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
         }
     }
 }

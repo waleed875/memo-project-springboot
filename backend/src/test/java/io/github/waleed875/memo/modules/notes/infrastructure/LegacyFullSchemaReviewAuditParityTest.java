@@ -58,7 +58,7 @@ class LegacyFullSchemaReviewAuditParityTest {
         jdbc = new JdbcTemplate(ds);
         jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc));
+        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteReviewTransitionRepository.class});

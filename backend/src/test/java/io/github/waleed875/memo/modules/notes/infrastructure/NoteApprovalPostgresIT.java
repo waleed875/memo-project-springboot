@@ -72,8 +72,9 @@ class NoteApprovalPostgresIT {
             create trigger trg_notes_updated before update on core.notes
               for each row execute function common.set_updated_at();
             """);
+        jdbc.update("insert into system.app_settings(key,value) values ('APP_MODE','SERVER') on conflict(key) do update set value=excluded.value");
         var proxy = new TransactionProxyFactoryBean();
-        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc));
+        proxy.setTarget(new JdbcNoteReviewTransitionRepository(jdbc, new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER")));
         proxy.setTransactionManager(new JdbcTransactionManager(ds));
         proxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         proxy.setProxyInterfaces(new Class<?>[]{NoteReviewTransitionRepository.class});
@@ -171,5 +172,17 @@ class NoteApprovalPostgresIT {
         assertEquals(0, audits(id));
         assertEquals(0, history(id));
         assertNull(jdbc.queryForObject("select approved_by from core.notes where id = ?", UUID.class, id));
+    }
+
+    @Test void approvalRechecksModeWithoutChangingHistoryOrAudit() {
+        UUID id=underReview(CREATOR,1);
+        var before=jdbc.queryForObject("select updated_at from core.notes where id=?",LocalDateTime.class,id);
+        new io.github.waleed875.memo.modules.masterdata.infrastructure.JdbcMasterDataWriteGate(jdbc, true, "SERVER").requireWritable();
+        jdbc.update("update system.app_settings set value='LOCAL_READONLY' where key='APP_MODE'");
+        assertThrows(io.github.waleed875.memo.modules.masterdata.application.MasterDataReadOnlyException.class, () -> repository.approve(id,USER,before));
+        assertEquals("UNDER_REVIEW",status(id));
+        assertEquals(before,jdbc.queryForObject("select updated_at from core.notes where id=?",LocalDateTime.class,id));
+        assertEquals(0,audits(id));
+        assertEquals(0,history(id));
     }
 }
