@@ -5,7 +5,7 @@ function expectStaticProtection(response) {
   expect(headers['x-content-type-options']).toBe('nosniff');
   expect(headers['x-frame-options']).toBe('SAMEORIGIN');
   expect(headers['referrer-policy']).toBe('no-referrer');
-  expect(headers['content-security-policy']).toBe("base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'");
+  expect(headers['content-security-policy']).toBe("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; media-src 'self' blob:");
 }
 
 test('static Nginx security headers do not break frontend or protected API', async ({ page }) => {
@@ -37,4 +37,26 @@ test('static Nginx security headers do not break frontend or protected API', asy
 
   await page.goto('/?view=admin');
   await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+});
+
+test('enforced CSP blocks inline scripts in the actual browser', async ({ page }) => {
+  expect(process.env.GITHUB_ACTIONS).toBe('true');
+  await page.goto('/?view=admin');
+  await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+  const result = await page.evaluate(() => new Promise(resolve => {
+    const timer = setTimeout(() => resolve({ timedOut: true }), 5000);
+    window.addEventListener('securitypolicyviolation', function handler(event) {
+      if (event.blockedURI !== 'inline' || !event.effectiveDirective.startsWith('script-src')) return;
+      clearTimeout(timer);
+      window.removeEventListener('securitypolicyviolation', handler);
+      resolve({ disposition: event.disposition, directive: event.effectiveDirective, executed: document.documentElement.dataset.memoCspProbe });
+    });
+    const probe = document.createElement('script');
+    probe.textContent = "document.documentElement.dataset.memoCspProbe = 'executed'";
+    document.head.appendChild(probe);
+    probe.remove();
+  }));
+  expect(result.disposition).toBe('enforce');
+  expect(result.directive).toMatch(/^script-src/);
+  expect(result.executed).toBeUndefined();
 });
