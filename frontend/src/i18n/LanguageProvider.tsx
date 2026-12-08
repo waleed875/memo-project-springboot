@@ -23,7 +23,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     setCurrentLocale(getCurrentLocale())
     return initial
   })
-  const direction = language === 'ar' ? 'rtl' : 'ltr'
+  const direction: LanguageContextValue['direction'] = language === 'ar' ? 'rtl' : 'ltr'
 
   useEffect(() => {
     document.documentElement.lang = language
@@ -43,7 +43,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     setLanguageState(next)
   }, [])
 
-  const value = useMemo(
+  const value = useMemo<LanguageContextValue>(
     () => ({ language, direction, setLanguage }),
     [language, direction, setLanguage],
   )

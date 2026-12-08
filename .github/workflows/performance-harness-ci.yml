@@ -1,0 +1,22 @@
+name: Performance harness verification
+on:
+  push:
+    paths:
+      - 'tools/dashboard-live-server-e2e/read-load*.mjs'
+      - '.github/workflows/performance-harness-ci.yml'
+  pull_request:
+    paths:
+      - 'tools/dashboard-live-server-e2e/read-load*.mjs'
+      - '.github/workflows/performance-harness-ci.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tools/dashboard-live-server-e2e/read-load.mjs
+      - run: node --test tools/dashboard-live-server-e2e/read-load-metrics.test.mjs
