@@ -33,7 +33,7 @@ async function open() {
   const tab = await screen.findByRole('button', { name: 'فواتير', exact: true })
   await waitFor(() => expect(tab).toBeEnabled())
   fireEvent.click(tab)
-  fireEvent.change(screen.getByPlaceholder('مثال: INV-1049'), { target: { value: 'INV-1' } })
+  fireEvent.change(screen.getByPlaceholderText('مثال: INV-1049'), { target: { value: 'INV-1' } })
 }
 function select(file: File) { fireEvent.change(fileInput(), { target: { files: [file] } }) }
 

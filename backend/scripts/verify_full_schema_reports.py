@@ -12,6 +12,7 @@ EXPECTED = {
     "LegacyFullSchemaOwnerDraftMediaLinksIT": 7,
     "LegacyFullSchemaAdminApprovedMetadataEditIT": 4,
     "LegacyFullSchemaAuditLogParityTest": 2,
+    "LegacyFullSchemaReportTableTest": 4,
 }
 
 

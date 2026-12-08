@@ -6,7 +6,7 @@
 
 مصفوفة قبول الشاشات والأدوار وأدلة الاختبارات السابقة: [SCREEN_ACCEPTANCE_MATRIX_68C.md](SCREEN_ACCEPTANCE_MATRIX_68C.md). حالة التنفيذ الحية في Issue #72.
 
-| مجموعة المسارات | حالة التحقق المرحلية (main بعد PR #126) | العمل/البوابة |
+| مجموعة المسارات | حالة التحقق المرحلية (main بعد PR #128) | العمل/البوابة |
 |---|---|---|
 | `/api/auth/**` و`/api/admin/login/session` | Verified (preview login/session/rotation/invalidation); Partial overall | #72 browser lifecycle؛ logout المحلي الصريح والأمن الإنتاجي #83 |
 | `/api/admin/users` و`/roles` | Partial — 68A list/roles/create tested in Docker, PR #68 | 68B merged PR #71: HTTP/DB edit/reset, session invalidation and last-admin protection tested; concurrency verified and merged PR #90; real browser lifecycle verified and merged PR #89 (run 46843167238); role/screen read acceptance completed in #72; production security #83 |
@@ -23,8 +23,8 @@
 | `/api/notes/**/link*`, `duplicates/**` | Verified scoped preview — PRs #109/#112/#113/#114/#125 merged; TRANSFER conditional | #76؛ 7/7 على c7c54577، تفعيل 002 صريح وقبول الإنتاج متبقٍ |
 | `/api/dashboard/snapshot`, `lookups` | Verified ADMIN-only preview (PR #99), no production release | #78 full roles/filters parity |
 | `/api/dashboard/company-metrics/review-queue/company-monthly` | Partial/Internal/Gap | 74 |
-| `/api/reports/**` | Gap | 75–76 |
-| `/api/dashboard/company-report.*` | Gap | 76 |
+| `/api/reports/**` | Verified scoped preview — PR #128 merged, 7/7 | #79/#80؛ المطابقة البصرية والتقارير المتبقية |
+| `/api/dashboard/company-report.*` | Verified scoped preview PDF/XLSX/HTML/DOCX/data — PR #128 | #80؛ قبول المناقلة والمطابقة البصرية |
 | `/api/system/health`, `/api/admin/system-status` | Verified preview, all five access states (PR #92) | #81/#84 production observability |
 | `/api/setup/**` | Replaced in Spring browser with Docker config | 78 document old contracts and policy |
 | `/api/updates/**`, `/api/admin/updates/**`, `/packages/**` | Gap | 78 decide replacement/required compatibility |
