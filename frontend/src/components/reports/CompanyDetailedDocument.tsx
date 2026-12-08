@@ -26,13 +26,13 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
 
   const formEfficiency = parseFormEfficiency(issue?.formEfficiencyIndex?.toString() ?? '');
   const mechanismEfficiency = metrics.linkEfficiencyPercentage ?? mechanismEfficiencyPercent(
-    metrics.entryNotes ?? 0,
-    metrics.unlinkedEntryNotes ?? 0
+    metrics.entryNotes,
+    metrics.unlinkedEntryNotes
   );
   const weightedTimeliness = weightedTimelinessPercent(
-    metrics.totalNotes ?? 0,
-    metrics.onTimeNotes ?? 0,
-    metrics.lateNotes ?? 0
+    metrics.totalNotes,
+    metrics.onTimeNotes,
+    metrics.lateNotes
   );
   const composite = compositePercent(
     formEfficiency,
@@ -224,7 +224,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
                   <p className="text-xs text-[#3D3A3B] text-center py-4 print:py-1">لا توجد بيانات شهرية متاحة للفترة</p>
                 ) : (
                   monthly.map((m, idx) => {
-                    const pct = m.itemQualityPercentage ?? 0;
+                    const pct = m.itemQualityPercentage;
                     return (
                       <div key={idx} className="flex items-center gap-2 text-xs print:text-[9.5px]">
                         <span className="w-16 print:w-12 font-mono text-[#3D3A3B] flex-shrink-0">
@@ -233,11 +233,11 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
                         <div className="flex-1 bg-[#EDEBE0] h-2.5 print:h-2 rounded-full overflow-hidden">
                           <div
                             className="bg-[#428177] h-full rounded-full transition-all"
-                            style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                            style={{ width: `${Math.min(100, Math.max(0, pct ?? 0))}%` }}
                           ></div>
                         </div>
                         <span className="w-12 print:w-10 font-bold text-left text-[#054239] tnum">
-                          {pct.toFixed(1)}%
+                          {formatPercent(pct)}
                         </span>
                       </div>
                     );
@@ -258,21 +258,23 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
               </h3>
               <div className="space-y-1.5 print:space-y-0.5 py-1 print:py-0">
                 {[
-                  { label: 'ضمن المدة النظامية', count: metrics.onTimeNotes ?? 0, color: 'bg-[#428177]', text: 'text-[#054239]' },
-                  { label: 'تأخير 6 - 10 أيام', count: metrics.late6To10Notes ?? 0, color: 'bg-[#988561]', text: 'text-[#988561]' },
-                  { label: 'تأخير 11 - 20 يوماً', count: metrics.late11To20Notes ?? 0, color: 'bg-[#B9A779]', text: 'text-[#988561]' },
-                  { label: 'تأخير أكثر من 20 يوماً', count: metrics.lateOver20Notes ?? 0, color: 'bg-[#6B1F2A]', text: 'text-[#6B1F2A]' },
+                  { label: 'ضمن المدة النظامية', count: metrics.onTimeNotes, color: 'bg-[#428177]', text: 'text-[#054239]' },
+                  { label: 'تأخير 6 - 10 أيام', count: metrics.late6To10Notes, color: 'bg-[#988561]', text: 'text-[#988561]' },
+                  { label: 'تأخير 11 - 20 يوماً', count: metrics.late11To20Notes, color: 'bg-[#B9A779]', text: 'text-[#988561]' },
+                  { label: 'تأخير أكثر من 20 يوماً', count: metrics.lateOver20Notes, color: 'bg-[#6B1F2A]', text: 'text-[#6B1F2A]' },
+                  { label: 'تاريخ التحرير مفقود', count: metrics.missingWritingDateNotes, color: 'bg-[#988561]', text: 'text-[#988561]' },
+                  { label: 'ترتيب التواريخ غير صالح', count: metrics.invalidDateOrderNotes, color: 'bg-[#6B1F2A]', text: 'text-[#6B1F2A]' },
                 ].map((row, idx) => {
-                  const total = metrics.totalNotes || 1;
-                  const ratio = Math.round((row.count / total) * 100);
+                  const total = metrics.totalNotes;
+                  const ratio = total > 0 && row.count != null ? Math.round(row.count * 10000 / total) / 100 : null;
                   return (
                     <div key={idx} className="flex items-center gap-2 text-xs print:text-[9.5px]">
                       <span className="w-28 print:w-22 text-[#3D3A3B] flex-shrink-0">{row.label}</span>
                       <div className="flex-1 bg-[#EDEBE0] h-2.5 print:h-2 rounded-full overflow-hidden">
-                        <div className={`${row.color} h-full rounded-full`} style={{ width: `${ratio}%` }}></div>
+                        <div className={`${row.color} h-full rounded-full`} style={{ width: `${Math.min(100, Math.max(0, ratio ?? 0))}%` }}></div>
                       </div>
                       <span className={`w-14 print:w-12 font-bold text-left ${row.text} tnum`}>
-                        {formatNumber(row.count)} ({ratio}%)
+                        {formatNumber(row.count)} ({formatPercent(ratio)})
                       </span>
                     </div>
                   );
