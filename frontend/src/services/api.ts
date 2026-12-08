@@ -523,6 +523,13 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     }
     return result
   },
+  editAdminNoteIndicators(id: string, expectedUpdatedAt: string,
+    fieldValues: { fieldId: string; value: string; inactiveReason: string | null }[]): Promise<{ id: string; updatedAt: string; message: string }> {
+    return requestJson(`/api/internal/notes/${encodeURIComponent(id)}/admin/indicators`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUpdatedAt, markAllIndicatorsCorrect: false, fieldValues }),
+    })
+  },
   saveNote(request: { note: NoteModel; saveAsDraft?: boolean; relatedNoteId?: string; markAllIndicatorsCorrect?: boolean; relatedNoteIds?: string[] }): Promise<{ id: string; message: string }> {
     return requestJson<{ id: string; message: string }>('/api/notes', {
       method: 'POST',

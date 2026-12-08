@@ -326,6 +326,46 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(1);
     });
 
+    await test.step('administrator edits approved indicators with workflow and historical data preserved', async () => {
+      const before = await details();
+      const route = '/api/internal/notes/' + id + '/admin/indicators';
+      const reason = 'تصحيح مؤشر إداري بعد الاعتماد';
+      const values = before.fieldValues.filter(v => fields.some(f => f.fieldId === v.fieldId))
+        .map(v => ({ fieldId: v.fieldId, value: v.fieldId === field.fieldId ? 'Incorrect' : v.fieldValue,
+          inactiveReason: v.fieldId === field.fieldId ? reason : v.inactiveReason ?? null }));
+      const command = { expectedUpdatedAt: before.updatedAt, markAllIndicatorsCorrect: false, fieldValues: values };
+      for (const actorPage of [owner.page, reviewer.page]) {
+        await openNote(actorPage);
+        await expect(actorPage.getByRole('button', { name: 'تعديل المؤشرات إدارياً', exact: true })).toHaveCount(0);
+        const { token } = await json(actorPage, '/api/admin/csrf');
+        expect((await actorPage.request.put(route, { headers: { 'X-CSRF-TOKEN': token }, data: command })).status()).toBe(403);
+      }
+      await openNote(page);
+      await page.getByRole('button', { name: 'تعديل المؤشرات إدارياً', exact: true }).click();
+      const editor = page.getByRole('region', { name: 'تعديل المؤشرات إدارياً', exact: true });
+      const select = editor.getByRole('combobox', { name: 'التقييم الإداري — ' + field.fieldNameAr, exact: true });
+      await expect(select).toHaveValue('1');
+      await select.selectOption('2');
+      await editor.getByRole('textbox', { name: 'ملاحظة إدارية — ' + field.fieldNameAr, exact: true }).fill(reason);
+      const pending = page.waitForResponse(r => new URL(r.url()).pathname === route && r.request().method() === 'PUT');
+      await editor.getByRole('button', { name: 'حفظ المؤشرات الإدارية', exact: true }).click();
+      const response = await pending;
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({ expectedUpdatedAt: before.updatedAt, markAllIndicatorsCorrect: false });
+      await expect(editor.getByText('تم حفظ المؤشرات الإدارية بنجاح.', { exact: true })).toBeVisible();
+      const after = await details();
+      expect(after).toMatchObject({ status: 'APPROVED', approvedAt: before.approvedAt, approvedBy: before.approvedBy, notes: before.notes });
+      expect(after.updatedAt).not.toBe(before.updatedAt);
+      expect(after.reviewHistory).toEqual(before.reviewHistory);
+      expect(after.relatedNoteIds).toEqual(before.relatedNoteIds);
+      expect(after.fieldValues.find(v => v.fieldId === field.fieldId)).toMatchObject({ fieldValue: 'Incorrect', inactiveReason: reason });
+      expect(after.fieldValues.filter(v => v.fieldId !== field.fieldId)).toEqual(before.fieldValues.filter(v => v.fieldId !== field.fieldId));
+      const { token } = await json(page, '/api/admin/csrf');
+      expect((await page.request.put(route, { headers: { 'X-CSRF-TOKEN': token }, data: command })).status()).toBe(409);
+      const audit = await json(page, '/api/admin/audit-logs?companyId=' + company.id + '&noteNumber=' + number + '&pageSize=100');
+      expect(audit.items.filter(item => item.actionType === 'ADMIN_EDIT_NOTE')).toHaveLength(2);
+    });
+
     await test.step('reviewer finds and completes an unreviewed field in the real indicator queue', async () => {
       const queueNumber = '88064302';
       const queueId = randomUUID();
