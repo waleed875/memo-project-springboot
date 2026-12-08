@@ -108,6 +108,46 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
   const adminPassword = process.env.MEMO_CI_CORRECTION_ADMIN_PASSWORD;
   expect(Boolean(adminPassword)).toBe(true);
   await login(page, 'admin', adminPassword, 'ADMIN');
+  await test.step('administrator switches operational mode through React and restores writable mode', async () => {
+    await page.goto('/?view=admin');
+    await page.getByRole('button', { name: 'وضع التشغيل وإعدادات الأمان', exact: true }).click();
+    const switchToReadOnly = page.getByRole('button', { name: 'تحويل إلى وضع القراءة فقط', exact: true });
+    const switchToServer = page.getByRole('button', { name: 'تحويل إلى الوضع الكامل (خادم)', exact: true });
+    expect(await json(page, '/api/admin/system-mode')).toMatchObject({ mode: 'SERVER', canSwitch: true });
+    const acceptDialog = dialog => dialog.accept();
+    page.on('dialog', acceptDialog);
+    try {
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/system-mode' && r.request().method() === 'POST');
+      await switchToReadOnly.click();
+      const changed = await response;
+      expect(changed.status()).toBe(200);
+      expect(await changed.json()).toMatchObject({ mode: 'LOCAL_READONLY' });
+      await expect(switchToServer).toBeEnabled();
+      expect(await json(page, '/api/admin/system-mode')).toMatchObject({ mode: 'LOCAL_READONLY', canSwitch: true });
+      const name = 'CI blocked mode probe ' + randomUUID();
+      const { token } = await json(page, '/api/admin/csrf');
+      const blocked = await page.request.post('/api/master/companies', {
+        headers: { 'X-CSRF-TOKEN': token }, data: { name, isActive: true },
+      });
+      expect(blocked.status()).toBe(409);
+      expect((await json(page, '/api/master/companies')).some(company => company.name === name)).toBe(false);
+    } finally {
+      try {
+        const current = await json(page, '/api/admin/system-mode');
+        if (current.mode === 'LOCAL_READONLY') {
+          const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin/system-mode' && r.request().method() === 'POST');
+          await switchToServer.click();
+          const restored = await response;
+          expect(restored.status()).toBe(200);
+          expect(await restored.json()).toMatchObject({ mode: 'SERVER' });
+          await expect(switchToReadOnly).toBeEnabled();
+        }
+        expect(await json(page, '/api/admin/system-mode')).toMatchObject({ mode: 'SERVER', canSwitch: true });
+      } finally {
+        page.off('dialog', acceptDialog);
+      }
+    }
+  });
   const roles = await json(page, '/api/admin/roles');
   const owner = await provision(page, browser, roles, 'DATA_ENTRY');
   let reviewer;
