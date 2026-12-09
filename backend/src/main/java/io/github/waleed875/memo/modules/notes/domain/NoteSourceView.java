@@ -9,11 +9,16 @@ import java.util.UUID;
 public record NoteSourceView(
     UUID id, UUID noteId, NoteSourceType sourceType,
     String otherDescription, String lootDescription, LocalDateTime updatedAt,
-    List<ExitReferenceView> exitReferences, List<InvoiceView> invoices
+    List<ExitReferenceView> exitReferences, List<InvoiceView> invoices, UUID counterpartTypeId
 ) {
     public NoteSourceView {
         exitReferences = List.copyOf(exitReferences);
         invoices = List.copyOf(invoices);
+    }
+    public NoteSourceView(UUID id, UUID noteId, NoteSourceType sourceType,
+        String otherDescription, String lootDescription, LocalDateTime updatedAt,
+        List<ExitReferenceView> exitReferences, List<InvoiceView> invoices) {
+        this(id, noteId, sourceType, otherDescription, lootDescription, updatedAt, exitReferences, invoices, null);
     }
     public record ExitReferenceView(
         UUID exitNoteId, int referenceOrder, String noteNumber
