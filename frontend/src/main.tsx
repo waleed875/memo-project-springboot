@@ -10,6 +10,7 @@ import { AuthProvider } from './context/AuthContext'
 
 ChartJS.defaults.font.family = UI_FONT_FAMILY
 ChartJS.defaults.font.size = 13
+ChartJS.defaults.locale = 'en-US'
 // Canvas charts created before the local faces finish loading must remeasure text.
 if (document.fonts) {
   document.fonts.addEventListener('loadingdone', () => {

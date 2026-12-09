@@ -2258,3 +2258,26 @@ h6 {
     line-height: var(--line-ui);
   }
 }
+
+/* Center only metric cards; keep forms and explanatory panels aligned normally. */
+@media screen {
+  #root :is(.kpi-card,.modern-kpi-card,.central-kpi-card,.v3-metric,.live-metric,.dashboard-preview-metric,.olive-home-kpis>div,.olive-kpi) {
+    text-align: center;
+  }
+  #root .kpi-card > p:first-child,
+  #root .kpi-card > .tnum,
+  #root :is(.dashboard-kpi-title,.dashboard-kpi-value,.modern-kpi-title,.modern-kpi-value,.modern-kpi-detail,.central-kpi-title,.central-kpi-value,.central-kpi-hint,.v3-metric-label,.v3-metric-value,.v3-metric-detail,.live-metric-label,.live-metric-value,.live-metric-detail,.dashboard-preview-metric-label,.dashboard-preview-metric-value) {
+    text-align: center;
+    justify-content: center;
+  }
+  #root :is(.dashboard-kpi-value,.modern-kpi-value,.central-kpi-value,.v3-metric-value,.live-metric-value,.dashboard-preview-metric-value,.olive-kpi-reading>.font-mono) {
+    font-variant-numeric: tabular-nums;
+  }
+  #root .olive-home-kpis>div {display:flex;flex-direction:column;align-items:center}
+  #root .olive-home-kpis .olive-kpi-heading {width:100%;min-height:4rem;justify-content:center;text-align:center}
+  #root .olive-home-kpis .olive-kpi-reading {width:100%;text-align:center}
+  #root .olive-home-kpis .olive-kpi-reading>.font-mono {line-height:1.25;overflow-wrap:anywhere}
+  #root .olive-home-kpis>div>p:last-child {margin-top:auto;padding-top:.5rem}
+  #root .olive-kpi {flex-direction:column-reverse;justify-content:center}
+  #root :is(.olive-data-table,.central-table,.company-table) :is(td,th).tnum {text-align:center}
+}

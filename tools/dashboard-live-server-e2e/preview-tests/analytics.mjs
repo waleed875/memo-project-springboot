@@ -42,6 +42,8 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       const summary = page.locator('#legacy-panel-summary');
       await expect(summary).toBeVisible();
       await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+      await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveCSS('text-align','center');
+      await expect(summary.locator('.kpi-card').first().locator('p').first()).toHaveCSS('text-align','center');
       await page.locator('#legacy-tab-recent').click();
       for (const number of ['88064101', '88064102']) {
         await expect(page.locator('#legacy-panel-recent').getByRole('cell', { name: number, exact: true })).toBeVisible();
@@ -63,6 +65,8 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       await expect(page.locator('html')).toHaveAttribute('lang','ar');
       await expect(page.locator('html')).toHaveAttribute('dir','rtl');
       await expect(page.locator('.central-kpi-card').first().locator('.central-kpi-value')).toHaveText('2');
+      await expect(page.locator('.central-kpi-value').first()).toHaveCSS('text-align','center');
+      await expect(page.locator('.central-kpi-title').first()).toHaveCSS('text-align','center');
       await expect(page.getByRole('rowheader', { name: catalog.company.name, exact: true })).toBeVisible();
       const tabs = page.getByRole('tablist');
       await tabs.getByRole('tab').nth(1).click();
@@ -120,6 +124,7 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
         await expect(page.locator('.olive-admin')).toBeVisible();
         await page.goto('/?view=analytics&display=1&dateBasis=WritingDate&companyId='+catalog.company.id);
         await expect(page.locator('.legacy-dashboard.display-mode')).toBeVisible();
+        await expect(page.getByRole('region',{name:'ملخص',exact:true}).locator('.kpi-card').first().locator('p').first()).toHaveCSS('text-align','center');
         await expect(nav).toHaveCount(0);
         await expect(page.getByRole('region',{name:'ملخص',exact:true}).locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
         await expect(page.locator('.legacy-section')).toHaveCount(5);

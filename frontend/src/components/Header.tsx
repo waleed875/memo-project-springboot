@@ -156,7 +156,7 @@ export function Header({
             placeholder="بحث سريع برقم المذكرة..." />
           <button type="submit" aria-label="تنفيذ البحث السريع" disabled={!quickSearch.trim()}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></button>
         </form>}
-        {sidebar && <time className="olive-topbar-date" dateTime={new Date().toISOString().slice(0,10)}>{new Intl.DateTimeFormat(language === 'ar' ? 'ar-SY' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'short' }).format(new Date())}</time>}
+        {sidebar && <time className="olive-topbar-date" dateTime={new Date().toISOString().slice(0,10)}>{new Intl.DateTimeFormat(language === 'ar' ? 'ar-SY-u-nu-latn' : 'en-GB-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'short' }).format(new Date())}</time>}
         {/* User profile & Action controls */}
         <div className="print-controls flex flex-wrap items-center gap-2 text-xs">
           {(isDataEntry || isAdmin) && (
