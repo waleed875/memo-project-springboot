@@ -37,6 +37,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('review field correction return', () => {
+  it('reuses memo details in counterpart read-only mode without review or admin mutation controls', async () => {
+    render(<AuthProvider initialSession={{ authenticated: true, role: 'ADMIN', id: 'reviewer' }}>
+      <MemoViewModal isOpen noteId="memo" readOnly onClose={() => {}} onEditNote={() => {}} />
+    </AuthProvider>)
+    expect(await screen.findByRole('heading', {name:'تفاصيل المذكرة رقم 123'})).toBeVisible()
+    expect(screen.getByRole('region', {name:'معاينة المذكرة المقابلة'})).toBeVisible()
+    expect(screen.queryByRole('button', {name:'إعادة للتصحيح', exact:true})).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', {name:'اعتماد المذكرة', exact:true})).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', {name:'تعديل المذكرة', exact:true})).not.toBeInTheDocument()
+    expect(screen.getByRole('button', {name:'إغلاق معاينة المذكرة'})).toBeVisible()
+  })
   it('inherits the general remark and permits specific overrides on the original revision', async () => {
     await open()
     expect(screen.queryByRole('checkbox', { name: 'بند قديم' })).not.toBeInTheDocument()

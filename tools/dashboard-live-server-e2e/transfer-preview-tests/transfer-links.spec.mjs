@@ -150,9 +150,11 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await expect(search).toHaveValue('');
       for(const number of ['88064502','88064503','88064504']) await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة '+number})).toBeVisible();
       await picker.getByRole('button',{name:'معاينة مذكرة 88064502'}).click();
-      const preview=picker.getByRole('region',{name:'معاينة المذكرة المقابلة'});
+      const preview=view.getByRole('region',{name:'معاينة المذكرة المقابلة'});
+      await expect(view.getByRole('heading',{name:'تفاصيل المذكرة رقم 88064502'})).toBeVisible();
+      await expect(preview.getByRole('button',{name:'تعديل المذكرة'})).toHaveCount(0);
       await expect(preview.getByText('CI transfer fixture',{exact:true})).toBeVisible();
-      await picker.getByRole('button',{name:'إغلاق المعاينة'}).click();
+      await preview.getByRole('button',{name:'إغلاق معاينة المذكرة'}).click();
       await picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'}).check();
       await search.fill('88064503');
       await picker.getByRole('checkbox',{name:'اختيار مذكرة 88064503'}).check();
