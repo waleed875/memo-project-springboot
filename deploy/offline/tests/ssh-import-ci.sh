@@ -42,6 +42,7 @@ PubkeyAuthentication yes
 UsePAM yes
 AllowTcpForwarding no
 X11Forwarding no
+Subsystem sftp internal-sftp
 CONF
 cat > "$work/ssh_config" <<CONF
 Host 127.0.0.1
@@ -56,7 +57,11 @@ cat > "$work/bin/ssh" <<'SH'
 #!/bin/sh
 exec /usr/bin/ssh -F "$MEMO_CI_SSH_CONFIG" "$@"
 SH
-chmod 700 "$work/bin/ssh"
+cat > "$work/bin/scp" <<'SH'
+#!/bin/sh
+exec /usr/bin/scp -F "$MEMO_CI_SSH_CONFIG" "$@"
+SH
+chmod 700 "$work/bin/ssh" "$work/bin/scp"
 export MEMO_CI_SSH_CONFIG="$work/ssh_config"
 export PATH="$work/bin:$PATH"
 sudo install -d -m 0755 /run/sshd
@@ -66,7 +71,7 @@ target="$user@127.0.0.1"
 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" 'docker info --format "{{.OSType}}"' | grep -qx linux
 upload="$root/deploy/offline/upload-images.sh"
 release=$(cat release.txt)
-[[ "$release" =~ ^[0-9a-f]{40}$ ]] || exit 2
+[[ "$release" =~ ^fix-[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$ ]] || exit 2
 # Simulate a conflicting tag and prove the uploader refuses to overwrite it.
 api_tag="memo-local/api:$release"
 front_tag="memo-local/frontend:$release"
@@ -91,7 +96,7 @@ while read -r tag id; do
 done < image-ids.txt
 # Reject damaged metadata before a network connection or Docker mutation.
 mkdir "$work/damaged"
-for f in images.tar.gz platform.txt image-ids.txt stack.yml stack.env.example bootstrap-admin.sh SHA256SUMS; do
+for f in images.tar platform.txt commit.txt image-ids.txt stack.yml app-images.txt stack.env.example bootstrap-admin.sh SHA256SUMS; do
   ln -s "$bundle/$f" "$work/damaged/$f"
 done
 printf 'corrupt\n' > "$work/damaged/release.txt"

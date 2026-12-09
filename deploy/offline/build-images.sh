@@ -14,12 +14,13 @@ parent=$(cd "$(dirname "$out")" && pwd -P)
 out="$parent/$(basename "$out")"
 cd "$root"
 git diff --quiet HEAD -- || fail "Commit tracked changes before creating a release"
-release=$(git rev-parse HEAD)
-[[ "$release" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid commit"
+commit=$(git rev-parse HEAD)
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid commit"
+release="fix-$(date -u +%Y%m%d-%H%M%S)-${commit:0:12}"
 mkdir -- "$out"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-git archive "$release" | tar -xf - -C "$work"
+git archive "$commit" | tar -xf - -C "$work"
 # Use explicit minimal PostgreSQL build context; migration assets are inside the image.
 mkdir "$work/pg-context"
 cp "$work/deploy/offline/Postgres.Dockerfile" "$work/pg-context/Dockerfile"
@@ -29,23 +30,24 @@ cp "$work/database/spring-migrations/001_review_field_corrections.sql" "$work/pg
 for service in postgres api frontend; do
   case "$service" in postgres) context="$work/pg-context";; api) context="$work/backend";; frontend) context="$work/frontend";; esac
   tag="memo-local/$service:$release"
-  # A commit tag is not overwritten. Reuse an already built local tag only if its platform matches.
-  if ! docker image inspect "$tag" >/dev/null 2>&1; then
-    docker build --platform "$platform" --tag "$tag" "$context"
-  fi
+  # Never overwrite an existing timestamped release.
+  if docker image inspect "$tag" >/dev/null 2>&1; then fail "Tag already exists: $tag"; fi
+  docker buildx build --progress=plain --platform "$platform" --load --tag "$tag" "$context"
   actual=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")
   [[ "$actual" == "$platform" ]] || fail "Existing $tag has wrong platform: $actual"
 done
 printf '%s\n' "$release" > "$out/release.txt"
 printf '%s\n' "$platform" > "$out/platform.txt"
+printf '%s\n' "$commit" > "$out/commit.txt"
 : > "$out/image-ids.txt"
 for service in postgres api frontend; do
   tag="memo-local/$service:$release"
   printf '%s %s\n' "$tag" "$(docker image inspect --format '{{.Id}}' "$tag")" >> "$out/image-ids.txt"
 done
-docker image save "memo-local/postgres:$release" "memo-local/api:$release" "memo-local/frontend:$release" | gzip -c > "$out/images.tar.gz"
-cp "$work/deploy/offline/stack.yml" "$out/stack.yml"
-sed "s/^MEMO_RELEASE=$/MEMO_RELEASE=$release/;s/^MEMO_DB_RELEASE=$/MEMO_DB_RELEASE=$release/" "$work/deploy/offline/.env.example" > "$out/stack.env.example"
+docker image save -o "$out/images.tar" "memo-local/postgres:$release" "memo-local/api:$release" "memo-local/frontend:$release"
+sed "s/@BUILD_TAG@/$release/g" "$work/deploy/offline/stack.yml" > "$out/stack.yml"
+cp "$work/deploy/offline/.env.example" "$out/stack.env.example"
+printf 'image: memo-local/api:%s\nimage: memo-local/frontend:%s\n' "$release" "$release" > "$out/app-images.txt"
 cp "$work/deploy/offline/bootstrap-admin.sh" "$out/bootstrap-admin.sh"
-(cd "$out"; sha256sum images.tar.gz release.txt platform.txt image-ids.txt stack.yml stack.env.example bootstrap-admin.sh > SHA256SUMS)
+(cd "$out"; sha256sum images.tar release.txt platform.txt commit.txt image-ids.txt stack.yml app-images.txt stack.env.example bootstrap-admin.sh > SHA256SUMS)
 echo "Release $release prepared in $out. No database contents or passwords included."

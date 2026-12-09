@@ -39,7 +39,13 @@ jobs:
           "${compose[@]}" config --format json | python3 -c '
           import json,sys
           c=json.load(sys.stdin)
+          import re
+          from pathlib import Path
+          release=Path("release.txt").read_text().strip()
+          assert re.fullmatch(r"fix-[0-9]{8}-[0-9]{6}-[0-9a-f]{12}", release)
+          assert "MEMO_RELEASE" not in Path("private.env").read_text() and "MEMO_DB_RELEASE" not in Path("private.env").read_text()
           for name,s in c["services"].items():
+              assert s["image"].endswith(":"+release)
               assert s["pull_policy"]=="never"
               assert "build" not in s
               assert not any(v["type"]=="bind" for v in s.get("volumes",[]))

@@ -10,7 +10,7 @@ cd "$bundle"
 sha256sum -c SHA256SUMS
 release=$(cat release.txt)
 platform=$(cat platform.txt)
-[[ "$release" =~ ^[0-9a-f]{40}$ ]] || fail "Bad release"
+[[ "$release" =~ ^fix-[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$ ]] || fail "Bad release"
 case "$platform" in linux/amd64|linux/arm64) ;; *) fail "Bad platform";; esac
 mapfile -t records < image-ids.txt
 [[ ${#records[@]} == 3 ]] || fail "Expected three image records"
@@ -28,8 +28,15 @@ for service in postgres api frontend; do
   [[ -z "$existing" || "$existing" == "$id" ]] || fail "Remote tag conflict: $tag"
   ((i+=1))
 done
-# Docker load accepts compressed image archives; SSH transports stdin, no remote temporary archive.
-"${sshcmd[@]}" 'docker image load' < images.tar.gz
+# Stage a private archive with scp, verify it on the server, then load locally.
+remote_dir=$("${sshcmd[@]}" 'umask 077; mktemp -d /tmp/memo-upload.XXXXXXXX')
+[[ "$remote_dir" =~ ^/tmp/memo-upload\.[A-Za-z0-9]{8}$ ]] || fail "Unexpected remote staging directory"
+cleanup(){ "${sshcmd[@]}" "rm -f -- '$remote_dir/images.tar'; rmdir -- '$remote_dir'" || echo "Remove staging directory manually: $remote_dir" >&2; }
+trap cleanup EXIT
+scp -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 images.tar "$target:$remote_dir/images.tar"
+archive_hash=$(sha256sum images.tar | cut -d' ' -f1)
+[[ "$archive_hash" =~ ^[0-9a-f]{64}$ ]] || fail "Invalid archive hash"
+"${sshcmd[@]}" "cd '$remote_dir' && printf '%s  images.tar\\n' '$archive_hash' | sha256sum -c - && docker image load -i images.tar"
 for record in "${records[@]}"; do
   read -r tag id <<< "$record"
   actual=$("${sshcmd[@]}" "docker image inspect --format '{{.Id}}' '$tag'")
