@@ -3,14 +3,17 @@
 set -Eeuo pipefail
 umask 077
 fail(){ echo "$*" >&2; exit 2; }
-[[ $# == 2 || $# == 3 ]] || fail "Usage: bash deploy/offline/build-images.sh linux/amd64|linux/arm64 NEW_ABSOLUTE_OUTPUT_DIR [--app-only]"
+[[ $# -ge 2 && $# -le 4 ]] || fail "Usage: bash deploy/offline/build-images.sh linux/amd64|linux/arm64 NEW_ABSOLUTE_OUTPUT_DIR [--app-only] [--offline]"
 mode=full
+offline=false
 services=(postgres api frontend)
-if [[ $# == 3 ]]; then
-  [[ "$3" == --app-only ]] || fail "Unknown option: $3"
-  mode=app-only
-  services=(api frontend)
-fi
+for option in "${@:3}"; do
+  case "$option" in
+    --app-only) [[ "$mode" == full ]] || fail "Duplicate --app-only"; mode=app-only; services=(api frontend);;
+    --offline) [[ "$offline" == false ]] || fail "Duplicate --offline"; offline=true;;
+    *) fail "Unknown option: $option";;
+  esac
+done
 platform=$1
 case "$platform" in linux/amd64|linux/arm64) ;; *) fail "Unsupported target platform";; esac
 out=$2
@@ -24,8 +27,17 @@ git diff --quiet HEAD -- || fail "Commit tracked changes before creating a relea
 commit=$(git rev-parse HEAD)
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid commit"
 release="fix-$(date -u +%Y%m%d-%H%M%S)-${commit:0:12}"
-source "$root/deploy/offline/build-command.sh"
-select_memo_builder "$platform" || fail "Cannot build for requested platform"
+if [[ "$offline" == true ]]; then
+  source "$root/deploy/offline/cache-images.sh"
+  memo_native_builder "$platform" || fail "Cannot use native prepared builder"
+  memo_cache_refs "$platform" "$commit"
+  memo_require_cache "$platform" "$mode" || fail "Prepared dependency images unavailable"
+  memo_builder=("${memo_native[@]}" --pull=false --network none)
+  echo "Builder: prepared local images; RUN network disabled"
+else
+  source "$root/deploy/offline/build-command.sh"
+  select_memo_builder "$platform" || fail "Cannot build for requested platform"
+fi
 mkdir -- "$out"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -43,7 +55,18 @@ for service in "${services[@]}"; do
   tag="memo-local/$service:$release"
   # Never overwrite an existing timestamped release.
   if docker image inspect "$tag" >/dev/null 2>&1; then fail "Tag already exists: $tag"; fi
-  "${memo_builder[@]}" --tag "$tag" "$context"
+  args=()
+  if [[ "$offline" == true ]]; then
+    case "$service" in
+      api)
+        cp "$work/deploy/offline/cache/api.Dockerfile" "$context/MemoOffline.Dockerfile"
+        args=(-f "$context/MemoOffline.Dockerfile" --build-arg "MEMO_API_DEPS=$memo_api_deps" --build-arg "MEMO_API_RUNTIME=$memo_api_runtime");;
+      frontend)
+        cp "$work/deploy/offline/cache/frontend.Dockerfile" "$context/MemoOffline.Dockerfile"
+        args=(-f "$context/MemoOffline.Dockerfile" --build-arg "MEMO_FRONTEND_DEPS=$memo_frontend_deps");;
+    esac
+  fi
+  "${memo_builder[@]}" "${args[@]}" --tag "$tag" "$context"
   actual=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")
   [[ "$actual" == "$platform" ]] || fail "Existing $tag has wrong platform: $actual"
 done
