@@ -12,6 +12,7 @@ test('nearest rank percentiles, error and sample floor',()=>{
 test('reject unsafe hosts, duplicate accounts and bad dates',()=>{
   const config={baseURL:'http://127.0.0.1:8084',accounts:Array.from({length:10},(_,i)=>({username:'test'+i,password:'synthetic'})),iterations:20,from:'2026-01-01',to:'2026-12-31'};
   assert.equal(validateConfig(config),config);
+  assert.doesNotThrow(()=>validateConfig({...config,baseURL:'http://127.0.0.1:8086'}));
   assert.throws(()=>validateConfig({...config,baseURL:'https://example.com'}));
   assert.throws(()=>validateConfig({...config,baseURL:'http://127.0.0.1:8080'}));
   assert.throws(()=>validateConfig({...config,accounts:Array(10).fill(config.accounts[0])}));

@@ -15,3 +15,22 @@ MEMO_CONFIRM_ISOLATED_LOAD=YES node read-load.mjs /path/to/private-test-config.j
 لكل عملية عدد الطلبات والأخطاء وp50/p95/p99 لطلبات ناجحة. الحد الأدنى 20 عينة لكل عملية، وصفر أخطاء. p95 البحث والتفاصيل وقائمة المرفقات ≤1000ms، لوحة ADMIN ≤3000ms. النتائج تشمل زمن HTTP وقراءة JSON لا زمن رسم React. الاختبار يعيد رمز فشل عند تجاوز الحدود. سجل Git SHA ومواصفات الجهاز وحجم البيانات ووقت التشغيل وCPU/RAM/IO وdocker stats وقياسات PostgreSQL بجانب JSON؛ لا تقارن نتائج أحمال مختلفة. 
 ## المتبقي
 مولد بيانات اصطناعي 10k/100k/500k، قياس فعلي لكل حجم، EXPLAIN (ANALYZE, BUFFERS) مع بيانات ممثلة، قياس تحميل المرفقات والحفظ والتدقيق المتزامن، مراقبة الموارد وضبط الفهارس/الاتصالات وفق الدليل. لا نعتبر هذا الاختبار نتيجة مقاسة قبل تشغيله على fixture معزولة.
+
+## بيئة الأداء المستقلة (Linux)
+لا تستعمل حجم acceptance المعتاد. حجم الأداء المستقل memo-springboot-performance-data؛ المنافذ 8085/8086 على loopback فقط. يحتاج Compose >=2.24.4. من جذر المستودع:
+```bash
+umask 077
+test -e deploy/.env.performance || cp deploy/.env.performance.example deploy/.env.performance
+# عيّن POSTGRES_PASSWORD جديدة وفريدة
+nano deploy/.env.performance
+compose=(-p memo-springboot-performance --env-file deploy/.env.performance -f deploy/compose.preview.yaml -f deploy/compose.frontend-preview.yaml -f deploy/compose.performance.yaml)
+docker compose "${compose[@]}" up --build -d --wait
+MEMO_CONFIRM_ISOLATED_LOAD=YES bash deploy/performance/seed.sh 10000 "$HOME/memo-perf-private.json"
+cd tools/dashboard-live-server-e2e
+npm install
+MEMO_CONFIRM_ISOLATED_LOAD=YES node read-load.mjs "$HOME/memo-perf-private.json" > "$HOME/memo-perf-results.json"
+```
+التوليد 1000 (smoke)، 10000، 100000، 500000؛ يحتاج قاعدة أداء خالية ويمنع إعادة التوليد أو الكتابة على قاعدة غير معلّمة. لا يُعدّل المدير الأصلي. ينشئ 10 حسابات بكلمات مرور عشوائية خاصة، 20 شركة/مصنع/خط، أربعة أنواع وحقول مؤشرات، مع صورة صغيرة لكل 20 مذكرة. لا تمثل الصور الصغيرة عبء ملفات المسح الكبيرة، ولا يغطي SQL المباشر عمليات الحفظ أو مراجعة الأعمال أو الروابط؛ هذه مرحلة قياس القراءة فقط. لا تستخدم down -v على أي بيئة؛ لا تتضمن هذه التعليمات حذفاً تلقائياً. لتجربة حجم مختلف جهّز بيئة أداء جديدة معزولة بعد حفظ نتائج السابقة، مع مراجعة اسم الحجم يدوياً.
+
+## اختبار القراءة الآلي على 10,000 مذكرة
+Workflow `Performance harness verification` يشغل job `read-load` بعد اختبارات المولد والقياسات، على Runner مؤقت مع قاعدة مستقلة وواجهة Nginx وخادم Spring Boot حقيقيين. يولّد 10,000 مذكرة وعشرة حسابات، ثم يطبق نفس حدود p95 وعدد الأخطاء دون تخفيفها. يحفظ artifact باسم `memo-read-load-10000` يحتوي JSON القياسات ومواصفات البيئة وعينات docker stats كل نحو خمس ثوانٍ؛ لا يتضمن ملف الحسابات أو كلمات المرور. فشل الإعداد قد ينتج JSON فارغاً وليس نتيجة أداء. لا تمثل نتيجة Runner سعة سيرفر الإنتاج، ولا تعوض اختبار 100k/500k أو حمل الحفظ والمرفقات.
