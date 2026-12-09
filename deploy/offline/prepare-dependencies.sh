@@ -26,7 +26,37 @@ prepare(){
   "${memo_native[@]}" --pull=false -f "$context/MemoCache.Dockerfile" --tag "$tag" "$context"
   memo_require_image "$tag" "$platform"
 }
-prepare "$memo_api_deps" api-dependencies.Dockerfile "$work/backend"
+prepare_maven(){
+  if docker image inspect "$memo_api_deps" >/dev/null 2>&1; then
+    memo_require_image "$memo_api_deps" "$platform"
+    echo "Reusing $memo_api_deps"
+    return
+  fi
+  local context="$work/backend" export_dir="$work/maven-snapshot"
+  cp "$work/deploy/offline/cache/api-dependencies.Dockerfile" "$context/MemoCache.Dockerfile"
+  cp "$work/deploy/offline/cache/warm-maven.sh" "$context/MemoWarmMaven.sh"
+  "${memo_native[@]}" --pull=false --target base -f "$context/MemoCache.Dockerfile" --tag "$memo_api_base" "$context"
+  "${memo_native[@]}" --pull=false --target warm -f "$context/MemoCache.Dockerfile" --tag "$memo_api_warm" "$context"
+  memo_require_image "$memo_api_base" "$platform"
+  memo_require_image "$memo_api_warm" "$platform"
+  # Keep the repository even if Maven fails or the operator cancels. The fixed
+  # container name excludes simultaneous warm/export access to the same volume.
+  docker volume create --label memo.role=build-cache "$memo_maven_volume" >/dev/null
+  echo "Persistent Maven repository: $memo_maven_volume"
+  echo "If interrupted, rerun preparation; completed dependency downloads are retained."
+  docker run --rm --init --name "$memo_maven_container" \
+    --mount "type=volume,source=$memo_maven_volume,target=/opt/memo-m2" \
+    --entrypoint bash "$memo_api_warm" /usr/local/bin/memo-warm-maven
+  echo "Freezing the local repository into a builder-only image."
+  mkdir "$export_dir"
+  docker run --rm --name "$memo_maven_container" --network none \
+    --mount "type=volume,source=$memo_maven_volume,target=/opt/memo-m2,readonly" \
+    --entrypoint tar "$memo_api_base" -C /opt/memo-m2 -cf - . > "$export_dir/m2.tar"
+  cp "$work/deploy/offline/cache/api-snapshot.Dockerfile" "$export_dir/Dockerfile"
+  "${memo_native[@]}" --pull=false --network none --build-arg "MEMO_API_BASE=$memo_api_base" --tag "$memo_api_deps" "$export_dir"
+  memo_require_image "$memo_api_deps" "$platform"
+}
+prepare_maven
 mkdir "$work/runtime"
 prepare "$memo_api_runtime" api-runtime.Dockerfile "$work/runtime"
 prepare "$memo_frontend_deps" frontend-dependencies.Dockerfile "$work/frontend"
