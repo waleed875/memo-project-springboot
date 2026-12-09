@@ -449,3 +449,9 @@ export interface NoteDuplicateModel {
   attachmentFileName?: string | null;
   attachmentContentType?: string | null;
 }
+export interface CounterpartTypeModel {
+  id: string;
+  nameAr: string;
+  isActive: boolean;
+  revision: number;
+}
