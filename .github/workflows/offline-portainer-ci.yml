@@ -32,6 +32,16 @@ jobs:
           test ! -e "$RUNNER_TEMP/missing-cache"
       - name: Prepare reusable local Maven and npm dependencies
         run: bash deploy/offline/prepare-dependencies.sh linux/amd64
+      - name: Verify dependency preparation is reusable
+        shell: bash
+        run: |
+          set -euo pipefail
+          source deploy/offline/cache-images.sh
+          memo_cache_refs linux/amd64 "$(git rev-parse HEAD)"
+          before=$(docker image inspect --format '{{.Id}}' "$memo_api_deps" "$memo_api_runtime" "$memo_frontend_deps")
+          bash deploy/offline/prepare-dependencies.sh linux/amd64
+          after=$(docker image inspect --format '{{.Id}}' "$memo_api_deps" "$memo_api_runtime" "$memo_frontend_deps")
+          test "$before" = "$after"
       - name: Build self-contained release using prepared dependencies and disabled RUN network
         run: bash deploy/offline/build-images.sh linux/amd64 "$RUNNER_TEMP/memo-release" --offline
       - name: Verify actual SSH transfer to the isolated runner Docker daemon
