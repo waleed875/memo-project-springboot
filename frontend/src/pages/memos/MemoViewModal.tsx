@@ -1016,15 +1016,15 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
                         }} />
                       {field.fieldNameAr}
                     </label>
-                    {selected && <label className="mt-2 block text-xs text-rose-200">
-                      ملاحظة التصحيح — {field.fieldNameAr}
-                      <select required={!generalReason} disabled={actionLoading} value={returnRemarks[field.fieldId]}
+                    {selected && <div className="mt-2 text-xs text-rose-200">
+                      <label className="block" htmlFor={`memo-return-field-${field.fieldId}`}>ملاحظة التصحيح — {field.fieldNameAr}</label>
+                      <select id={`memo-return-field-${field.fieldId}`} required={!generalReason} disabled={actionLoading} value={returnRemarks[field.fieldId]}
                         onChange={event => setReturnRemarks(previous => ({ ...previous, [field.fieldId]: event.target.value }))}
                         className="mt-1 w-full min-h-[44px] rounded-lg border app-border app-surface app-text p-2 text-sm">
                         <option value="">{generalReason ? 'استخدام السبب العام' : 'اختر سبب تصحيح البند'}</option>
                         {RETURN_CORRECTION_REASONS.map(reason => <option key={reason} value={reason}>{reason}</option>)}
                       </select>
-                    </label>}
+                    </div>}
                   </div>;
                 })}
               </div>
