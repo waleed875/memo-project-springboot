@@ -12,14 +12,16 @@ release=$(cat release.txt)
 platform=$(cat platform.txt)
 [[ "$release" =~ ^fix-[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$ ]] || fail "Bad release"
 case "$platform" in linux/amd64|linux/arm64) ;; *) fail "Bad platform";; esac
+mode=$(cat mode.txt)
+case "$mode" in full) services=(postgres api frontend);; app-only) services=(api frontend);; *) fail "Unknown bundle mode";; esac
 mapfile -t records < image-ids.txt
-[[ ${#records[@]} == 3 ]] || fail "Expected three image records"
+[[ ${#records[@]} == ${#services[@]} ]] || fail "Wrong image record count"
 sshcmd=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$target")
 remote=$("${sshcmd[@]}" "docker info --format '{{.OSType}}/{{.Architecture}}'")
 case "$remote" in linux/x86_64) remote=linux/amd64;; linux/aarch64) remote=linux/arm64;; esac
 [[ "$remote" == "$platform" ]] || fail "Target platform $remote differs from release $platform"
 i=0
-for service in postgres api frontend; do
+for service in "${services[@]}"; do
   read -r tag id extra <<< "${records[i]}"
   [[ "$tag" == "memo-local/$service:$release" && "$id" =~ ^sha256:[0-9a-f]{64}$ && -z "$extra" ]] || fail "Malformed image metadata"
   # Listing an absent exact tag returns empty output, but transport/daemon errors
@@ -42,4 +44,4 @@ for record in "${records[@]}"; do
   actual=$("${sshcmd[@]}" "docker image inspect --format '{{.Id}}' '$tag'")
   [[ "$actual" == "$id" ]] || fail "Remote image ID mismatch: $tag"
 done
-echo "All three images imported and verified. Deploy/update stack in Portainer; no containers were modified."
+echo "All ${#records[@]} images imported and verified. Deploy/update stack in Portainer; no containers were modified."

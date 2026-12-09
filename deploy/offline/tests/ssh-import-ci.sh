@@ -96,9 +96,12 @@ while read -r tag id; do
 done < image-ids.txt
 # Reject damaged metadata before a network connection or Docker mutation.
 mkdir "$work/damaged"
-for f in images.tar platform.txt commit.txt image-ids.txt stack.yml app-images.txt stack.env.example bootstrap-admin.sh SHA256SUMS; do
+for f in images.tar platform.txt commit.txt mode.txt image-ids.txt app-images.txt SHA256SUMS; do
   ln -s "$bundle/$f" "$work/damaged/$f"
 done
+if [[ "$(cat mode.txt)" == full ]]; then
+  for f in stack.yml stack.env.example bootstrap-admin.sh; do ln -s "$bundle/$f" "$work/damaged/$f"; done
+fi
 printf 'corrupt\n' > "$work/damaged/release.txt"
 if bash "$upload" "$work/damaged" "$target" > "$work/damaged.log" 2>&1; then
   echo "Upload unexpectedly accepted corrupted bundle" >&2

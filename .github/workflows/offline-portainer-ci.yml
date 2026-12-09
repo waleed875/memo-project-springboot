@@ -43,6 +43,7 @@ jobs:
           from pathlib import Path
           release=Path("release.txt").read_text().strip()
           assert re.fullmatch(r"fix-[0-9]{8}-[0-9]{6}-[0-9a-f]{12}", release)
+          assert Path("mode.txt").read_text().strip()=="full"
           assert "MEMO_RELEASE" not in Path("private.env").read_text() and "MEMO_DB_RELEASE" not in Path("private.env").read_text()
           for name,s in c["services"].items():
               assert s["image"].endswith(":"+release)
@@ -65,6 +66,32 @@ jobs:
           "${compose[@]}" down
           "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
           "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+      - name: Verify app-only build, SCP transfer and update with unchanged database container
+        run: |
+          set -euo pipefail
+          full="$RUNNER_TEMP/memo-release"
+          app="$RUNNER_TEMP/memo-app-update"
+          bash deploy/offline/build-images.sh linux/amd64 "$app" --app-only
+          test "$(cat "$app/mode.txt")" = app-only
+          test "$(wc -l < "$app/image-ids.txt")" = 2
+          test ! -e "$app/stack.yml"
+          test ! -e "$app/stack.env.example"
+          ! grep -q memo-local/postgres "$app/image-ids.txt"
+          bash deploy/offline/tests/ssh-import-ci.sh "$app"
+          cd "$full"
+          compose=(docker compose -p memo-offline --env-file private.env -f stack.yml)
+          before=$("${compose[@]}" ps -q postgres)
+          old_release=$(cat release.txt)
+          new_release=$(cat "$app/release.txt")
+          test "$old_release" != "$new_release"
+          sed -e "s|image: memo-local/api:$old_release|image: memo-local/api:$new_release|" -e "s|image: memo-local/frontend:$old_release|image: memo-local/frontend:$new_release|" stack.yml > updated.yml
+          cp updated.yml stack.yml
+          "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
+          test "$before" = "$("${compose[@]}" ps -q postgres)"
+          test "$(docker inspect --format '{{.Config.Image}}' "$("${compose[@]}" ps -q memo-api)")" = "memo-local/api:$new_release"
+          test "$(docker inspect --format '{{.Config.Image}}' "$("${compose[@]}" ps -q memo-frontend)")" = "memo-local/frontend:$new_release"
+          "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+          curl -fsS http://127.0.0.1:8084/api/system/health | grep -q '"backend":"UP"'
       - name: Diagnose synthetic stack startup failure
         if: failure()
         run: |
