@@ -44,7 +44,7 @@ public class JdbcCounterpartCatalogStore implements CounterpartCatalogStore {
         // Re-check live administrator role under a row lock before mutation.
         if (jdbc.query("""
             select u.id from auth.users u join auth.roles r on r.id=u.role_id
-            where u.id=? and u.is_active and not u.is_deleted and r.code='ADMIN'
+            where u.id=? and u.is_active and not u.is_deleted and r.is_active and r.code='ADMIN'
             for share of u,r
             """, (rs,n)->rs.getObject(1,UUID.class),actor).isEmpty())
             throw new MasterDataForbiddenException();
