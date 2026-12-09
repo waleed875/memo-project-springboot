@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { Modal } from '../../components/common/Modal';
+import { CounterpartCatalogPanel } from './CounterpartCatalogPanel';
 import type {
   CompanyModel,
   FactoryModel,
@@ -11,7 +12,7 @@ import type {
   NoteTypeFieldDefinitionModel,
 } from '../../types/memo';
 
-type MasterTab = 'companies' | 'factories' | 'lines' | 'types';
+type MasterTab = 'companies' | 'factories' | 'lines' | 'types' | 'counterparts';
 
 interface ImpactPreviewState {
   isOpen: boolean;
@@ -25,6 +26,7 @@ interface ImpactPreviewState {
 export const MasterDataPage: React.FC = () => {
   const { hasRole } = useAuth();
   const canEdit = hasRole('ADMIN');
+  const canManageCounterparts = canEdit && import.meta.env.VITE_MEMO_BACKEND === 'spring';
 
   const [activeTab, setActiveTab] = useState<MasterTab>('companies');
   const [loading, setLoading] = useState(true);
@@ -644,7 +646,15 @@ export const MasterDataPage: React.FC = () => {
             {loading || catalogError ? '—' : types.length}
           </span>
         </button>
+        {canManageCounterparts && <button
+          type="button"
+          onClick={() => setActiveTab('counterparts')}
+          className={`px-4 py-2.5 whitespace-nowrap text-xs font-bold rounded-t-xl transition-all border-b-2 ${activeTab === 'counterparts' ? 'app-surface-muted app-text border-current' : 'border-transparent app-text-muted app-hover'}`}
+          aria-pressed={activeTab === 'counterparts'}
+        >أنواع المقابل</button>}
       </div>
+
+      {canManageCounterparts && activeTab === 'counterparts' && <CounterpartCatalogPanel />}
 
       {/* ========================================================= */}
       {/* Tab 1: Companies (الشركات) */}
