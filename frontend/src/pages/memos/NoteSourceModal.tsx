@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import { ProtectedAttachmentPreview, attachmentPreviewKind } from './ProtectedAttachmentPreview';
 import type {
   NoteSourceType,
+  CounterpartTypeModel,
   NoteSourceExitReferenceModel,
   NoteSourceModel,
   SaveNoteSourceRequest,
@@ -57,6 +58,27 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
   const [sourceType, setSourceType] = useState<NoteSourceType>('Exit');
   const [lootDescription, setLootDescription] = useState('');
   const [otherDescription, setOtherDescription] = useState('');
+  const [chooseAlternative, setChooseAlternative] = useState(false);
+  const [alternative, setAlternative] = useState<CounterpartTypeModel | null>(null);
+  const [alternativeRows, setAlternativeRows] = useState<CounterpartTypeModel[]>([]);
+  const [alternativeLoading, setAlternativeLoading] = useState(false);
+  const [alternativeError, setAlternativeError] = useState('');
+  const [alternativeRetry, setAlternativeRetry] = useState(0);
+  useEffect(() => {
+    if (!spring || readOnly || !chooseAlternative || sourceType !== 'Other') return;
+    const abort = new AbortController();
+    let active = true;
+    setAlternativeLoading(true); setAlternativeError(''); setAlternativeRows([]);
+    api.getCounterpartTypes(false, abort.signal).then(rows => {
+      if (!active) return;
+      if (!Array.isArray(rows) || rows.some(row => !row || typeof row.id !== 'string' ||
+        typeof row.nameAr !== 'string' || row.isActive !== true ||
+        !Number.isSafeInteger(row.revision) || row.revision < 1)) throw new Error('استجابة أنواع المقابل غير صالحة.');
+      setAlternativeRows(rows);
+    }).catch(err => { if (active) setAlternativeError(err instanceof Error ? err.message : 'تعذر تحميل أنواع المقابل.'); })
+      .finally(() => { if (active) setAlternativeLoading(false); });
+    return () => { active = false; abort.abort(); };
+  }, [spring, readOnly, chooseAlternative, sourceType, alternativeRetry]);
   const [exitReferences, setExitReferences] = useState<NoteSourceExitReferenceModel[]>([]);
   const [invoices, setInvoices] = useState<InvoiceDraftItem[]>([]);
 
@@ -96,6 +118,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
       if (generation !== loadGeneration.current) return;
       if (spring && src && (src.noteId !== noteId || !src.id || !src.updatedAt)) throw new Error('تعذر التحقق من نسخة المصدر.');
       setLoadedSource(src);
+      setChooseAlternative(false); setAlternative(null); setAlternativeRows([]); setAlternativeError('');
       setSourceVersion({ noteId, token: src ? `${src.id}:${src.updatedAt}` : 'absent' });
       if (src) {
         setSourceType(src.sourceType);
@@ -219,6 +242,9 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
       return;
     }
     if (readOnly || loading || saving || writeLock.current || (spring && sourceVersion?.noteId !== noteId)) return;
+    if (sourceType === 'Other' && chooseAlternative && !alternative) {
+      setError('اختر نوع المقابل البديل أو ألغِ الاختيار قبل الحفظ.'); return;
+    }
     writeLock.current = true;
     setPreview(null);
     setSaving(true);
@@ -229,7 +255,9 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
       const request: SaveNoteSourceRequest = {
         sourceType,
         ...(spring ? { expectedSourceVersion: sourceVersion!.token } : {}),
-        otherDescription: sourceType === 'Other' ? otherDescription.trim() : undefined,
+        otherDescription: sourceType === 'Other' && !chooseAlternative ? otherDescription.trim() : undefined,
+        ...(spring && sourceType === 'Other' && chooseAlternative && alternative
+          ? { alternativeCounterpart: { id: alternative.id, revision: alternative.revision } } : {}),
         lootDescription: sourceType === 'Loot' ? lootDescription.trim() : undefined,
         exitReferences:
           sourceType === 'Exit'
@@ -341,7 +369,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
                   key={tab.type}
                   type="button"
                   disabled={readOnly || loading || saving}
-                  onClick={() => { if (pendingInvoice && tab.type !== 'Invoice') { setError('أضف الفاتورة الحالية إلى القائمة أو امسح بياناتها قبل تغيير نوع المصدر.'); return; } setPreview(null); setSourceType(tab.type); }}
+                  onClick={() => { if (pendingInvoice && tab.type !== 'Invoice') { setError('أضف الفاتورة الحالية إلى القائمة أو امسح بياناتها قبل تغيير نوع المصدر.'); return; } setPreview(null); setChooseAlternative(false); setAlternative(null); setSourceType(tab.type); }}
                   className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
                     sourceType === tab.type
                       ? 'bg-teal-600 border-teal-500 text-white shadow-md'
@@ -558,7 +586,29 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
 
           {sourceType === 'Other' && (
             <div className="space-y-2 pt-2 border-t border-slate-800">
-              <label className="block text-xs font-semibold text-slate-300">وصف المصدر الآخر:</label>
+              {spring && loadedSource?.counterpartTypeId && <p className="text-sm app-text font-semibold">نوع المقابل المسجل: {loadedSource.otherDescription}</p>}
+              {spring && !readOnly && <div className="space-y-2">
+                <button type="button" disabled={saving || loading || sourceVersion?.noteId !== noteId}
+                  className="rounded-lg border app-border app-hover px-3 py-2 text-sm app-text"
+                  onClick={() => { setChooseAlternative(v => !v); setAlternative(null); }}>
+                  {chooseAlternative ? 'إلغاء اختيار نوع المقابل' : 'اختيار نوع مقابل من البيانات الأساسية'}
+                </button>
+                {chooseAlternative && <>
+                  <p className="text-xs app-text-muted">اختر نوعاً فعالاً. يجب إزالة الروابط أو المصدر المختلف صراحةً قبل التحويل.</p>
+                  {alternativeLoading && <p role="status">جارٍ تحميل أنواع المقابل...</p>}
+                  {alternativeError && <p role="alert">{alternativeError} <button type="button" disabled={saving} onClick={() => setAlternativeRetry(n => n+1)} className="underline">إعادة تحميل أنواع المقابل</button></p>}
+                  {!alternativeLoading && !alternativeError && <label className="block text-sm app-text">نوع المقابل البديل
+                    <select value={alternative?.id ?? ''} disabled={saving || loading}
+                      onChange={e => setAlternative(alternativeRows.find(row => row.id === e.target.value) ?? null)}
+                      className="block w-full mt-1 rounded-lg border app-border app-surface p-2 app-text">
+                      <option value="">اختر نوع المقابل</option>
+                      {alternativeRows.map(row => <option key={row.id} value={row.id}>{row.nameAr}</option>)}
+                    </select>
+                  </label>}
+                  {!alternativeLoading && !alternativeError && !alternativeRows.length && <p className="text-xs app-text-muted">لا توجد أنواع مقابلة فعالة.</p>}
+                </>}
+              </div>}
+              {!chooseAlternative && <><label className="block text-xs font-semibold text-slate-300">وصف المصدر الآخر:</label>
               <textarea
                 rows={5}
                 disabled={readOnly || saving || loading}
@@ -567,6 +617,8 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
                 placeholder="أدخل وصف وبيانات المصدر الاستثنائي الآخر..."
                 className="w-full rounded-xl border border-slate-700 bg-slate-800/80 p-3 text-xs text-slate-100 focus:border-teal-500 focus:outline-none leading-relaxed disabled:opacity-60"
               />
+              {spring && loadedSource?.counterpartTypeId && !readOnly && <p className="text-xs app-text-muted">تغيير الوصف يزيل ارتباطه بتعريف المقابل ويحوّله إلى مصدر نصي آخر.</p>}
+              </>}
             </div>
           )}
         </div>
