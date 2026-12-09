@@ -5,7 +5,7 @@ import { AdminNoteIndicatorEditor } from './AdminNoteIndicatorEditor';
 import { AdminApprovedMetadataEditor } from './AdminApprovedMetadataEditor';
 import { AdminAttachmentActions } from './AdminAttachmentActions';
 import { AdminNoteTextEditor } from './AdminNoteTextEditor';
-import { api } from '../../services/api';
+import { api, ApiRequestError } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { calculateNoteDelay } from '../../utils/noteDelay';
 import { MemoLinksModal } from './MemoLinksModal';
@@ -22,6 +22,7 @@ interface MemoViewModalProps {
   onEditNote?: (noteId: string) => void;
   onStatusChanged?: () => void;
   initialAttachmentPreview?: boolean;
+  readOnly?: boolean;
 }
 
 // Each opening owns its detail, review-dialog and attachment state.
@@ -46,11 +47,12 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
   onEditNote,
   onStatusChanged,
   initialAttachmentPreview = false,
+  readOnly = false,
   onNavigateNote,
 }) => {
   const { user, hasRole } = useAuth();
-  const canReview = hasRole('ADMIN', 'REVIEWER');
-  const canEdit = hasRole('ADMIN', 'DATA_ENTRY');
+  const canReview = !readOnly && hasRole('ADMIN', 'REVIEWER');
+  const canEdit = !readOnly && hasRole('ADMIN', 'DATA_ENTRY');
 
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -143,10 +145,11 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
     setLoading(true);
     setError(null);
     try {
-      const [data, atts] = await Promise.all([
-        api.getNote(noteId),
-        api.getNoteAttachments(noteId).then(items => { setAttachmentListFailed(false); return items; }).catch(() => { setAttachmentListFailed(true); return []; }),
-      ]);
+      // For a counterpart preview, confirm detail authorization before requesting attachments.
+      const loadAttachments = () => api.getNoteAttachments(noteId).then(items => { setAttachmentListFailed(false); return items; }).catch(() => { setAttachmentListFailed(true); return []; });
+      const [data, atts] = readOnly
+        ? await api.getNote(noteId).then(async detail => [detail, await loadAttachments()] as const)
+        : await Promise.all([api.getNote(noteId), loadAttachments()]);
       setNote(data);
       setAttachments(atts);
       if (atts.length > 0 || (!spring && data.attachmentFileName)) {
@@ -158,11 +161,11 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
       }
     } catch (err: unknown) {
       console.error('Failed to load note details', err);
-      setError(err instanceof Error ? err.message : 'تعذر تحميل تفاصيل المذكرة.');
+      setError(readOnly && err instanceof ApiRequestError && err.status === 403 ? 'لا تملك صلاحية قراءة التفاصيل والمرفقات لهذه المذكرة.' : err instanceof Error ? err.message : 'تعذر تحميل تفاصيل المذكرة.');
     } finally {
       setLoading(false);
     }
-  }, [noteId, spring]);
+  }, [noteId, spring, readOnly]);
 
   // Keep the administrator controls mounted across refreshes so a failed or
   // ambiguous write remains visible. Do not accept an incomplete refresh.
@@ -501,7 +504,8 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
         maxWidth={attachmentPane ? "full" : "6xl"}
       >
         <div className={attachmentPane ? "memo-detail-split" : ""} dir="rtl">
-        <section className="memo-detail-pane space-y-5 min-w-0" aria-label="بيانات المذكرة">
+        <section className="memo-detail-pane space-y-5 min-w-0" aria-label={readOnly ? "معاينة المذكرة المقابلة" : "بيانات المذكرة"}>
+          {readOnly && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border app-border p-2"><p className="text-sm app-text-muted">معاينة للقراءة فقط — لا تغيّر البيانات أو الروابط.</p><button type="button" className="central-btn" onClick={onClose}>إغلاق معاينة المذكرة</button></div>}
           {loading ? (
             <div className="py-16 text-center text-slate-400">جارٍ تحميل بيانات المذكرة...</div>
           ) : !note ? (
@@ -717,7 +721,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
                 </div>
               </div>
 
-              {spring && hasRole('ADMIN') && note.status !== 'DRAFT' && <AdminNoteIndicatorEditor note={note}
+              {!readOnly && spring && hasRole('ADMIN') && note.status !== 'DRAFT' && <AdminNoteIndicatorEditor note={note}
                 disabled={loading || actionLoading}
                 onRefresh={async () => {
                   const current = await api.getNote(note.id);
@@ -770,7 +774,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
               )}
 
               {/* Attachment Section */}
-              {spring && (hasRole('ADMIN') || canEditOwnDraft(user?.role, user?.id, note)) && <AdminAttachmentActions noteId={note.id}
+              {!readOnly && spring && (hasRole('ADMIN') || canEditOwnDraft(user?.role, user?.id, note)) && <AdminAttachmentActions noteId={note.id}
                 owner={!hasRole('ADMIN')}
                 updatedAt={note.updatedAt || ''} attachments={attachments}
                 disabled={actionLoading || attachmentListFailed} onRefresh={refreshAdminAttachments} />}
@@ -845,7 +849,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
                 </div>
               )}
 
-              {spring && hasRole('ADMIN') && note.status === 'APPROVED' && <AdminApprovedMetadataEditor note={note}
+              {!readOnly && spring && hasRole('ADMIN') && note.status === 'APPROVED' && <AdminApprovedMetadataEditor note={note}
                 disabled={loading || actionLoading}
                 onRefresh={async () => {
                   const current = await api.getNote(note.id);
@@ -855,7 +859,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
                   return current;
                 }} />}
 
-              {spring && hasRole('ADMIN') && <AdminNoteTextEditor note={note}
+              {!readOnly && spring && hasRole('ADMIN') && <AdminNoteTextEditor note={note}
                 disabled={loading || actionLoading}
                 onRefresh={async () => {
                   const current = await api.getNote(note.id);
@@ -888,7 +892,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
                     </button>
                   )}
 
-                  {(import.meta.env.VITE_MEMO_BACKEND === 'spring' ? canEditOwnDraft(user?.role, user?.id, note) : canEdit && note.status !== 'APPROVED') && onEditNote && (
+                  {!readOnly && (import.meta.env.VITE_MEMO_BACKEND === 'spring' ? canEditOwnDraft(user?.role, user?.id, note) : canEdit && note.status !== 'APPROVED') && onEditNote && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1108,7 +1112,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
           onClose={() => setShowNoteSourceModal(false)}
           noteId={note.id}
           noteNumber={note.noteNumber}
-          readOnly={spring ? !hasRole('ADMIN') && !canEditOwnDraft(user?.role, user?.id, note) : !canEdit || note.status === 'APPROVED'}
+          readOnly={readOnly || (spring ? !hasRole('ADMIN') && !canEditOwnDraft(user?.role, user?.id, note) : !canEdit || note.status === 'APPROVED')}
           onOpenLinksModal={() => {
             setShowNoteSourceModal(false);
             setShowLinksModal(true);
