@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate shell syntax
         run: |
-          for f in deploy/offline/*.sh deploy/offline/tests/*.sh; do bash -n "$f"; done
+          for f in deploy/offline/*.sh deploy/offline/tests/*.sh deploy/offline/cache/*.sh; do bash -n "$f"; done
           bash deploy/offline/tests/build-command-test.sh
       - name: Reject missing prepared dependencies before creating a release
         run: |
@@ -32,6 +32,14 @@ jobs:
           test ! -e "$RUNNER_TEMP/missing-cache"
       - name: Prepare reusable local Maven and npm dependencies
         run: bash deploy/offline/prepare-dependencies.sh linux/amd64
+      - name: Verify completed Maven downloads persist independently of preparation containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          source deploy/offline/cache-images.sh
+          memo_cache_refs linux/amd64 "$(git rev-parse HEAD)"
+          docker volume inspect "$memo_maven_volume" >/dev/null
+          docker run --rm --network none --mount "type=volume,source=$memo_maven_volume,target=/opt/memo-m2,readonly" --entrypoint sh "$memo_api_base" -c 'test -s /opt/memo-m2/org/springframework/boot/spring-boot-starter-parent/4.2.0/spring-boot-starter-parent-4.2.0.pom'
       - name: Verify dependency preparation is reusable
         shell: bash
         run: |

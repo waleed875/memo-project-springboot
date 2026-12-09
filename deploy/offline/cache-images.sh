@@ -11,8 +11,12 @@ memo_cache_refs() {
   local platform=$1 commit=$2 arch="${1#linux/}" key
   # Git tree entries are stable across checkout paths and timestamps. Separate
   # keys mean npm changes do not invalidate Maven, and vice versa.
-  key=$(git ls-tree "$commit" -- backend/pom.xml deploy/offline/cache/api-dependencies.Dockerfile | sha256sum | cut -d' ' -f1)
+  key=$(git ls-tree "$commit" -- backend/pom.xml deploy/offline/cache/api-dependencies.Dockerfile deploy/offline/cache/api-snapshot.Dockerfile deploy/offline/cache/warm-maven.sh | sha256sum | cut -d' ' -f1)
   memo_api_deps="memo-local/cache-api-deps:$arch-$key"
+  memo_api_base="memo-local/cache-api-base:$arch-$key"
+  memo_api_warm="memo-local/cache-api-warm:$arch-$commit"
+  memo_maven_volume="memo-offline-maven-cache-$arch"
+  memo_maven_container="memo-offline-maven-prepare-$arch"
   key=$(git ls-tree "$commit" -- deploy/offline/cache/api-runtime.Dockerfile | sha256sum | cut -d' ' -f1)
   memo_api_runtime="memo-local/cache-api-runtime:$arch-$key"
   key=$(git ls-tree "$commit" -- frontend/package.json frontend/package-lock.json deploy/offline/cache/frontend-dependencies.Dockerfile | sha256sum | cut -d' ' -f1)

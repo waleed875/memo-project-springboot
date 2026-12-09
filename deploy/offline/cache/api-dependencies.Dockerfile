@@ -12,18 +12,4 @@ RUN set -eu; \
 FROM base AS warm
 COPY pom.xml .
 COPY src ./src
-# Resolve the actual package lifecycle, including test providers and plugins.
-# Keep partially fetched artifacts across attempts in the same build layer.
-# Retry only transient network failures, never hide compilation/test failures.
-RUN set -eu; \
-    for attempt in 1 2 3 4; do \
-      if mvn -B -ntp -Dmaven.repo.local=/opt/memo-m2 package > /tmp/memo-maven.log 2>&1; then \
-        cat /tmp/memo-maven.log; rm -f /tmp/memo-maven.log; break; \
-      fi; \
-      cat /tmp/memo-maven.log; \
-      if [ "$attempt" -eq 4 ] || ! grep -Ei 'status code: (429|502|503|504)|Connection timed out|Read timed out|Connection reset|Temporary failure in name resolution' /tmp/memo-maven.log >/dev/null; then exit 1; fi; \
-      echo "Transient Maven repository failure, retry $attempt/3"; \
-      sleep "$((attempt * 20))"; \
-    done
-FROM base
-COPY --from=warm /opt/memo-m2 /opt/memo-m2
+COPY MemoWarmMaven.sh /usr/local/bin/memo-warm-maven
