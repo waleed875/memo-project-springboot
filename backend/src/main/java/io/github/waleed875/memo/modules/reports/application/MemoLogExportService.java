@@ -12,7 +12,7 @@ public final class MemoLogExportService {
     static final List<String> TYPES=List.of("ENTRY","EXIT","TRANSFER","DELIVERY");
     static final List<String> TYPE_NAMES=List.of("الإدخال","الإخراج","المناقلة","التسليم");
     private static final List<String> BASIC=List.of("المعرف الثابت","رمز نوع المذكرة","نوع المذكرة","معرف الشركة","الشركة",
-        "المصنع","خط الإنتاج","رقم المذكرة","رقم المذكرة المرتبطة","تاريخ التحرير","تاريخ الوصول","الحالة","المدخل","ملاحظات");
+        "المصنع","خط الإنتاج","رقم المذكرة","رقم المذكرة المرتبطة","تاريخ التحرير","تاريخ الوصول","الحالة","المدخل","ملاحظات","المقابل البديل المسجل");
     private final ReportCenterService center;
     private final MemoLogDatasetReader reader;
     private final ReportWorkbook workbook;
@@ -64,7 +64,7 @@ public final class MemoLogExportService {
             for(var n:d.notes()){
                 if(!type.equals(n.typeCode()))continue;
                 var base=Arrays.asList(n.id(),n.typeCode(),n.typeName(),n.companyId(),n.company(),n.factory(),n.line(),n.number(),
-                    n.linkedNumber(),n.writing(),n.arrival(),n.status(),n.creator(),n.notes());
+                    n.linkedNumber(),n.writing(),n.arrival(),n.status(),n.creator(),n.notes(),n.alternativeCounterpart());
                 notes.add(new Row(base,false));
                 var raw=new ArrayList<Object>(base);
                 raw.add("ArrivalDate".equals(d.scope().dateBasis())?"تاريخ الوصول":"تاريخ الكتابة");
