@@ -1,6 +1,7 @@
 import type { DashboardLineErrors, CompanyMetrics, CompanyMonthlyRow, DashboardFilters, DashboardLookups, DashboardSnapshot, ReviewQueueResult } from '../types/dashboard'
 import type {
   CompanyModel,
+  CounterpartTypeModel,
   FactoryModel,
   ProductionLineModel,
   NoteTypeModel,
@@ -445,6 +446,19 @@ getSetupStatus(): Promise<{ isConfigured: boolean; internalNetworkSetup?: boolea
     })
   },
 
+  getCounterpartTypes(includeInactive = false, signal?: AbortSignal): Promise<CounterpartTypeModel[]> {
+    return requestJson<CounterpartTypeModel[]>(`/api/master/counterpart-types?includeInactive=${includeInactive}`, { signal })
+  },
+  createCounterpartType(value: Pick<CounterpartTypeModel, 'nameAr' | 'isActive'>): Promise<CounterpartTypeModel> {
+    return requestJson<CounterpartTypeModel>('/api/master/counterpart-types', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+    })
+  },
+  updateCounterpartType(id: string, value: Pick<CounterpartTypeModel, 'nameAr' | 'isActive'> & { expectedRevision: number }): Promise<CounterpartTypeModel> {
+    return requestJson<CounterpartTypeModel>(`/api/master/counterpart-types/${encodeURIComponent(id)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+    })
+  },
   getNoteTypes(): Promise<NoteTypeModel[]> {
     return requestJson<NoteTypeModel[]>('/api/master/note-types')
   },
