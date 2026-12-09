@@ -1,7 +1,8 @@
-# Docker Standalone / Portainer. Import local images first. No build or source bind mounts.
+# Template: use generated bundle/stack.yml in Portainer, not this source template.
+# Docker Standalone. Import local images first. No build or source bind mounts.
 services:
   postgres:
-    image: memo-local/postgres:${MEMO_DB_RELEASE:?Set MEMO_DB_RELEASE}
+    image: memo-local/postgres:@BUILD_TAG@
     pull_policy: never
     environment:
       POSTGRES_DB: memodb_preview
@@ -22,7 +23,7 @@ services:
       retries: 20
     restart: unless-stopped
   memo-api:
-    image: memo-local/api:${MEMO_RELEASE:?Set MEMO_RELEASE}
+    image: memo-local/api:@BUILD_TAG@
     pull_policy: never
     environment:
       SERVER_PORT: "8080"
@@ -44,7 +45,7 @@ services:
       - no-new-privileges:true
     restart: unless-stopped
   memo-frontend:
-    image: memo-local/frontend:${MEMO_RELEASE:?Set MEMO_RELEASE}
+    image: memo-local/frontend:@BUILD_TAG@
     pull_policy: never
     ports:
       - "${MEMO_BIND_IP:-127.0.0.1}:${MEMO_PORT:-8084}:80"

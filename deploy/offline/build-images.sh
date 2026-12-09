@@ -3,7 +3,14 @@
 set -Eeuo pipefail
 umask 077
 fail(){ echo "$*" >&2; exit 2; }
-[[ $# == 2 ]] || fail "Usage: bash deploy/offline/build-images.sh linux/amd64|linux/arm64 NEW_ABSOLUTE_OUTPUT_DIR"
+[[ $# == 2 || $# == 3 ]] || fail "Usage: bash deploy/offline/build-images.sh linux/amd64|linux/arm64 NEW_ABSOLUTE_OUTPUT_DIR [--app-only]"
+mode=full
+services=(postgres api frontend)
+if [[ $# == 3 ]]; then
+  [[ "$3" == --app-only ]] || fail "Unknown option: $3"
+  mode=app-only
+  services=(api frontend)
+fi
 platform=$1
 case "$platform" in linux/amd64|linux/arm64) ;; *) fail "Unsupported target platform";; esac
 out=$2
@@ -14,38 +21,49 @@ parent=$(cd "$(dirname "$out")" && pwd -P)
 out="$parent/$(basename "$out")"
 cd "$root"
 git diff --quiet HEAD -- || fail "Commit tracked changes before creating a release"
-release=$(git rev-parse HEAD)
-[[ "$release" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid commit"
+commit=$(git rev-parse HEAD)
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid commit"
+release="fix-$(date -u +%Y%m%d-%H%M%S)-${commit:0:12}"
 mkdir -- "$out"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-git archive "$release" | tar -xf - -C "$work"
+git archive "$commit" | tar -xf - -C "$work"
 # Use explicit minimal PostgreSQL build context; migration assets are inside the image.
-mkdir "$work/pg-context"
-cp "$work/deploy/offline/Postgres.Dockerfile" "$work/pg-context/Dockerfile"
-cp "$work/deploy/init-preview-database.sh" "$work/pg-context/"
-cp -r "$work/database/migrations" "$work/pg-context/"
-cp "$work/database/spring-migrations/001_review_field_corrections.sql" "$work/pg-context/"
-for service in postgres api frontend; do
+if [[ "$mode" == full ]]; then
+  mkdir "$work/pg-context"
+  cp "$work/deploy/offline/Postgres.Dockerfile" "$work/pg-context/Dockerfile"
+  cp "$work/deploy/init-preview-database.sh" "$work/pg-context/"
+  cp -r "$work/database/migrations" "$work/pg-context/"
+  cp "$work/database/spring-migrations/001_review_field_corrections.sql" "$work/pg-context/"
+fi
+for service in "${services[@]}"; do
   case "$service" in postgres) context="$work/pg-context";; api) context="$work/backend";; frontend) context="$work/frontend";; esac
   tag="memo-local/$service:$release"
-  # A commit tag is not overwritten. Reuse an already built local tag only if its platform matches.
-  if ! docker image inspect "$tag" >/dev/null 2>&1; then
-    docker build --platform "$platform" --tag "$tag" "$context"
-  fi
+  # Never overwrite an existing timestamped release.
+  if docker image inspect "$tag" >/dev/null 2>&1; then fail "Tag already exists: $tag"; fi
+  docker buildx build --progress=plain --platform "$platform" --load --tag "$tag" "$context"
   actual=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")
   [[ "$actual" == "$platform" ]] || fail "Existing $tag has wrong platform: $actual"
 done
 printf '%s\n' "$release" > "$out/release.txt"
 printf '%s\n' "$platform" > "$out/platform.txt"
+printf '%s\n' "$commit" > "$out/commit.txt"
+printf '%s\n' "$mode" > "$out/mode.txt"
 : > "$out/image-ids.txt"
-for service in postgres api frontend; do
+tags=()
+for service in "${services[@]}"; do
   tag="memo-local/$service:$release"
+  tags+=("$tag")
   printf '%s %s\n' "$tag" "$(docker image inspect --format '{{.Id}}' "$tag")" >> "$out/image-ids.txt"
 done
-docker image save "memo-local/postgres:$release" "memo-local/api:$release" "memo-local/frontend:$release" | gzip -c > "$out/images.tar.gz"
-cp "$work/deploy/offline/stack.yml" "$out/stack.yml"
-sed "s/^MEMO_RELEASE=$/MEMO_RELEASE=$release/;s/^MEMO_DB_RELEASE=$/MEMO_DB_RELEASE=$release/" "$work/deploy/offline/.env.example" > "$out/stack.env.example"
-cp "$work/deploy/offline/bootstrap-admin.sh" "$out/bootstrap-admin.sh"
-(cd "$out"; sha256sum images.tar.gz release.txt platform.txt image-ids.txt stack.yml stack.env.example bootstrap-admin.sh > SHA256SUMS)
-echo "Release $release prepared in $out. No database contents or passwords included."
+docker image save -o "$out/images.tar" "${tags[@]}"
+files=(images.tar release.txt platform.txt commit.txt mode.txt image-ids.txt app-images.txt)
+if [[ "$mode" == full ]]; then
+  sed "s/@BUILD_TAG@/$release/g" "$work/deploy/offline/stack.yml" > "$out/stack.yml"
+  cp "$work/deploy/offline/.env.example" "$out/stack.env.example"
+  cp "$work/deploy/offline/bootstrap-admin.sh" "$out/bootstrap-admin.sh"
+  files+=(stack.yml stack.env.example bootstrap-admin.sh)
+fi
+printf 'image: memo-local/api:%s\nimage: memo-local/frontend:%s\n' "$release" "$release" > "$out/app-images.txt"
+(cd "$out"; sha256sum "${files[@]}" > SHA256SUMS)
+echo "Release $release ($mode) prepared in $out. No database contents or passwords included."
