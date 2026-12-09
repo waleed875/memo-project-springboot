@@ -342,6 +342,16 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
       </section>
 
       {/* 5. Detail Tables (Field Errors & Factories) */}
+      {!!data.alternativeCounterparts?.length && <section className="my-5 print:my-2" aria-label="توزيع المقابل البديل">
+        <h2 className="font-bold mb-2 text-[#054239]">توزيع المقابل البديل (حسب الاسم التاريخي)</h2>
+        <table className="w-full text-right text-xs print:text-[10px] border-collapse border border-[#988561]">
+          <thead className="bg-[#EDEBE0]"><tr><th className="p-2 border border-[#988561]">نوع المقابل المسجل</th><th className="p-2 border border-[#988561]">عدد مذكرات الإدخال</th></tr></thead>
+          <tbody>{data.alternativeCounterparts.map(row => <tr key={row.historicalName}><td className="p-2 border border-[#988561]">{row.historicalName}</td><td className="p-2 border border-[#988561]">{row.noteCount}</td></tr>)}
+            <tr className="font-bold"><td className="p-2 border border-[#988561]">الإجمالي</td><td className="p-2 border border-[#988561]">{data.alternativeCounterparts.reduce((sum,row)=>sum+row.noteCount,0)}</td></tr>
+          </tbody>
+        </table>
+        <p className="text-xs mt-1">إحصاء مستقل؛ لا يغير مؤشر كفاءة الآليات. يعرض المصدر الحالي بالاسم المسجل تاريخياً.</p>
+      </section>}
       <section className="my-5 print:my-2" aria-label="جداول التفاصيل التحليلية">
         <div className="doc-tables-grid grid grid-cols-1 md:grid-cols-2 print:!grid-cols-2 gap-4 print:!gap-2">
           {/* Table 1: Top Error Fields */}
