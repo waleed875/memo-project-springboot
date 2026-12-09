@@ -59,6 +59,13 @@ public final class ReportExcelService {
         for(var f:d.fieldErrors())add(rows,f.fieldLabel(),f.errorItems(),f.checkedItems(),f.errorRate());
         heading(rows,"أداء المصانع");heading(rows,"المصنع","الإجمالي","سليمة بعد المراجعة","نسبة المذكرات السليمة (%)");
         for(var f:d.factories())add(rows,f.factoryName(),f.totalNotes(),f.cleanReviewedNotes(),f.cleanReviewedNotePercent());
+        if(!d.alternativeCounterparts().isEmpty()){
+            heading(rows,"توزيع المقابل البديل (حسب الاسم التاريخي)");
+            heading(rows,"نوع المقابل المسجل","عدد مذكرات الإدخال");
+            for(var counterpart:d.alternativeCounterparts())add(rows,counterpart.historicalName(),counterpart.noteCount());
+            add(rows,"الإجمالي",d.alternativeCounterparts().stream().mapToLong(CompanyDetailedReport.CounterpartCount::noteCount).sum());
+            add(rows,"ملاحظة","إحصاء مستقل؛ لا يغير مؤشر كفاءة الآليات. يعرض المصدر الحالي بالاسم المسجل تاريخياً.");
+        }
         add(rows,"آخر وصول",d.lastArrivalAt());add(rows,"عدد المصانع",d.factoryCount());add(rows,"صدر بتاريخ",issue.issuedAt(),d.applicationName());
         return new Sheet("التقرير التفصيلي",rows,5);
     }
