@@ -11,3 +11,24 @@ export function currentReviewCorrections(note: NoteModel | null): ReviewFieldCor
   const latest = note.reviewHistory?.find(event => event.action === 'RETURN_FOR_CORRECTION')
   return latest?.fieldCorrections ?? []
 }
+
+// Initial controlled choices for new returns. Persist the selected Arabic text
+// in the established review history contract; never rewrite historical reasons.
+export const RETURN_CORRECTION_REASONS = [
+  'بيانات غير صحيحة',
+  'بيانات ناقصة',
+  'المرفق غير واضح',
+  'المرفق غير مطابق للمذكرة',
+  'خطأ في التاريخ',
+  'خطأ في رقم المذكرة',
+  'خطأ في ربط المذكرة',
+  'خطأ في مؤشرات التدقيق',
+  'خطأ في الوزن',
+  'خطأ في الكمية',
+  'البند غير موجود',
+  'البند غير مكتمل',
+] as const
+
+export function isReturnCorrectionReason(reason: string): boolean {
+  return RETURN_CORRECTION_REASONS.some(value => value === reason)
+}
