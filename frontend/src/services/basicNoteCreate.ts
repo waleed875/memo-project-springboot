@@ -9,6 +9,7 @@ export type BasicCreateInput = {
   selectedFileCount: number
   selectedFiles?: readonly File[]
   duplicateDetected: boolean
+  alternativeCounterpart?: { id: string; revision: number } | null
   duplicateResolution?: CompanyDuplicateResolution | null
 }
 
@@ -38,6 +39,11 @@ export function basicCreateBody(input: BasicCreateInput) {
   }
   if (note.isLoot && related.length) throw new Error('لا يمكن ربط مذكرة الغنائم بمذكرة أخرى.')
   if (note.isLoot && note.isInvoice) throw new Error('لا يمكن جمع تصنيفي الغنائم والفواتير في مذكرة واحدة.')
+  const alternative = input.alternativeCounterpart
+  if (alternative && (!alternative.id.trim() || !Number.isSafeInteger(alternative.revision) ||
+    alternative.revision < 1 || related.length || note.isLoot || note.isInvoice)) {
+    throw new Error('لا يمكن جمع نوع مقابل بديل مع روابط المذكرات أو الغنائم أو الفواتير.')
+  }
   const resolution = input.duplicateResolution ?? null
   if (resolution && (resolution.classification !== 'COMPANY_DUPLICATE_NUMBER' || !resolution.matchedNoteId.trim())) {
     throw new Error('قرار التكرار غير صالح.')
@@ -63,6 +69,7 @@ export function basicCreateBody(input: BasicCreateInput) {
     notes: note.notes ?? null,
     relatedNoteIds: related,
     duplicateResolution: resolution,
+    ...(alternative ? { alternativeCounterpart: { id: alternative.id, revision: alternative.revision } } : {}),
     ...(note.isLoot ? { isLoot: true } : {}),
     ...(note.isInvoice ? { isInvoice: true } : {}),
   }
