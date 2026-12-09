@@ -25,14 +25,15 @@ trap cleanup EXIT
 tag="memo-local/postgres:$(cat "$bundle/release.txt")"
 printf 'select 1;\n' > "$work/skip-transfer.sql"
 chmod 644 "$work/skip-transfer.sql"
-# Simulate an existing 070 + 001 volume by masking only the new init file.
+# Simulate an existing 070 + 001 volume by masking both candidate init files.
 docker volume create memo-offline-data >/dev/null
 created_volume=true
 docker run -d --pull=never --network none --name "$db" \
   --label com.docker.compose.project=memo-upgrade-ci --label com.docker.compose.service=postgres \
   -e POSTGRES_DB=memodb_preview -e POSTGRES_USER=memo_preview -e "POSTGRES_PASSWORD=$(openssl rand -hex 32)" \
   -v memo-offline-data:/var/lib/postgresql/data \
-  -v "$work/skip-transfer.sql:/docker-entrypoint-initdb.d/20-spring-entry-transfer.sql:ro" "$tag" >/dev/null
+  -v "$work/skip-transfer.sql:/docker-entrypoint-initdb.d/20-spring-entry-transfer.sql:ro" \
+  -v "$work/skip-transfer.sql:/docker-entrypoint-initdb.d/30-spring-counterpart-catalog.sql:ro" "$tag" >/dev/null
 created_db=true
 ready=false
 for i in {1..90}; do
