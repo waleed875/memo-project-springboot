@@ -18,6 +18,7 @@ services:
           psql -XAt -U memo_preview -d memodb_preview -c "select database_version from system.database_settings where singleton is true and to_regclass('core.note_review_field_corrections') is not null" 2>/dev/null | grep -qx 070
       interval: 10s
       timeout: 3s
+      start_period: 60s
       retries: 20
     restart: unless-stopped
   memo-api:

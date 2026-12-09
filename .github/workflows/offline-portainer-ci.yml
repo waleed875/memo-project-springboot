@@ -66,6 +66,15 @@ jobs:
           "${compose[@]}" down
           "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
           "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+      - name: Diagnose synthetic stack startup failure
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/memo-release" || exit 0
+          if test -f private.env; then
+            compose=(docker compose -p memo-offline --env-file private.env -f stack.yml)
+            "${compose[@]}" ps -a
+            "${compose[@]}" logs --no-color --tail=120 postgres memo-api
+          fi
       - name: Stop ephemeral stack and remove test credentials
         if: always()
         run: |
