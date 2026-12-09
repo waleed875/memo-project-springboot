@@ -19,7 +19,7 @@ export function KpiCard({ title, value, tint, compact = false, valueClassName }:
         {title}
       </p>
       <p className={(compact ? 'dashboard-kpi-value tnum font-bold leading-none' : 'mt-2 text-3xl font-bold leading-none tnum') + (valueClassName ? ' ' + valueClassName : '')}>
-        {displayValue}
+        <bdi dir={value === '—' ? 'auto' : /^[0-9+−-]/.test(value) ? 'ltr' : 'auto'}>{displayValue}</bdi>
       </p>
     </div>
   )
