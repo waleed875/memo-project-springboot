@@ -2,7 +2,12 @@
 # Transfer images over verified SSH; never build, deploy, prune or touch DB on remote.
 set -Eeuo pipefail
 fail(){ echo "$*" >&2; exit 2; }
-[[ $# == 2 ]] || fail "Usage: bash deploy/offline/upload-images.sh BUNDLE_DIRECTORY user@server"
+[[ $# == 2 || $# == 3 ]] || fail "Usage: bash deploy/offline/upload-images.sh BUNDLE_DIRECTORY user@server [--password]"
+password_mode=false
+if [[ $# == 3 ]]; then
+  [[ "$3" == --password ]] || fail "Unknown option: $3"
+  password_mode=true
+fi
 bundle=$(cd "$1" && pwd -P)
 target=$2
 [[ "$target" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || fail "Use user@IPv4-or-DNS-name"
@@ -16,7 +21,37 @@ mode=$(cat mode.txt)
 case "$mode" in full) services=(postgres api frontend);; app-only) services=(api frontend);; *) fail "Unknown bundle mode";; esac
 mapfile -t records < image-ids.txt
 [[ ${#records[@]} == ${#services[@]} ]] || fail "Wrong image record count"
-sshcmd=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$target")
+common=(-o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3)
+auth=(-o BatchMode=yes)
+control_dir=
+remote_dir=
+cleanup(){
+  local status=$?
+  if [[ -n "$remote_dir" ]]; then
+    "${sshcmd[@]}" "rm -f -- '$remote_dir/images.tar'; rmdir -- '$remote_dir'" || echo "Remove staging directory manually: $remote_dir" >&2
+  fi
+  if [[ -n "$control_dir" ]]; then
+    ssh "${common[@]}" -S "$control_dir/socket" -O exit "$target" >/dev/null 2>&1 || true
+    rm -f -- "$control_dir/socket"
+    rmdir -- "$control_dir" || true
+  fi
+  return "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if [[ "$password_mode" == true ]]; then
+  [[ -t 0 && -t 2 ]] || fail "--password requires an interactive terminal"
+  control_dir=$(umask 077; mktemp -d /tmp/memo-ssh.XXXXXXXX)
+  echo "Authenticate once with your SSH server password."
+  # OpenSSH prompts on the terminal; no password is captured or stored by this script.
+  ssh "${common[@]}" -o BatchMode=no -o PubkeyAuthentication=no \
+    -o PreferredAuthentications=password,keyboard-interactive \
+    -o ControlMaster=yes -o ControlPersist=no -S "$control_dir/socket" -fN "$target"
+  ssh "${common[@]}" -S "$control_dir/socket" -O check "$target"
+  auth+=(-o ControlMaster=no -o "ControlPath=$control_dir/socket" -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive)
+fi
+sshcmd=(ssh "${common[@]}" "${auth[@]}" "$target")
 remote=$("${sshcmd[@]}" "docker info --format '{{.OSType}}/{{.Architecture}}'")
 case "$remote" in linux/x86_64) remote=linux/amd64;; linux/aarch64) remote=linux/arm64;; esac
 [[ "$remote" == "$platform" ]] || fail "Target platform $remote differs from release $platform"
@@ -31,11 +66,10 @@ for service in "${services[@]}"; do
   ((i+=1))
 done
 # Stage a private archive with scp, verify it on the server, then load locally.
-remote_dir=$("${sshcmd[@]}" 'umask 077; mktemp -d /tmp/memo-upload.XXXXXXXX')
-[[ "$remote_dir" =~ ^/tmp/memo-upload\.[A-Za-z0-9]{8}$ ]] || fail "Unexpected remote staging directory"
-cleanup(){ "${sshcmd[@]}" "rm -f -- '$remote_dir/images.tar'; rmdir -- '$remote_dir'" || echo "Remove staging directory manually: $remote_dir" >&2; }
-trap cleanup EXIT
-scp -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 images.tar "$target:$remote_dir/images.tar"
+staged=$("${sshcmd[@]}" 'umask 077; mktemp -d /tmp/memo-upload.XXXXXXXX')
+[[ "$staged" =~ ^/tmp/memo-upload\.[A-Za-z0-9]{8}$ ]] || fail "Unexpected remote staging directory"
+remote_dir=$staged
+scp "${common[@]}" "${auth[@]}" images.tar "$target:$remote_dir/images.tar"
 archive_hash=$(sha256sum images.tar | cut -d' ' -f1)
 [[ "$archive_hash" =~ ^[0-9a-f]{64}$ ]] || fail "Invalid archive hash"
 "${sshcmd[@]}" "cd '$remote_dir' && printf '%s  images.tar\\n' '$archive_hash' | sha256sum -c - && docker image load -i images.tar"
