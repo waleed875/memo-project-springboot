@@ -54,6 +54,8 @@ jobs:
         run: bash deploy/offline/build-images.sh linux/amd64 "$RUNNER_TEMP/memo-release" --offline
       - name: Verify actual SSH transfer to the isolated runner Docker daemon
         run: bash deploy/offline/tests/ssh-import-ci.sh "$RUNNER_TEMP/memo-release"
+      - name: Rehearse upgrade of existing 070 database and restore its backup
+        run: bash deploy/offline/tests/transfer-upgrade-ci.sh "$RUNNER_TEMP/memo-release"
       - name: Verify stack without source or pull access
         run: |
           set -euo pipefail
