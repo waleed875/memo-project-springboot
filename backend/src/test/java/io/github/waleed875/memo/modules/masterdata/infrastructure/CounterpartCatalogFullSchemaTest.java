@@ -170,6 +170,13 @@ class CounterpartCatalogFullSchemaTest {
         var blocked=new NoteSourceDraft(NoteSourceType.Other,null,null,List.of(),List.of(),linked.id()+":"+linked.updatedAt(),choice);
         assertThrows(NoteCreateConflict.class,()->sources.save(saved.noteId(),admin,false,blocked));
         assertEquals(1L,jdbc.queryForObject("select count(*) from core.note_links where source_note_id=? and related_note_id=?",Long.class,saved.noteId(),transfer));
+        // The account can still be active while its role is disabled.
+        jdbc.update("update auth.roles set is_active=false where code='ADMIN'");
+        try {
+            assertThrows(MasterDataForbiddenException.class,()->store.save(null,"Denied inactive role",true,null,admin));
+        } finally {
+            jdbc.update("update auth.roles set is_active=true where code='ADMIN'");
+        }
         jdbc.update("update system.app_settings set value='LOCAL' where key='APP_MODE'");
         try {
             assertThrows(MasterDataReadOnlyException.class,()->store.save(created.id(),name,true,2L,admin));
