@@ -335,6 +335,7 @@ export interface ReportIdentitySettingsModel {
 }
 
 export interface CompanyReportDataModel {
+  alternativeCounterparts?: Array<{ historicalName: string; noteCount: number }>;
   companyName: string;
   applicationName: string;
   filterSummary: string;
