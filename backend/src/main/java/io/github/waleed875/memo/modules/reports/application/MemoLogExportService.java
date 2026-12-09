@@ -12,7 +12,8 @@ public final class MemoLogExportService {
     static final List<String> TYPES=List.of("ENTRY","EXIT","TRANSFER","DELIVERY");
     static final List<String> TYPE_NAMES=List.of("الإدخال","الإخراج","المناقلة","التسليم");
     private static final List<String> BASIC=List.of("المعرف الثابت","رمز نوع المذكرة","نوع المذكرة","معرف الشركة","الشركة",
-        "المصنع","خط الإنتاج","رقم المذكرة","رقم المذكرة المرتبطة","تاريخ التحرير","تاريخ الوصول","الحالة","المدخل","ملاحظات","المقابل البديل المسجل");
+        "المصنع","خط الإنتاج","رقم المذكرة","رقم المذكرة المرتبطة","تاريخ التحرير","تاريخ الوصول","الحالة","المدخل","ملاحظات");
+    private static final String ALTERNATIVE="المقابل البديل المسجل";
     private final ReportCenterService center;
     private final MemoLogDatasetReader reader;
     private final ReportWorkbook workbook;
@@ -43,7 +44,8 @@ public final class MemoLogExportService {
     public static List<Sheet> sheets(MemoLogDataset d){
         var summary=table("المؤشر","القيمة","الوحدة","حالة البيانات","التعريف");
         var companies=table("معرف الشركة","الشركة","فعالة","عدد المذكرات");
-        var notes=new ArrayList<Row>();notes.add(new Row(BASIC,true));
+        var noteCaptions=new ArrayList<>(BASIC);noteCaptions.add(ALTERNATIVE);
+        var notes=new ArrayList<Row>();notes.add(new Row(noteCaptions,true));
         var items=table("المعرف الثابت","نوع المذكرة","الشركة","رقم المذكرة","البند","علامة المتابعة","نتيجة البند");
         var audit=table("البند","الإجمالي","الصحيح","يحتاج متابعة","نسبة الصحة");
         var statistics=table("نوع التجميع","الاسم","إجمالي المذكرات","البنود الصحيحة","بنود تحتاج متابعة","نسبة الصحة");
@@ -55,6 +57,7 @@ public final class MemoLogExportService {
             var captions=new ArrayList<>(BASIC);
             captions.addAll(List.of("أساس التاريخ","بداية الفترة","نهاية الفترة","قطع تاريخ الوصول"));
             defs.forEach(f->captions.add(f.caption()));
+            captions.add(ALTERNATIVE);
             var rows=new ArrayList<Row>();rows.add(new Row(captions,true));typeRows.put(type,rows);
         }
         Comparator<Key> order=Comparator.comparing(Key::dimension).thenComparing(Key::label).thenComparing(Key::identity);
@@ -64,8 +67,9 @@ public final class MemoLogExportService {
             for(var n:d.notes()){
                 if(!type.equals(n.typeCode()))continue;
                 var base=Arrays.asList(n.id(),n.typeCode(),n.typeName(),n.companyId(),n.company(),n.factory(),n.line(),n.number(),
-                    n.linkedNumber(),n.writing(),n.arrival(),n.status(),n.creator(),n.notes(),n.alternativeCounterpart());
-                notes.add(new Row(base,false));
+                    n.linkedNumber(),n.writing(),n.arrival(),n.status(),n.creator(),n.notes());
+                var noteRow=new ArrayList<Object>(base);noteRow.add(n.alternativeCounterpart());
+                notes.add(new Row(noteRow,false));
                 var raw=new ArrayList<Object>(base);
                 raw.add("ArrivalDate".equals(d.scope().dateBasis())?"تاريخ الوصول":"تاريخ الكتابة");
                 raw.add(d.scope().from().equals(LocalDate.of(1,1,1))?null:d.scope().from());raw.add(d.scope().to());raw.add(d.scope().entryCutoffDate());
@@ -81,6 +85,8 @@ public final class MemoLogExportService {
                     for(var key:keys)stats.get(key).item(flag);
                     if(flag==0)correct++;else follow++;
                 }
+                // Append after existing indicators to preserve legacy column positions.
+                raw.add(n.alternativeCounterpart());
                 typeRows.get(type).add(new Row(raw,false));
             }
         }
