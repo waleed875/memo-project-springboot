@@ -50,28 +50,31 @@ describe('review field correction return', () => {
   })
   it('inherits the general remark and permits specific overrides on the original revision', async () => {
     await open()
+    expect(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)').tagName).toBe('SELECT')
+    expect(screen.getByRole('option',{name:'المرفق غير واضح'})).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', {name:'سبب الإعادة (ملاحظة عامة)'})).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: 'بند قديم' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: '  تصحيح البيانات  ' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'بيانات غير صحيحة' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'الكمية', exact: true }))
     const submit = screen.getByRole('button', { name: 'تأكيد الإعادة' })
     expect(submit).toBeEnabled()
-    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: '  خطأ الوزن  ' } })
+    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'خطأ في الوزن' } })
     expect(submit).toBeEnabled()
-    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الكمية'), { target: { value: 'خطأ العدد' } })
+    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الكمية'), { target: { value: 'خطأ في الكمية' } })
     expect(submit).toBeEnabled()
     fireEvent.click(submit)
-    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'تصحيح البيانات', original.updatedAt, [
-      { fieldId: 'weight', remark: 'خطأ الوزن' }, { fieldId: 'qty', remark: 'خطأ العدد' },
+    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'بيانات غير صحيحة', original.updatedAt, [
+      { fieldId: 'weight', remark: 'خطأ في الوزن' }, { fieldId: 'qty', remark: 'خطأ في الكمية' },
     ]))
   })
   it('writes one shared remark for selected fields without requiring duplicates', async () => {
     await open()
-    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'غير موجودة' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'البند غير موجود' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإعادة' }))
-    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'غير موجودة', original.updatedAt, [
-      { fieldId: 'weight', remark: 'غير موجودة' },
+    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'البند غير موجود', original.updatedAt, [
+      { fieldId: 'weight', remark: 'البند غير موجود' },
     ]))
   })
   it('permits field-only guidance and rejects blank selected fields', async () => {
@@ -79,27 +82,27 @@ describe('review field correction return', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
     const submit = screen.getByRole('button', { name: 'تأكيد الإعادة' })
     expect(submit).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'غير موجودة' } })
+    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'البند غير موجود' } })
     fireEvent.click(submit)
     await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'يرجى تصحيح البنود المحددة وفق الملاحظات المرفقة.', original.updatedAt, [
-      { fieldId: 'weight', remark: 'غير موجودة' },
+      { fieldId: 'weight', remark: 'البند غير موجود' },
     ]))
   })
   it('keeps the general-reason-only request compatible and removes deselected remarks', async () => {
     await open()
-    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'سبب عام' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'بيانات ناقصة' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
-    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'ملاحظة' } })
+    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'البند غير مكتمل' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإعادة' }))
-    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'سبب عام', original.updatedAt))
+    await waitFor(() => expect(api.returnNote).toHaveBeenCalledWith('memo', 'بيانات ناقصة', original.updatedAt))
   })
   it('does not silently submit if the field catalog fails and permits retry', async () => {
     vi.mocked(api.getNoteTypeFields).mockRejectedValueOnce(new Error('offline'))
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'إعادة للتصحيح', exact: true }))
     expect(await screen.findByRole('alert')).toHaveTextContent('تعذر تحميل بنود الفحص')
-    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'سبب' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'بيانات غير صحيحة' } })
     expect(screen.getByRole('button', { name: 'تأكيد الإعادة' })).toBeDisabled()
     expect(api.returnNote).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }))
@@ -109,12 +112,12 @@ describe('review field correction return', () => {
   it('retains selected remarks and displays the server error in the dialog', async () => {
     vi.mocked(api.returnNote).mockRejectedValueOnce(new Error('الترحيل غير متاح'))
     await open()
-    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'سبب' } })
+    fireEvent.change(screen.getByLabelText('سبب الإعادة (ملاحظة عامة)'), { target: { value: 'بيانات غير صحيحة' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'الوزن', exact: true }))
-    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'ملاحظة الوزن' } })
+    fireEvent.change(screen.getByLabelText('ملاحظة التصحيح — الوزن'), { target: { value: 'خطأ في الوزن' } })
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإعادة' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('الترحيل غير متاح')
-    expect(screen.getByLabelText('ملاحظة التصحيح — الوزن')).toHaveValue('ملاحظة الوزن')
+    expect(screen.getByLabelText('ملاحظة التصحيح — الوزن')).toHaveValue('خطأ في الوزن')
   })
   it('does not offer return to a different reviewer or a data-entry user', async () => {
     show('REVIEWER', 'other')

@@ -8,7 +8,7 @@ import { memoMultipart, memoFile, captureMemoCreates, readMemoCreates, stopMemoC
 const baseURL = 'http://127.0.0.1:8081';
 const number = '88064301';
 const general = 'يرجى تصحيح البنود المحددة وفق الملاحظات المرفقة.';
-const guidance = 'CI reviewer field correction';
+const guidance = 'خطأ في الوزن';
 const entryRemark = 'CI owner correction remark';
 
 async function json(page, path) {
@@ -327,7 +327,11 @@ test('real Docker preview: reviewer field return, owner temporary save and resub
       await expect(reviewer.page.getByLabel('سبب الإعادة (ملاحظة عامة)')).toHaveValue('');
       await reviewer.page.getByRole('checkbox', { name: field.fieldNameAr, exact: true }).check();
       await expect(reviewer.page.getByRole('button', { name: 'تأكيد الإعادة' })).toBeDisabled();
-      await reviewer.page.getByLabel('ملاحظة التصحيح — ' + field.fieldNameAr, { exact: true }).fill(guidance);
+      const reasonSelect = reviewer.page.getByRole('combobox', { name: 'ملاحظة التصحيح — ' + field.fieldNameAr, exact: true });
+      await expect(reasonSelect).toBeVisible({ timeout: 10000 });
+      await expect(reasonSelect.locator('option', { hasText: guidance })).toHaveCount(1);
+      await reasonSelect.selectOption({ value: guidance }, { timeout: 10000 });
+      await expect(reasonSelect).toHaveValue(guidance);
       await expect(reviewer.page.getByRole('button', { name: 'تأكيد الإعادة' })).toBeEnabled();
       await reviewer.page.getByRole('button', { name: 'تأكيد الإعادة' }).click();
       await expect.poll(async () => (await details()).status).toBe('RETURNED_FOR_CORRECTION');

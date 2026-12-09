@@ -12,7 +12,7 @@ import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
 import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel, type NoteTypeFieldModel } from '../../types/memo';
 import { canEditOwnDraft } from '../../services/ownerDraftEdit';
-import { currentReviewCorrections } from '../../services/reviewCorrections';
+import { currentReviewCorrections, RETURN_CORRECTION_REASONS, isReturnCorrectionReason } from '../../services/reviewCorrections';
 import { formatShortDate, formatDateTime } from '../../services/format';
 
 interface MemoViewModalProps {
@@ -125,8 +125,9 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
   };
 
   const generalReason = returnReason.trim();
+  const invalidGeneralReason = Boolean(generalReason && !isReturnCorrectionReason(generalReason));
   const invalidReturnFields = Object.entries(returnRemarks).some(([id, remark]) =>
-    (!remark.trim() && !generalReason) || !returnFields.some(field => field.fieldId === id));
+    (!remark.trim() && !generalReason) || (Boolean(remark.trim()) && !isReturnCorrectionReason(remark.trim())) || !returnFields.some(field => field.fieldId === id));
   const effectiveReturnReason = generalReason || (spring && Object.keys(returnRemarks).length && !invalidReturnFields
     ? 'يرجى تصحيح البنود المحددة وفق الملاحظات المرفقة.' : '');
 
@@ -227,7 +228,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
   const handleReturnForCorrection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!note || returnBusy.current || !canActOnReview || (spring && !isReviewerOwner)) return;
-    if (!effectiveReturnReason || invalidReturnFields || (spring && returnCatalogState !== 'ready')) {
+    if (!effectiveReturnReason || invalidGeneralReason || invalidReturnFields || (spring && returnCatalogState !== 'ready')) {
       setReturnError('تحقق من سبب الإرجاع وملاحظات جميع البنود المحددة.');
       return;
     }
@@ -974,20 +975,21 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
         >
           <form onSubmit={handleReturnForCorrection} className="space-y-4" dir="rtl">
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
-              اكتب الملاحظة مرة واحدة. تُطبّق الملاحظة العامة على البنود المحددة تلقائياً ما لم تكتب ملاحظة خاصة بالبند. ويمكنك الاكتفاء بملاحظات البنود دون سبب عام.
+              اختر سبب الإعادة من القائمة. يُطبّق السبب العام على البنود المحددة تلقائياً ما لم تختر سبباً خاصاً بالبند. ويمكنك الاكتفاء بأسباب البنود دون سبب عام.
             </div>
             <div>
               <label htmlFor="memo-return-reason" className="block text-xs font-semibold text-slate-300 mb-1">{spring ? "سبب الإعادة (ملاحظة عامة)" : "سبب الإعادة *"}</label>
-              <textarea
+              <select
                 id="memo-return-reason"
                 required={!spring}
                 disabled={actionLoading}
-                rows={4}
                 value={returnReason}
                 onChange={(e) => setReturnReason(e.target.value)}
-                placeholder="اكتب أسباب الإعادة والملاحظات هنا..."
-                className="w-full rounded-lg border border-slate-700 bg-slate-800 p-2.5 text-xs text-slate-100 placeholder-slate-500 focus:border-teal-500 focus:outline-none"
-              />
+                className="w-full min-h-[44px] rounded-lg border app-border app-surface app-text p-2.5 text-sm"
+              >
+                <option value="">{spring ? 'اختر سبباً عاماً (اختياري إذا حددت أسباب البنود)' : 'اختر سبب الإعادة'}</option>
+                {RETURN_CORRECTION_REASONS.map(reason => <option key={reason} value={reason}>{reason}</option>)}
+              </select>
             </div>
             {spring && <section className="space-y-2" aria-label="بنود التصحيح">
               <h3 className="text-xs font-bold text-slate-200">تحديد بنود التصحيح (اختياري)</h3>
@@ -1014,12 +1016,15 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
                         }} />
                       {field.fieldNameAr}
                     </label>
-                    {selected && <label className="mt-2 block text-xs text-rose-200">
-                      ملاحظة التصحيح — {field.fieldNameAr}
-                      <textarea required={!generalReason} placeholder={generalReason ? "تُستخدم الملاحظة العامة تلقائياً" : "اكتب ملاحظة هذا البند"} rows={2} disabled={actionLoading} value={returnRemarks[field.fieldId]}
+                    {selected && <div className="mt-2 text-xs text-rose-200">
+                      <label className="block" htmlFor={`memo-return-field-${field.fieldId}`}>ملاحظة التصحيح — {field.fieldNameAr}</label>
+                      <select id={`memo-return-field-${field.fieldId}`} required={!generalReason} disabled={actionLoading} value={returnRemarks[field.fieldId]}
                         onChange={event => setReturnRemarks(previous => ({ ...previous, [field.fieldId]: event.target.value }))}
-                        className="mt-1 w-full rounded-lg border border-rose-500/30 bg-slate-900 p-2 text-xs text-slate-100" />
-                    </label>}
+                        className="mt-1 w-full min-h-[44px] rounded-lg border app-border app-surface app-text p-2 text-sm">
+                        <option value="">{generalReason ? 'استخدام السبب العام' : 'اختر سبب تصحيح البند'}</option>
+                        {RETURN_CORRECTION_REASONS.map(reason => <option key={reason} value={reason}>{reason}</option>)}
+                      </select>
+                    </div>}
                   </div>;
                 })}
               </div>
@@ -1036,7 +1041,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
               </button>
               <button
                 type="submit"
-                disabled={actionLoading || !effectiveReturnReason || invalidReturnFields || (spring && returnCatalogState !== 'ready')}
+                disabled={actionLoading || !effectiveReturnReason || invalidGeneralReason || invalidReturnFields || (spring && returnCatalogState !== 'ready')}
                 className="min-h-[44px] px-5 py-2 text-sm font-bold rounded-lg bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-50"
               >
                 {actionLoading ? 'جارٍ الحفظ...' : 'تأكيد الإعادة'}
