@@ -1,0 +1,76 @@
+name: Offline Portainer bundle verification
+on:
+  pull_request:
+    paths:
+      - 'deploy/offline/**'
+      - 'deploy/init-preview-database.sh'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'database/migrations/**'
+      - 'database/spring-migrations/**'
+      - '.github/workflows/offline-portainer-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/offline/**'
+      - '.github/workflows/offline-portainer-ci.yml'
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell syntax
+        run: |
+          for f in deploy/offline/*.sh; do bash -n "$f"; done
+      - name: Build self-contained release
+        run: bash deploy/offline/build-images.sh linux/amd64 "$RUNNER_TEMP/memo-release"
+      - name: Remove release tags and reload archive
+        run: |
+          cd "$RUNNER_TEMP/memo-release"
+          sha256sum -c SHA256SUMS
+          while read -r tag id; do docker image rm "$tag"; done < image-ids.txt
+          docker image load -i images.tar.gz
+          while read -r tag id; do
+            test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$id"
+          done < image-ids.txt
+      - name: Verify stack without source or pull access
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/memo-release"
+          umask 077
+          sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" stack.env.example > private.env
+          compose=(docker compose -p memo-offline --env-file private.env -f stack.yml)
+          "${compose[@]}" config --format json | python3 -c '
+          import json,sys
+          c=json.load(sys.stdin)
+          for name,s in c["services"].items():
+              assert s["pull_policy"]=="never"
+              assert "build" not in s
+              assert not any(v["type"]=="bind" for v in s.get("volumes",[]))
+          assert c["volumes"]["data"]["external"] and c["volumes"]["data"]["name"]=="memo-offline-data"
+          assert not c["services"]["postgres"].get("ports") and not c["services"]["memo-api"].get("ports")
+          assert c["services"]["memo-frontend"]["ports"][0]["host_ip"]=="127.0.0.1"
+          '
+          docker volume create memo-offline-data
+          "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
+          curl -fsS http://127.0.0.1:8084/api/system/health | grep -q '"backend":"UP"'
+          curl -fsS http://127.0.0.1:8084/ | grep -q '/assets/'
+          # Activate only the pristine, disposable fixture via the real guarded command.
+          password="$(openssl rand -hex 24)"
+          printf '%s\n' "$password" | "${compose[@]}" exec -T -e SPRING_PROFILES_ACTIVE=preview-admin-bootstrap -e SPRING_MAIN_WEB_APPLICATION_TYPE=none -e MEMO_PREVIEW_BOOTSTRAP_STDIN=true memo-api java -jar /app/app.jar
+          unset password
+          "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+          "${compose[@]}" down
+          "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
+          "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+      - name: Stop ephemeral stack and remove test credentials
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/memo-release" || exit 0
+          if test -f private.env; then
+            docker compose -p memo-offline --env-file private.env -f stack.yml down
+            rm -f private.env
+          fi
