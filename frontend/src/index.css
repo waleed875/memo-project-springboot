@@ -2264,6 +2264,8 @@ h6 {
   #root :is(.kpi-card,.modern-kpi-card,.central-kpi-card,.v3-metric,.live-metric,.dashboard-preview-metric,.olive-home-kpis>div,.olive-kpi) {
     text-align: center;
   }
+  #root .kpi-card > p:first-child,
+  #root .kpi-card > .tnum,
   #root :is(.dashboard-kpi-title,.dashboard-kpi-value,.modern-kpi-title,.modern-kpi-value,.modern-kpi-detail,.central-kpi-title,.central-kpi-value,.central-kpi-hint,.v3-metric-label,.v3-metric-value,.v3-metric-detail,.live-metric-label,.live-metric-value,.live-metric-detail,.dashboard-preview-metric-label,.dashboard-preview-metric-value) {
     text-align: center;
     justify-content: center;

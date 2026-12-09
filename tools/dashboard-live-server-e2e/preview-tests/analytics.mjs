@@ -43,7 +43,7 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       await expect(summary).toBeVisible();
       await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
       await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveCSS('text-align','center');
-      await expect(summary.locator('.dashboard-kpi-title').first()).toHaveCSS('text-align','center');
+      await expect(summary.locator('.kpi-card').first().locator('p').first()).toHaveCSS('text-align','center');
       await page.locator('#legacy-tab-recent').click();
       for (const number of ['88064101', '88064102']) {
         await expect(page.locator('#legacy-panel-recent').getByRole('cell', { name: number, exact: true })).toBeVisible();
@@ -124,6 +124,7 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
         await expect(page.locator('.olive-admin')).toBeVisible();
         await page.goto('/?view=analytics&display=1&dateBasis=WritingDate&companyId='+catalog.company.id);
         await expect(page.locator('.legacy-dashboard.display-mode')).toBeVisible();
+        await expect(page.getByRole('region',{name:'ملخص',exact:true}).locator('.kpi-card').first().locator('p').first()).toHaveCSS('text-align','center');
         await expect(nav).toHaveCount(0);
         await expect(page.getByRole('region',{name:'ملخص',exact:true}).locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
         await expect(page.locator('.legacy-section')).toHaveCount(5);
