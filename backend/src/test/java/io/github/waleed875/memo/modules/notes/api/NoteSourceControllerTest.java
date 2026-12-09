@@ -111,6 +111,26 @@ class NoteSourceControllerTest {
         verify(store).remove(note,actor,false,"stale");
     }
 
+    @Test void alternativeSelectionRequiresVersionAndRejectsMixedSource() throws Exception {
+        UUID actor=UUID.randomUUID(), note=UUID.randomUUID(), type=UUID.randomUUID();
+        user(actor,"DATA_ENTRY");
+        String selection="{\"id\":\""+type+"\",\"revision\":2}";
+        mvc.perform(post(path(note)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"sourceType\":\"Other\",\"alternativeCounterpart\":"+selection+"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(path(note)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"sourceType\":\"Other\",\"otherDescription\":\"forged\",\"expectedSourceVersion\":\"absent\",\"alternativeCounterpart\":"+selection+"}"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(store);
+        mvc.perform(post(path(note)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"sourceType\":\"Other\",\"expectedSourceVersion\":\"absent\",\"alternativeCounterpart\":"+selection+"}"))
+            .andExpect(status().isOk());
+        var capture=org.mockito.ArgumentCaptor.forClass(NoteSourceDraft.class);
+        verify(store).save(eq(note),eq(actor),eq(true),capture.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(type,capture.getValue().alternativeCounterpart().id());
+        org.junit.jupiter.api.Assertions.assertEquals(2,capture.getValue().alternativeCounterpart().revision());
+    }
+
     @Test void malformedSourcePayloadFailsBeforeRepositoryWrite() throws Exception {
         user(UUID.randomUUID(),"ADMIN");
         UUID note = UUID.randomUUID();
