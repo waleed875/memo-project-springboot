@@ -24,6 +24,8 @@ git diff --quiet HEAD -- || fail "Commit tracked changes before creating a relea
 commit=$(git rev-parse HEAD)
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid commit"
 release="fix-$(date -u +%Y%m%d-%H%M%S)-${commit:0:12}"
+source "$root/deploy/offline/build-command.sh"
+select_memo_builder "$platform" || fail "Cannot build for requested platform"
 mkdir -- "$out"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -41,7 +43,7 @@ for service in "${services[@]}"; do
   tag="memo-local/$service:$release"
   # Never overwrite an existing timestamped release.
   if docker image inspect "$tag" >/dev/null 2>&1; then fail "Tag already exists: $tag"; fi
-  docker buildx build --progress=plain --platform "$platform" --load --tag "$tag" "$context"
+  "${memo_builder[@]}" --tag "$tag" "$context"
   actual=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")
   [[ "$actual" == "$platform" ]] || fail "Existing $tag has wrong platform: $actual"
 done
