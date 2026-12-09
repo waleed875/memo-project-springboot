@@ -1,0 +1,136 @@
+name: Offline Portainer bundle verification
+on:
+  pull_request:
+    paths:
+      - 'deploy/offline/**'
+      - 'deploy/init-preview-database.sh'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'database/migrations/**'
+      - 'database/spring-migrations/**'
+      - '.github/workflows/offline-portainer-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/offline/**'
+      - '.github/workflows/offline-portainer-ci.yml'
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell syntax
+        run: |
+          for f in deploy/offline/*.sh deploy/offline/tests/*.sh deploy/offline/cache/*.sh; do bash -n "$f"; done
+          bash deploy/offline/tests/build-command-test.sh
+      - name: Reject missing prepared dependencies before creating a release
+        run: |
+          if bash deploy/offline/build-images.sh linux/amd64 "$RUNNER_TEMP/missing-cache" --offline; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/missing-cache"
+      - name: Prepare reusable local Maven and npm dependencies
+        run: bash deploy/offline/prepare-dependencies.sh linux/amd64
+      - name: Verify completed Maven downloads persist independently of preparation containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          source deploy/offline/cache-images.sh
+          memo_cache_refs linux/amd64 "$(git rev-parse HEAD)"
+          docker volume inspect "$memo_maven_volume" >/dev/null
+          docker run --rm --network none --mount "type=volume,source=$memo_maven_volume,target=/opt/memo-m2,readonly" --entrypoint sh "$memo_api_base" -c 'test -s /opt/memo-m2/org/springframework/boot/spring-boot-starter-parent/4.2.0/spring-boot-starter-parent-4.2.0.pom'
+      - name: Verify dependency preparation is reusable
+        shell: bash
+        run: |
+          set -euo pipefail
+          source deploy/offline/cache-images.sh
+          memo_cache_refs linux/amd64 "$(git rev-parse HEAD)"
+          before=$(docker image inspect --format '{{.Id}}' "$memo_api_deps" "$memo_api_runtime" "$memo_frontend_deps")
+          bash deploy/offline/prepare-dependencies.sh linux/amd64
+          after=$(docker image inspect --format '{{.Id}}' "$memo_api_deps" "$memo_api_runtime" "$memo_frontend_deps")
+          test "$before" = "$after"
+      - name: Build self-contained release using prepared dependencies and disabled RUN network
+        run: bash deploy/offline/build-images.sh linux/amd64 "$RUNNER_TEMP/memo-release" --offline
+      - name: Verify actual SSH transfer to the isolated runner Docker daemon
+        run: bash deploy/offline/tests/ssh-import-ci.sh "$RUNNER_TEMP/memo-release"
+      - name: Verify stack without source or pull access
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/memo-release"
+          umask 077
+          sed "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" stack.env.example > private.env
+          compose=(docker compose -p memo-offline --env-file private.env -f stack.yml)
+          "${compose[@]}" config --format json | python3 -c '
+          import json,sys
+          c=json.load(sys.stdin)
+          import re
+          from pathlib import Path
+          release=Path("release.txt").read_text().strip()
+          assert re.fullmatch(r"fix-[0-9]{8}-[0-9]{6}-[0-9a-f]{12}", release)
+          assert Path("mode.txt").read_text().strip()=="full"
+          assert "MEMO_RELEASE" not in Path("private.env").read_text() and "MEMO_DB_RELEASE" not in Path("private.env").read_text()
+          for name,s in c["services"].items():
+              assert s["image"].endswith(":"+release)
+              assert s["pull_policy"]=="never"
+              assert "build" not in s
+              assert not any(v["type"]=="bind" for v in s.get("volumes",[]))
+          assert c["volumes"]["data"]["external"] and c["volumes"]["data"]["name"]=="memo-offline-data"
+          assert not c["services"]["postgres"].get("ports") and not c["services"]["memo-api"].get("ports")
+          assert c["services"]["memo-frontend"]["ports"][0]["host_ip"]=="127.0.0.1"
+          '
+          docker volume create memo-offline-data
+          "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
+          curl -fsS http://127.0.0.1:8084/api/system/health | grep -q '"backend":"UP"'
+          curl -fsS http://127.0.0.1:8084/ | grep -q '/assets/'
+          # Activate only the pristine, disposable fixture via the real guarded command.
+          password="$(openssl rand -hex 24)"
+          printf '%s\n' "$password" | "${compose[@]}" exec -T -e SPRING_PROFILES_ACTIVE=preview-admin-bootstrap -e SPRING_MAIN_WEB_APPLICATION_TYPE=none -e MEMO_PREVIEW_BOOTSTRAP_STDIN=true memo-api java -jar /app/app.jar
+          unset password
+          "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+          "${compose[@]}" down
+          "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
+          "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+      - name: Verify app-only build, SCP transfer and update with unchanged database container
+        run: |
+          set -euo pipefail
+          full="$RUNNER_TEMP/memo-release"
+          app="$RUNNER_TEMP/memo-app-update"
+          bash deploy/offline/build-images.sh linux/amd64 "$app" --app-only --offline
+          test "$(cat "$app/mode.txt")" = app-only
+          test "$(wc -l < "$app/image-ids.txt")" = 2
+          test ! -e "$app/stack.yml"
+          test ! -e "$app/stack.env.example"
+          ! grep -q memo-local/postgres "$app/image-ids.txt"
+          bash deploy/offline/tests/ssh-import-ci.sh "$app"
+          cd "$full"
+          compose=(docker compose -p memo-offline --env-file private.env -f stack.yml)
+          before=$("${compose[@]}" ps -q postgres)
+          old_release=$(cat release.txt)
+          new_release=$(cat "$app/release.txt")
+          test "$old_release" != "$new_release"
+          sed -e "s|image: memo-local/api:$old_release|image: memo-local/api:$new_release|" -e "s|image: memo-local/frontend:$old_release|image: memo-local/frontend:$new_release|" stack.yml > updated.yml
+          cp updated.yml stack.yml
+          "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
+          test "$before" = "$("${compose[@]}" ps -q postgres)"
+          test "$(docker inspect --format '{{.Config.Image}}' "$("${compose[@]}" ps -q memo-api)")" = "memo-local/api:$new_release"
+          test "$(docker inspect --format '{{.Config.Image}}' "$("${compose[@]}" ps -q memo-frontend)")" = "memo-local/frontend:$new_release"
+          "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select count(*) from auth.users where username='admin' and password_hash <> 'BOOTSTRAP_BCRYPT_ADMIN123'" | grep -qx 1
+          curl -fsS http://127.0.0.1:8084/api/system/health | grep -q '"backend":"UP"'
+      - name: Diagnose synthetic stack startup failure
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/memo-release" || exit 0
+          if test -f private.env; then
+            compose=(docker compose -p memo-offline --env-file private.env -f stack.yml)
+            "${compose[@]}" ps -a
+            "${compose[@]}" logs --no-color --tail=120 postgres memo-api
+          fi
+      - name: Stop ephemeral stack and remove test credentials
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/memo-release" || exit 0
+          if test -f private.env; then
+            docker compose -p memo-offline --env-file private.env -f stack.yml down
+            rm -f private.env
+          fi
