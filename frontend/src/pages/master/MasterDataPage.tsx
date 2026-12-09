@@ -1515,13 +1515,13 @@ export const MasterDataPage: React.FC = () => {
             <div className="p-3 rounded-xl border app-border app-surface-muted">
               <span className="text-slate-500 block mb-1">مذكرات بقيم مفقودة أو غير مراجعة:</span>
               <span className="text-lg font-bold font-mono text-blue-600 dark:text-blue-400">
-                {impactPreview.missingOrUnreviewedCount.toLocaleString('ar-SY')} مذكرة
+                {impactPreview.missingOrUnreviewedCount.toLocaleString('en-US')} مذكرة
               </span>
             </div>
             <div className="p-3 rounded-xl border app-border app-surface-muted">
               <span className="text-slate-500 block mb-1">القيم المسجلة مسبقاً (تشمل غير المراجعة):</span>
               <span className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                {impactPreview.existingValueCount.toLocaleString('ar-SY')} قيمة
+                {impactPreview.existingValueCount.toLocaleString('en-US')} قيمة
               </span>
             </div>
           </div>

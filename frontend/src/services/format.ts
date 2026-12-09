@@ -1,12 +1,17 @@
 let currentLocale = 'ar-SY-u-nu-latn'
 
+// Numeric values use one stable Latin-digit convention independent of UI language.
+export const NUMBER_LOCALE = 'en-US'
+const countFormatter = new Intl.NumberFormat(NUMBER_LOCALE, { maximumFractionDigits: 1 })
+const percentFormatter = new Intl.NumberFormat(NUMBER_LOCALE, { maximumFractionDigits: 2 })
+
 export function setCurrentLocale(locale: string): void {
   currentLocale = locale
 }
 
 export function formatNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
-  return new Intl.NumberFormat(currentLocale, { maximumFractionDigits: 1 }).format(value)
+  return countFormatter.format(value)
 }
 
 export function formatChartNumber(value: number | string | null | undefined): string {
@@ -16,7 +21,7 @@ export function formatChartNumber(value: number | string | null | undefined): st
 
 export function formatPercent(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
-  return new Intl.NumberFormat(currentLocale, { maximumFractionDigits: 2 }).format(value) + '%'
+  return percentFormatter.format(value) + '%'
 }
 
 function parseDate(value: string): Date | null {
@@ -64,12 +69,12 @@ export function formatMonthYear(value: string | null | undefined): string {
   if (!value || !/^\d{4}-\d{2}$/.test(value)) return value ?? '—'
   const [year, month] = value.split('-').map(Number)
   const date = new Date(year, month - 1, 1)
-  return date.toLocaleDateString(currentLocale, { year: 'numeric', month: 'long' })
+  return date.toLocaleDateString(currentLocale, { year: 'numeric', month: 'long', numberingSystem: 'latn', calendar: 'gregory' })
 }
 
 export function formatTime(value: Date | null): string {
   if (!value) return '—'
-  return value.toLocaleTimeString(currentLocale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return value.toLocaleTimeString(currentLocale, { hour: '2-digit', minute: '2-digit', second: '2-digit', numberingSystem: 'latn', hourCycle: 'h23' })
 }
 
 export function calcDelayDays(

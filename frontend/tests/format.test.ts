@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calcDelayDays, complianceRate, formatChartNumber, formatDate, formatDateTime, formatShortDate, formatNumber, formatPercent, percentage, setCurrentLocale } from '../src/services/format'
+import { calcDelayDays, complianceRate, formatChartNumber, formatDate, formatDateTime, formatShortDate, formatNumber, formatPercent, percentage, setCurrentLocale, formatMonthYear, formatTime } from '../src/services/format'
 
 describe('حساب أيام التأخير بين الكتابة والوصول', () => {
   it('يحسب عدد الأيام عند توفر التاريخين', () => {
@@ -58,3 +58,19 @@ describe('سياسة الأرقام العربية', () => {
   }
   setCurrentLocale('ar-SY-u-nu-latn')
  })
+
+it('keeps Latin digits and English numeric separators even when UI locale changes', () => {
+  try {
+    for (const locale of ['ar-SY', 'ar-SA-u-nu-arab', 'en-US']) {
+      setCurrentLocale(locale)
+      expect(formatNumber(12450.5)).toBe('12,450.5')
+      expect(formatPercent(96.8)).toBe('96.8%')
+      expect(formatPercent(0)).toBe('0%')
+      expect(formatNumber(null)).toBe('—')
+      expect(formatMonthYear('2026-12')).toContain('2026')
+      expect(formatTime(new Date(2026,11,9,14,5,9))).toBe('14:05:09')
+    }
+  } finally {
+    setCurrentLocale('ar-SY-u-nu-latn')
+  }
+})

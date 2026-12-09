@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { formatNumber, formatShortDate } from '../services/format';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { NavigationIcon } from '../components/layout/NavigationIcon';
@@ -120,7 +121,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
     }
   };
 
-  const todayStr = new Intl.DateTimeFormat('ar-SY', {
+  const todayStr = new Intl.DateTimeFormat('ar-SY-u-nu-latn', {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -204,13 +205,13 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           onClick={() => onNavigate('memos')}
           className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
+          <div className="olive-kpi-heading flex flex-col-reverse items-center gap-2">
             <span className="text-xs font-semibold app-text-muted">إجمالي المذكرات المسجلة</span>
             <span className="text-xl p-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h11l3 3v15H6z M16 3v4h4 M9 11h8 M9 15h8"/></svg></span>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-bold app-text font-mono">
-              {loading || stats.totalMemos === null ? '—' : stats.totalMemos.toLocaleString('ar-SY')}
+          <div className="olive-kpi-reading mt-3 flex flex-col items-center gap-1">
+            <span className="text-3xl font-bold app-text font-mono" dir="ltr">
+              {loading || stats.totalMemos === null ? '—' : formatNumber(stats.totalMemos)}
             </span>
             <span className="text-xs app-text-muted">مذكرة تفتيشية</span>
           </div>
@@ -222,13 +223,13 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           onClick={() => onNavigate('memos')}
           className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
+          <div className="olive-kpi-heading flex flex-col-reverse items-center gap-2">
             <span className="text-xs font-semibold app-text-muted">المذكرات المعتمدة</span>
             <span className="text-xl p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3h12l3 3v15H5z M8 12l3 3 6-7"/></svg></span>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-              {loading || stats.approvedMemos === null ? '—' : stats.approvedMemos.toLocaleString('ar-SY')}
+          <div className="olive-kpi-reading mt-3 flex flex-col items-center gap-1">
+            <span className="text-3xl font-bold text-emerald-600 dark:text-emerald-400 font-mono" dir="ltr">
+              {loading || stats.approvedMemos === null ? '—' : formatNumber(stats.approvedMemos)}
             </span>
             <span className="text-xs app-text-muted">مكتملة ومدققة</span>
           </div>
@@ -240,13 +241,13 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           onClick={() => onNavigate('review')}
           className="app-surface rounded-2xl border app-border p-5 shadow-sm hover:shadow-md transition-shadow cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
+          <div className="olive-kpi-heading flex flex-col-reverse items-center gap-2">
             <span className="text-xs font-semibold app-text-muted">قيد التدقيق والمراجعة</span>
             <span className="text-xl p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 3h11v11H5z M8 7h5 M8 10h5 M15 17a3 3 0 1 0 6 0 3 3 0 0 0-6 0z M20 20l2 2"/></svg></span>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-amber-600 dark:text-amber-400 font-mono">
-              {loading || stats.pendingReview === null ? '—' : stats.pendingReview.toLocaleString('ar-SY')}
+          <div className="olive-kpi-reading mt-3 flex flex-col items-center gap-1">
+            <span className="text-3xl font-bold text-amber-600 dark:text-amber-400 font-mono" dir="ltr">
+              {loading || stats.pendingReview === null ? '—' : formatNumber(stats.pendingReview)}
             </span>
             <span className="text-xs app-text-muted">تحتاج إجراء</span>
           </div>
@@ -258,13 +259,13 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
           onClick={canOpenMaster ? () => onNavigate('master') : undefined}
           className={`app-surface rounded-2xl border app-border p-5 shadow-sm ${canOpenMaster ? 'hover:shadow-md transition-shadow cursor-pointer group' : ''}`}
         >
-          <div className="flex items-center justify-between">
+          <div className="olive-kpi-heading flex flex-col-reverse items-center gap-2">
             <span className="text-xs font-semibold app-text-muted">المنشآت الصناعية الفعالة</span>
             <span className="text-xl p-2 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600"><svg className="olive-kpi-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21V10l6 3V7l6 3V3h5v18z M6 17h2 M11 17h2 M16 17h2"/></svg></span>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-purple-600 dark:text-purple-400 font-mono">
-              {loading ? '—' : `${stats.activeCompanies ?? '—'} / ${stats.activeFactories ?? '—'}`}
+          <div className="olive-kpi-reading mt-3 flex flex-col items-center gap-1">
+            <span className="text-3xl font-bold text-purple-600 dark:text-purple-400 font-mono" dir="ltr">
+              {loading ? '—' : `${formatNumber(stats.activeCompanies)} / ${formatNumber(stats.activeFactories)}`}
             </span>
             <span className="text-xs app-text-muted">شركة / معمل</span>
           </div>
@@ -319,7 +320,7 @@ export const MainPage: React.FC<MainPageProps> = ({ onNavigate }) => {
                       {note.factoryName && <span className="text-[11px] block text-slate-400">{note.factoryName}</span>}
                     </td>
                     <td className="p-3 font-mono text-[11px] app-text-muted">
-                      {new Date(note.arrivalAt).toLocaleDateString('ar-SY')}
+                      {formatShortDate(note.arrivalAt)}
                     </td>
                     <td className="p-3">{getStatusBadge(note.status)}</td>
                     <td className="p-3 text-center">
