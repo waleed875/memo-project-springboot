@@ -48,7 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/internal/notes")
 public final class NoteCreateCommandController {
     private static final Set<String> ROOT = Set.of(
-        "operationId", "noteId", "candidate", "notes", "relatedNoteIds", "duplicateResolution", "isLoot", "isInvoice");
+        "operationId", "noteId", "candidate", "notes", "relatedNoteIds", "duplicateResolution", "isLoot", "isInvoice", "alternativeCounterpart");
     private static final Set<String> CANDIDATE = Set.of(
         "noteNumber", "companyId", "noteTypeId", "factoryId", "productionLineId",
         "writingDate", "arrivalAt", "saveAsDraft", "markAllIndicatorsCorrect", "fieldValues");
@@ -98,7 +98,7 @@ public final class NoteCreateCommandController {
         }
         NoteCreateCommand command = new NoteCreateCommand(base.operationId(), base.noteId(),
             base.candidate(), base.notes(), attachments.getLast(), base.relatedNoteIds(), base.resolution(),
-            base.isLoot(), base.isInvoice(), attachments.subList(0, attachments.size() - 1));
+            base.isLoot(), base.isInvoice(), attachments.subList(0, attachments.size() - 1), base.alternativeCounterpart());
         UUID id = service.create(actor, command);
         return Map.of("id", id, "message", "تم حفظ المذكرة بنجاح.");
     }
@@ -129,10 +129,20 @@ public final class NoteCreateCommandController {
                 NoteDuplicateClassification.COMPANY_DUPLICATE_NUMBER,
                 uuid(resolution.get("matchedNoteId"), true));
         }
+        NoteCreateCommand.AlternativeCounterpart alternative = null;
+        if (root.get("alternativeCounterpart") != null) {
+            var selection = object(root.get("alternativeCounterpart"), Set.of("id", "revision"));
+            Object rawRevision = selection.get("revision");
+            if (!(rawRevision instanceof Integer || rawRevision instanceof Long)
+                || ((Number) rawRevision).longValue() < 1)
+                throw invalid("نسخة نوع المقابل غير صالحة.");
+            alternative = new NoteCreateCommand.AlternativeCounterpart(
+                uuid(selection.get("id"), true), ((Number) rawRevision).longValue());
+        }
         return new NoteCreateCommand(
             uuid(root.get("operationId"), true), uuid(root.get("noteId"), true),
             candidate, string(root.get("notes"), false), null,
-            links(root.get("relatedNoteIds")), decision, flag(root.get("isLoot")), flag(root.get("isInvoice")));
+            links(root.get("relatedNoteIds")), decision, flag(root.get("isLoot")), flag(root.get("isInvoice")), List.of(), alternative);
     }
 
     /** Strict tree decoding avoids Jackson's default ignore-unknown-properties behavior. */
