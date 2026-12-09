@@ -191,10 +191,14 @@ export async function verifyReviewHome(ownerPage, role, notes) {
         expect(all.totalCount).toBe(role === 'DATA_ENTRY' ? 2 : 4);
         await page.goto('/');
         const total = page.getByText('إجمالي المذكرات المسجلة', { exact: true }).locator('../..').locator('.font-mono');
-        await expect(total).toHaveText(all.totalCount.toLocaleString('ar-SY'));
+        await expect(total).toHaveText(all.totalCount.toLocaleString('en-US'));
+        await expect(total).toHaveCSS('text-align','center');
+        await expect(total).toHaveAttribute('dir','ltr');
+        await expect(page.locator('.olive-home-kpis > div').first()).toHaveCSS('text-align','center');
+        await expect(page.locator('.olive-home-kpis .olive-kpi-heading').first()).toHaveCSS('align-items','center');
         const queueLabel = page.getByText('قيد التدقيق والمراجعة', { exact: true });
         if (allowed) {
-          await expect(queueLabel.locator('../..').locator('.font-mono')).toHaveText((1).toLocaleString('ar-SY'));
+          await expect(queueLabel.locator('../..').locator('.font-mono')).toHaveText((1).toLocaleString('en-US'));
         } else await expect(queueLabel).toHaveCount(0);
         await expect(page.getByRole('cell', { name: notes.entry.number, exact: true })).toBeVisible();
         if (role === 'DATA_ENTRY') await expect(page.getByRole('cell', { name: notes.admin.number, exact: true })).toHaveCount(0);
