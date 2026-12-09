@@ -400,6 +400,7 @@ export interface NoteSourceInvoiceModel {
 }
 
 export interface NoteSourceModel {
+  counterpartTypeId?: string | null;
   id: string;
   noteId: string;
   sourceType: NoteSourceType;
@@ -411,6 +412,7 @@ export interface NoteSourceModel {
 }
 
 export interface SaveNoteSourceRequest {
+  alternativeCounterpart?: { id: string; revision: number };
   expectedSourceVersion?: string;
   sourceType: NoteSourceType;
   otherDescription?: string;
