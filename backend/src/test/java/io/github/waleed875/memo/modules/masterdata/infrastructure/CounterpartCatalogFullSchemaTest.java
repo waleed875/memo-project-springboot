@@ -109,6 +109,40 @@ class CounterpartCatalogFullSchemaTest {
         var historic=sources.read(saved.noteId(),admin,false).orElseThrow();
         assertEquals(active.id(),historic.counterpartTypeId());
         assertEquals(active.nameAr(),historic.otherDescription());
+        // Report scope and exported presentation must preserve the historical
+        // name, even when the catalog is renamed/disabled.
+        var named=new NamedParameterJdbcTemplate(ds);
+        var reportReader=new io.github.waleed875.memo.modules.reports.infrastructure.JdbcCompanyDetailedReportReader(
+            named,new io.github.waleed875.memo.modules.dashboard.infrastructure.JdbcDashboardCompanyMetricsReader(named),
+            new io.github.waleed875.memo.modules.reports.infrastructure.JdbcReportIdentityStore(jdbc,new JdbcMasterDataWriteGate(jdbc,true,"SERVER")));
+        var reportService=new io.github.waleed875.memo.modules.reports.application.CompanyDetailedReportService(
+            reportReader,java.time.Clock.fixed(java.time.Instant.parse("2026-11-25T10:00:00Z"),java.time.ZoneOffset.UTC));
+        var reportActor=new io.github.waleed875.memo.modules.identity.application.UserProfile(admin,"admin","Admin","ADMIN");
+        var reportScope=new io.github.waleed875.memo.modules.reports.application.ReportFilter(
+            LocalDate.of(2026,11,24),LocalDate.of(2026,11,24),"ArrivalDate",company,null,null,null,null,null,null,null,null);
+        var report=reportService.read(reportActor,reportScope,null,null,null,null,null,null,null,null);
+        assertEquals(1,report.alternativeCounterparts().size());
+        assertEquals(active.nameAr(),report.alternativeCounterparts().getFirst().historicalName());
+        assertEquals(1L,report.alternativeCounterparts().getFirst().noteCount());
+        assertEquals(1,report.metrics().entryNotes());
+        assertEquals(1,report.metrics().unlinkedEntryNotes());
+        var reportHtml=new io.github.waleed875.memo.modules.reports.application.ReportHtmlService().company(report);
+        assertTrue(reportHtml.contains(active.nameAr()));
+        assertTrue(reportHtml.contains("توزيع المقابل البديل"));
+        var reportSheet=io.github.waleed875.memo.modules.reports.application.ReportExcelService.companySheet(report);
+        assertTrue(reportSheet.rows().stream().anyMatch(r->r.cells().equals(List.of(active.nameAr(),1L))));
+        var log=new io.github.waleed875.memo.modules.reports.infrastructure.JdbcMemoLogDatasetReader(named).read(admin,reportScope);
+        assertEquals(1,log.notes().size());
+        assertEquals(active.nameAr(),log.notes().getFirst().alternativeCounterpart());
+        var logSheets=io.github.waleed875.memo.modules.reports.application.MemoLogExportService.sheets(log);
+        var notesSheet=logSheets.get(2);
+        int alternativeColumn=notesSheet.rows().getFirst().cells().indexOf("المقابل البديل المسجل");
+        assertTrue(alternativeColumn>=0);
+        assertEquals(active.nameAr(),notesSheet.rows().get(1).cells().get(alternativeColumn));
+        var preview=new io.github.waleed875.memo.modules.reports.infrastructure.JdbcReportTableReader(named).read(admin,
+            new io.github.waleed875.memo.modules.reports.application.ReportMeta("MemoLogExport","Memo log","","",false),reportScope);
+        assertEquals(1,preview.rowCount());
+        assertEquals(active.nameAr(),preview.rows().getFirst().get("alternative_counterpart"));
         String version=historic.id()+":"+historic.updatedAt();
         var replacement=store.save(null,"CI كهرباء "+UUID.randomUUID(),true,null,admin);
         var choice=new NoteSourceDraft.AlternativeCounterpart(replacement.id(),replacement.revision());
