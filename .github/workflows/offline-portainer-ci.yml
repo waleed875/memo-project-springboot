@@ -54,6 +54,8 @@ jobs:
         run: bash deploy/offline/build-images.sh linux/amd64 "$RUNNER_TEMP/memo-release" --offline
       - name: Verify actual SSH transfer to the isolated runner Docker daemon
         run: bash deploy/offline/tests/ssh-import-ci.sh "$RUNNER_TEMP/memo-release"
+      - name: Rehearse upgrade of existing 070 database and restore its backup
+        run: bash deploy/offline/tests/transfer-upgrade-ci.sh "$RUNNER_TEMP/memo-release"
       - name: Verify stack without source or pull access
         run: |
           set -euo pipefail
@@ -83,6 +85,7 @@ jobs:
           "${compose[@]}" up --no-build --pull never -d --wait --wait-timeout 240
           curl -fsS http://127.0.0.1:8084/api/system/health | grep -q '"backend":"UP"'
           curl -fsS http://127.0.0.1:8084/ | grep -q '/assets/'
+          "${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memodb_preview -c "select core.entry_transfer_links_enabled()" | grep -qx t
           # Activate only the pristine, disposable fixture via the real guarded command.
           password="$(openssl rand -hex 24)"
           printf '%s\n' "$password" | "${compose[@]}" exec -T -e SPRING_PROFILES_ACTIVE=preview-admin-bootstrap -e SPRING_MAIN_WEB_APPLICATION_TYPE=none -e MEMO_PREVIEW_BOOTSTRAP_STDIN=true memo-api java -jar /app/app.jar
@@ -101,6 +104,8 @@ jobs:
           test "$(wc -l < "$app/image-ids.txt")" = 2
           test ! -e "$app/stack.yml"
           test ! -e "$app/stack.env.example"
+          test -s "$app/upgrade-entry-transfer.sh"
+          test -s "$app/002_entry_transfer_link_guard.sql"
           ! grep -q memo-local/postgres "$app/image-ids.txt"
           bash deploy/offline/tests/ssh-import-ci.sh "$app"
           cd "$full"
