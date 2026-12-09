@@ -14,10 +14,13 @@ if ! test -x /usr/sbin/sshd; then
   sudo apt-get install -y --no-install-recommends openssh-server
 fi
 work=$(mktemp -d "$RUNNER_TEMP/memo-ssh.XXXXXX")
+password_user_created=false
+password_user=memo-ci-ssh
 cleanup(){
   if test -f "$work/sshd.pid"; then
     sudo kill "$(cat "$work/sshd.pid")" || true
   fi
+  if [[ "$password_user_created" == true ]]; then sudo userdel -r "$password_user" >/dev/null 2>&1 || true; fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -26,6 +29,17 @@ ssh-keygen -q -t ed25519 -N "" -f "$work/client_key"
 cp "$work/client_key.pub" "$work/authorized_keys"
 port=22222
 user=$(id -un)
+password_users=
+password_auth=no
+if [[ "$(cat mode.txt)" == full ]]; then
+  # Disposable runner-only account; never alter the runner user password.
+  sudo useradd -m -s /bin/bash -G docker "$password_user"
+  password_user_created=true
+  password="$(openssl rand -hex 24)"
+  printf '%s:%s\n' "$password_user" "$password" | sudo chpasswd
+  password_users=" $password_user"
+  password_auth=yes
+fi
 # Pin the locally generated host public key directly, never trust ssh-keyscan.
 printf '[127.0.0.1]:%s %s\n' "$port" "$(cat "$work/host_key.pub")" > "$work/known_hosts"
 cat > "$work/sshd_config" <<CONF
@@ -34,9 +48,9 @@ ListenAddress 127.0.0.1
 HostKey $work/host_key
 PidFile $work/sshd.pid
 AuthorizedKeysFile $work/authorized_keys
-AllowUsers $user
+AllowUsers $user$password_users
 PermitRootLogin no
-PasswordAuthentication no
+PasswordAuthentication $password_auth
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 UsePAM yes
@@ -94,6 +108,11 @@ bash "$upload" "$bundle" "$target"
 while read -r tag id; do
   test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$id"
 done < image-ids.txt
+# Verify real password authentication using a terminal, with no secret in argv.
+if [[ "$password_user_created" == true ]]; then
+  printf '%s\n' "$password" | python3 "$root/deploy/offline/tests/password-upload-ci.py" "$upload" "$bundle" "$password_user@127.0.0.1"
+  unset password
+fi
 # Reject damaged metadata before a network connection or Docker mutation.
 mkdir "$work/damaged"
 for f in images.tar platform.txt commit.txt mode.txt image-ids.txt app-images.txt SHA256SUMS; do
