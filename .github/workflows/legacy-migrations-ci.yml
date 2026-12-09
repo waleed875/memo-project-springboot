@@ -150,3 +150,13 @@ jobs:
           name: transfer-upgrade-reports
           path: backend/target/surefire-reports/*TransferUpgradeConcurrencyTest*
           if-no-files-found: warn
+
+      - name: Test candidate counterpart catalog on the disposable upgraded schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(psql -X -At -d memo_transfer_upgrade -c 'select core.entry_transfer_links_enabled()')" = t
+          psql -X -v ON_ERROR_STOP=1 -1 -d memo_transfer_upgrade -f database/spring-migrations/003_counterpart_types.sql
+          psql -X -v ON_ERROR_STOP=1 -1 -d memo_transfer_upgrade -f database/spring-migrations/003_counterpart_types.sql
+          psql -X -v ON_ERROR_STOP=1 -d memo_transfer_upgrade -f backend/src/test/resources/counterpart-catalog-parity.sql
+          test "$(psql -X -At -d memo_legacy_parity -c "select to_regclass('core.counterpart_types') is null")" = t
