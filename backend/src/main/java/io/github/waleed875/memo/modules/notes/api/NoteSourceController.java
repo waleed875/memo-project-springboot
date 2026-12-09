@@ -64,7 +64,8 @@ public class NoteSourceController {
     ) {}
     public record SourceRequest(
         String sourceType, String otherDescription, String lootDescription,
-        List<ExitRefRequest> exitReferences, List<InvoiceRequest> invoices, String expectedSourceVersion
+        List<ExitRefRequest> exitReferences, List<InvoiceRequest> invoices, String expectedSourceVersion,
+        NoteSourceDraft.AlternativeCounterpart alternativeCounterpart
     ) {}
 
     @PostMapping
@@ -119,7 +120,7 @@ public class NoteSourceController {
             }
         }
         service.save(actor(request), id, new NoteSourceDraft(
-            type, body.otherDescription(), body.lootDescription(), refs, invoices, body.expectedSourceVersion()));
+            type, body.otherDescription(), body.lootDescription(), refs, invoices, body.expectedSourceVersion(), body.alternativeCounterpart()));
         return Map.of("message", "تم حفظ مصدر مذكرة الإدخال بنجاح.");
     }
 
