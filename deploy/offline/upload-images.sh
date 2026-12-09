@@ -14,7 +14,7 @@ platform=$(cat platform.txt)
 case "$platform" in linux/amd64|linux/arm64) ;; *) fail "Bad platform";; esac
 mapfile -t records < image-ids.txt
 [[ ${#records[@]} == 3 ]] || fail "Expected three image records"
-sshcmd=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target")
+sshcmd=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$target")
 remote=$("${sshcmd[@]}" "docker info --format '{{.OSType}}/{{.Architecture}}'")
 case "$remote" in linux/x86_64) remote=linux/amd64;; linux/aarch64) remote=linux/arm64;; esac
 [[ "$remote" == "$platform" ]] || fail "Target platform $remote differs from release $platform"
@@ -22,7 +22,9 @@ i=0
 for service in postgres api frontend; do
   read -r tag id extra <<< "${records[i]}"
   [[ "$tag" == "memo-local/$service:$release" && "$id" =~ ^sha256:[0-9a-f]{64}$ && -z "$extra" ]] || fail "Malformed image metadata"
-  existing=$("${sshcmd[@]}" "docker image inspect --format '{{.Id}}' '$tag' 2>/dev/null || true")
+  # Listing an absent exact tag returns empty output, but transport/daemon errors
+  # must abort, not be mistaken for a missing image.
+  existing=$("${sshcmd[@]}" "docker image ls --no-trunc --format '{{.ID}}' '$tag'")
   [[ -z "$existing" || "$existing" == "$id" ]] || fail "Remote tag conflict: $tag"
   ((i+=1))
 done

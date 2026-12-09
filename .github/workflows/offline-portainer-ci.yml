@@ -27,15 +27,8 @@ jobs:
           for f in deploy/offline/*.sh; do bash -n "$f"; done
       - name: Build self-contained release
         run: bash deploy/offline/build-images.sh linux/amd64 "$RUNNER_TEMP/memo-release"
-      - name: Remove release tags and reload archive
-        run: |
-          cd "$RUNNER_TEMP/memo-release"
-          sha256sum -c SHA256SUMS
-          while read -r tag id; do docker image rm "$tag"; done < image-ids.txt
-          docker image load -i images.tar.gz
-          while read -r tag id; do
-            test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$id"
-          done < image-ids.txt
+      - name: Verify actual SSH transfer to the isolated runner Docker daemon
+        run: bash deploy/offline/tests/ssh-import-ci.sh "$RUNNER_TEMP/memo-release"
       - name: Verify stack without source or pull access
         run: |
           set -euo pipefail
