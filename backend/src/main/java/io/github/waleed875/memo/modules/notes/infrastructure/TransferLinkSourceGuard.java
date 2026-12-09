@@ -11,6 +11,7 @@ final class TransferLinkSourceGuard {
         if (!TransferLinkCapability.enabled(jdbc)) return;
         var blocked = jdbc.query("""
             select case when n.is_loot or s.source_type='LOOT' then 'LOOT'
+                        when to_jsonb(s)->>'counterpart_type_id' is not null then 'ALTERNATIVE'
                         when other_type.code='EXIT' and s.source_type in ('INVOICE','OTHER') then s.source_type
                         else null end as reason
             from core.notes n
@@ -20,6 +21,8 @@ final class TransferLinkSourceGuard {
             left join core.note_sources s on s.note_id=n.id
             where n.id in (?,?)
             """, (rs,row)->rs.getString("reason"),first,second,first,first,second);
+        if (blocked.contains("ALTERNATIVE"))
+            throw new NoteSaveValidationException("أزل نوع المقابل البديل صراحةً قبل ربط المذكرة بمذكرة أخرى.");
         if (blocked.contains("LOOT"))
             throw new NoteSaveValidationException("أزل تصنيف الغنائم قبل ربط المذكرة.");
         if (blocked.contains("INVOICE") || blocked.contains("OTHER"))
