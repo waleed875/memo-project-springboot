@@ -9,12 +9,19 @@ import io.github.waleed875.memo.modules.masterdata.application.MasterDataReader;
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataCommandService;
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteRepository;
 import io.github.waleed875.memo.modules.masterdata.application.MasterDataWriteGate;
+import io.github.waleed875.memo.modules.masterdata.application.CounterpartCatalogService;
+import io.github.waleed875.memo.modules.masterdata.application.CounterpartCatalogStore;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /** Compose the pure application use case with its JDBC port. */
 @Configuration
 public class MasterDataWiring {
+    @Bean
+    CounterpartCatalogService counterpartCatalogService(CounterpartCatalogStore store) {
+        return new CounterpartCatalogService(store);
+    }
+
     @Bean
     NoteDefinitionCommandService noteDefinitionCommandService(
         NoteDefinitionWriter writer, MasterDataWriteGate gate
