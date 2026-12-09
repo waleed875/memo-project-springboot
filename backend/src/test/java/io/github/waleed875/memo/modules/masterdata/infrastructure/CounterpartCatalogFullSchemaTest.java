@@ -3,6 +3,16 @@ package io.github.waleed875.memo.modules.masterdata.infrastructure;
 import static org.junit.jupiter.api.Assertions.*;
 import io.github.waleed875.memo.modules.masterdata.application.*;
 import java.util.UUID;
+import java.util.List;
+import java.time.LocalDate;
+import io.github.waleed875.memo.modules.notes.application.NoteCreateCommand;
+import io.github.waleed875.memo.modules.notes.application.NoteCreateConflict;
+import io.github.waleed875.memo.modules.notes.application.NoteCreator;
+import io.github.waleed875.memo.modules.notes.domain.NoteSaveCandidate;
+import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
+import io.github.waleed875.memo.modules.notes.domain.IndicatorValue;
+import io.github.waleed875.memo.modules.notes.infrastructure.JdbcNoteCreator;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,6 +59,43 @@ class CounterpartCatalogFullSchemaTest {
         assertEquals(name,jdbc.queryForObject("""
             select old_value->>'nameAr' from audit.logs where record_id=? and action_type='UPDATE_COUNTERPART_TYPE'
             """,String.class,created.id()));
+        // A selected catalog value is saved in the original create transaction.
+        var active = store.save(null,"CI مياه "+UUID.randomUUID(),true,null,admin);
+        var createProxy = new TransactionProxyFactoryBean();
+        createProxy.setTarget(new JdbcNoteCreator(jdbc,new NamedParameterJdbcTemplate(ds),
+            new JdbcMasterDataWriteGate(jdbc,true,"SERVER")));
+        createProxy.setTransactionManager(new JdbcTransactionManager(ds));
+        createProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        createProxy.setProxyInterfaces(new Class<?>[]{NoteCreator.class});
+        createProxy.afterPropertiesSet();
+        var creator=(NoteCreator)createProxy.getObject();
+        UUID company=UUID.randomUUID();
+        jdbc.update("insert into core.companies(id,name) values (?,'CI alternative counterpart')",company);
+        UUID entry=jdbc.queryForObject("select id from core.note_types where code='ENTRY'",UUID.class);
+        var fields=jdbc.query("""
+            select f.field_id from core.note_type_fields f join core.note_fields d on d.id=f.field_id
+            where f.note_type_id=? and f.is_active and d.is_active and not f.is_deleted and not d.is_deleted
+            """,(rs,n)->new NoteSaveCandidate.IndicatorInput(rs.getObject(1,UUID.class),IndicatorValue.Correct),entry);
+        var today=LocalDate.of(2026,11,25);
+        var selected=new NoteCreateCommand.AlternativeCounterpart(active.id(),active.revision());
+        var saved=alternativeCommand(company,entry,fields,selected,false);
+        assertEquals(saved.noteId(),creator.create(saved,admin,today));
+        assertEquals(active.nameAr(),jdbc.queryForObject("select other_description from core.note_sources where note_id=?",String.class,saved.noteId()));
+        assertEquals(active.id(),jdbc.queryForObject("select counterpart_type_id from core.note_sources where note_id=?",UUID.class,saved.noteId()));
+        assertEquals("OTHER",jdbc.queryForObject("select source_type from core.note_sources where note_id=?",String.class,saved.noteId()));
+        assertFalse(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null::date)",Boolean.class,saved.noteId()));
+        store.save(active.id(),active.nameAr()+" edited",false,active.revision(),admin);
+        assertEquals(saved.noteId(),creator.create(saved,admin,today));
+        assertEquals(active.nameAr(),jdbc.queryForObject("select other_description from core.note_sources where note_id=?",String.class,saved.noteId()));
+        var stale=alternativeCommand(company,entry,fields,selected,false);
+        assertThrows(NoteCreateConflict.class,()->creator.create(stale,admin,today));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.note_create_operations where operation_id=?",Long.class,stale.operationId()));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.notes where id=?",Long.class,stale.noteId()));
+        var mixed=alternativeCommand(company,entry,fields,selected,true);
+        assertThrows(NoteSaveValidationException.class,()->creator.create(mixed,admin,today));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.notes where id=?",Long.class,mixed.noteId()));
+        jdbc.update("update core.note_sources set other_description='explicit replacement' where note_id=?",saved.noteId());
+        assertNull(jdbc.queryForObject("select counterpart_type_id from core.note_sources where note_id=?",UUID.class,saved.noteId()));
         jdbc.update("update system.app_settings set value='LOCAL' where key='APP_MODE'");
         try {
             assertThrows(MasterDataReadOnlyException.class,()->store.save(created.id(),name,true,2L,admin));
@@ -56,5 +103,13 @@ class CounterpartCatalogFullSchemaTest {
         } finally {
             jdbc.update("update system.app_settings set value='SERVER' where key='APP_MODE'");
         }
+    }
+    private NoteCreateCommand alternativeCommand(UUID company, UUID type,
+        List<NoteSaveCandidate.IndicatorInput> fields, NoteCreateCommand.AlternativeCounterpart selection, boolean loot) {
+        UUID id=UUID.randomUUID();
+        String number=Long.toString(810000000L+Math.floorMod(id.getMostSignificantBits(),100000000L));
+        var candidate=new NoteSaveCandidate(number,company,type,null,null,
+            LocalDate.of(2026,11,20),LocalDate.of(2026,11,24),true,false,fields);
+        return new NoteCreateCommand(UUID.randomUUID(),id,candidate,"CI alternative",null,List.of(),null,loot,false,List.of(),selection);
     }
 }
