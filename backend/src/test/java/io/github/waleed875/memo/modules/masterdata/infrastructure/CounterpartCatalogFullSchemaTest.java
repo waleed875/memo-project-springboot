@@ -8,6 +8,10 @@ import java.time.LocalDate;
 import io.github.waleed875.memo.modules.notes.application.NoteCreateCommand;
 import io.github.waleed875.memo.modules.notes.application.NoteCreateConflict;
 import io.github.waleed875.memo.modules.notes.application.NoteCreator;
+import io.github.waleed875.memo.modules.notes.application.NoteSourceStore;
+import io.github.waleed875.memo.modules.notes.domain.NoteSourceDraft;
+import io.github.waleed875.memo.modules.notes.domain.NoteSourceType;
+import io.github.waleed875.memo.modules.notes.infrastructure.JdbcNoteSourceStore;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveCandidate;
 import io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException;
 import io.github.waleed875.memo.modules.notes.domain.IndicatorValue;
@@ -94,8 +98,44 @@ class CounterpartCatalogFullSchemaTest {
         var mixed=alternativeCommand(company,entry,fields,selected,true);
         assertThrows(NoteSaveValidationException.class,()->creator.create(mixed,admin,today));
         assertEquals(0L,jdbc.queryForObject("select count(*) from core.notes where id=?",Long.class,mixed.noteId()));
+        var sourceProxy=new TransactionProxyFactoryBean();
+        sourceProxy.setTarget(new JdbcNoteSourceStore(jdbc,new NamedParameterJdbcTemplate(ds),
+            new JdbcMasterDataWriteGate(jdbc,true,"SERVER")));
+        sourceProxy.setTransactionManager(new JdbcTransactionManager(ds));
+        sourceProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        sourceProxy.setProxyInterfaces(new Class<?>[]{NoteSourceStore.class});
+        sourceProxy.afterPropertiesSet();
+        var sources=(NoteSourceStore)sourceProxy.getObject();
+        var historic=sources.read(saved.noteId(),admin,false).orElseThrow();
+        assertEquals(active.id(),historic.counterpartTypeId());
+        assertEquals(active.nameAr(),historic.otherDescription());
+        String version=historic.id()+":"+historic.updatedAt();
+        var replacement=store.save(null,"CI كهرباء "+UUID.randomUUID(),true,null,admin);
+        var choice=new NoteSourceDraft.AlternativeCounterpart(replacement.id(),replacement.revision());
+        var draft=new NoteSourceDraft(NoteSourceType.Other,null,null,List.of(),List.of(),version,choice);
+        sources.save(saved.noteId(),admin,false,draft);
+        var edited=sources.read(saved.noteId(),admin,false).orElseThrow();
+        assertEquals(replacement.id(),edited.counterpartTypeId());
+        assertEquals(replacement.nameAr(),edited.otherDescription());
+        assertThrows(NoteCreateConflict.class,()->sources.save(saved.noteId(),admin,false,draft));
+        assertEquals(replacement.id(),sources.read(saved.noteId(),admin,false).orElseThrow().counterpartTypeId());
+        UUID transferType=jdbc.queryForObject("select id from core.note_types where code='TRANSFER'",UUID.class);
+        UUID transfer=UUID.randomUUID();
+        String transferNumber=Long.toString(910000000L+Math.floorMod(transfer.getMostSignificantBits(),100000000L));
+        jdbc.update("""
+            insert into core.notes(id,note_number,note_number_normalized,note_type_id,company_id,writing_date,arrival_at,created_by,status,is_loot)
+            values (?,?,?,?,?,current_date,current_date,?,'COMPLETE',false)
+            """,transfer,transferNumber,transferNumber,transferType,company,admin);
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,()->jdbc.update(
+            "insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",saved.noteId(),transfer,admin));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.note_links where source_note_id=? or related_note_id=?",Long.class,saved.noteId(),saved.noteId()));
         jdbc.update("update core.note_sources set other_description='explicit replacement' where note_id=?",saved.noteId());
         assertNull(jdbc.queryForObject("select counterpart_type_id from core.note_sources where note_id=?",UUID.class,saved.noteId()));
+        jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",saved.noteId(),transfer,admin);
+        var linked=sources.read(saved.noteId(),admin,false).orElseThrow();
+        var blocked=new NoteSourceDraft(NoteSourceType.Other,null,null,List.of(),List.of(),linked.id()+":"+linked.updatedAt(),choice);
+        assertThrows(NoteCreateConflict.class,()->sources.save(saved.noteId(),admin,false,blocked));
+        assertEquals(1L,jdbc.queryForObject("select count(*) from core.note_links where source_note_id=? and related_note_id=?",Long.class,saved.noteId(),transfer));
         jdbc.update("update system.app_settings set value='LOCAL' where key='APP_MODE'");
         try {
             assertThrows(MasterDataReadOnlyException.class,()->store.save(created.id(),name,true,2L,admin));
