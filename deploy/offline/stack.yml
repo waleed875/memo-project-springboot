@@ -1,0 +1,63 @@
+# Docker Standalone / Portainer. Import local images first. No build or source bind mounts.
+services:
+  postgres:
+    image: memo-local/postgres:${MEMO_DB_RELEASE:?Set MEMO_DB_RELEASE}
+    pull_policy: never
+    environment:
+      POSTGRES_DB: memodb_preview
+      POSTGRES_USER: memo_preview
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - data:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U memo_preview -d memodb_preview >/dev/null &&
+          psql -XAt -U memo_preview -d memodb_preview -c "select database_version from system.database_settings where singleton is true and to_regclass('core.note_review_field_corrections') is not null" 2>/dev/null | grep -qx 070
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  memo-api:
+    image: memo-local/api:${MEMO_RELEASE:?Set MEMO_RELEASE}
+    pull_policy: never
+    environment:
+      SERVER_PORT: "8080"
+      MEMO_DASHBOARD_SNAPSHOT_ENABLED: "true"
+      MEMO_SESSION_COOKIE_SECURE: ${MEMO_SESSION_COOKIE_SECURE:-false}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/memodb_preview
+      SPRING_DATASOURCE_USERNAME: memo_preview
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      SPRING_APPLICATION_JSON: '{"memo":{"masterdata":{"writes-enabled":true,"connection-profile-type":"SERVER"}}}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database, web]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+  memo-frontend:
+    image: memo-local/frontend:${MEMO_RELEASE:?Set MEMO_RELEASE}
+    pull_policy: never
+    ports:
+      - "${MEMO_BIND_IP:-127.0.0.1}:${MEMO_PORT:-8084}:80"
+    depends_on:
+      memo-api:
+        condition: service_healthy
+    networks: [web]
+    restart: unless-stopped
+networks:
+  database:
+    internal: true
+  web:
+    driver: bridge
+volumes:
+  data:
+    external: true
+    name: memo-offline-data
