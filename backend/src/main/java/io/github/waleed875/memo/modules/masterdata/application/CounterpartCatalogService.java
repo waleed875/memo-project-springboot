@@ -4,10 +4,8 @@ import io.github.waleed875.memo.modules.identity.application.UserProfile;
 import io.github.waleed875.memo.modules.masterdata.domain.CounterpartType;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.stereotype.Service;
 
-@Service
-public class CounterpartCatalogService {
+public final class CounterpartCatalogService {
     private final CounterpartCatalogStore store;
     public CounterpartCatalogService(CounterpartCatalogStore store) { this.store = store; }
 
