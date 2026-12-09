@@ -652,6 +652,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               setDuplicateWarning(null);
               setDuplicatesList([]);
               setDuplicateLookupRetry(n => n + 1);
+              if (alternative) {
+                setAlternative(null);
+                setAlternativeRetry(n => n + 1);
+              }
             }
           }
           throw err;
@@ -688,6 +692,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         setIsLoot(false);
         setIsInvoice(false);
         setRelatedNoteIds([]);
+        setAlternative(null); setAlternativeOpen(false);
         setDuplicateWarning(null);
         setDuplicateChoice(null);
         // Reset indicators to Correct
@@ -1182,7 +1187,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                   )}
 
                   {basicCreate ? (
-                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" disabled={saving || Boolean(alternative) || Boolean(createAttempt.current)} onClick={()=>setShowCreatePicker(true)}>اختيار المذكرات المقابلة</button>
+                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={()=>setShowCreatePicker(true)}>اختيار المذكرات المقابلة</button>
                   ) : (
                   <div className="space-y-1.5">
                     {(linkCandidates.length > 3) && (
