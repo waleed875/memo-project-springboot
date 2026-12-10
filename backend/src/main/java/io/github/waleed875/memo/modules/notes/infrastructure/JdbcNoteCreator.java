@@ -579,6 +579,8 @@ public class JdbcNoteCreator implements NoteCreator {
                 """, actor, noteId);
         }
 
+        EntryCounterpartSubmissionGuard.requireForSubmission(jdbc, noteId, c.saveAsDraft());
+
         String action = c.saveAsDraft() ? "CREATE_DRAFT" : "SUBMIT_FOR_REVIEW";
         jdbc.update("""
             insert into core.note_review_history(note_id, action, user_id)
