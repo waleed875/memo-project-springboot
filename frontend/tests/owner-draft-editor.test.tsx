@@ -20,10 +20,10 @@ const note = (status: NoteModel['status'] = 'DRAFT'): NoteModel => ({
   fieldValues: [{ id: 'value', noteId: 'memo', fieldId: 'f1', fieldName: 'الوزن', fieldValue: IndicatorValue.Incorrect, inactiveReason: 'ملاحظة البند السابقة' }],
   reviewHistory: [],
 })
-const renderEditor = (role = 'DATA_ENTRY', id = 'owner') => {
+const renderEditor = (role = 'DATA_ENTRY', id = 'owner', onSavedForSource?: (noteId: string, noteNumber: string) => void) => {
   const onSaved = vi.fn(), onClose = vi.fn()
   render(<AuthProvider initialSession={{ authenticated: true, role, id }}>
-    <OwnerDraftEditor noteId="memo" onSaved={onSaved} onClose={onClose}/>
+    <OwnerDraftEditor noteId="memo" onSaved={onSaved} onClose={onClose} onSavedForSource={onSavedForSource}/>
   </AuthProvider>)
   return { onSaved, onClose }
 }
@@ -37,6 +37,29 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('owner correction editor', () => {
+  it('opens counterpart source only after successful temporary save, without submitting for review', async () => {
+    const openSource = vi.fn()
+    vi.mocked(api.getNote).mockResolvedValue({...note('RETURNED_FOR_CORRECTION'),isLoot:false,relatedNoteIds:[]})
+    const callbacks = renderEditor('DATA_ENTRY','owner',openSource)
+    await screen.findByRole('heading', {name:'تعديل مذكرة التدقيق (123)'})
+    fireEvent.change(screen.getByLabelText('ملاحظات المذكرة'), {target:{value:'تصحيح محفوظ'}})
+    fireEvent.click(screen.getByRole('button',{name:'حفظ مؤقت وتحديد المقابل'}))
+    await waitFor(()=>expect(openSource).toHaveBeenCalledWith('memo','123'))
+    expect(api.editOwnerDraft).toHaveBeenCalledWith('memo',expect.objectContaining({saveAsDraft:true,notes:'تصحيح محفوظ'}))
+    expect(callbacks.onSaved).toHaveBeenCalledTimes(1)
+    expect(callbacks.onClose).toHaveBeenCalledTimes(1)
+  })
+  it('does not navigate to source when temporary saving fails', async () => {
+    const openSource = vi.fn()
+    vi.mocked(api.getNote).mockResolvedValue({...note(),isLoot:false,relatedNoteIds:[]})
+    vi.mocked(api.editOwnerDraft).mockRejectedValueOnce(new Error('تعذر الحفظ'))
+    const callbacks = renderEditor('DATA_ENTRY','owner',openSource)
+    fireEvent.click(await screen.findByRole('button',{name:'حفظ مؤقت وتحديد المقابل'}))
+    await screen.findByText(/تعذر الحفظ/)
+    expect(openSource).not.toHaveBeenCalled()
+    expect(callbacks.onClose).not.toHaveBeenCalled()
+  })
+
   it('preserves exact revision and comments, does not assume missing indicators are correct', async () => {
     const callbacks = renderEditor()
     await screen.findByRole('heading', { name: 'تعديل مذكرة التدقيق (123)' })
