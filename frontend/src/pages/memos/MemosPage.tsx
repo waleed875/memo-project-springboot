@@ -67,7 +67,7 @@ export const MemosPage: React.FC = () => {
 
   // Note Source Modal State
   const [isSourceOpen, setIsSourceOpen] = useState(false);
-  const [sourceNote, setSourceNote] = useState<{ id: string; number: string; savedOwnerId?: string } | null>(null);
+  const [sourceNote, setSourceNote] = useState<{ id: string; number: string } | null>(null);
 
   useEffect(() => {
     api.getCompanies().then(setCompanies).catch(console.error);
@@ -678,11 +678,7 @@ export const MemosPage: React.FC = () => {
 
       {/* Memo Editor Modal */}
       {spring && selectedNoteId ? (isEditorOpen && <OwnerDraftEditor key={selectedNoteId} noteId={selectedNoteId}
-        onClose={() => setIsEditorOpen(false)} onSaved={fetchNotes}
-        onSavedForSource={(id, number) => {
-          setSourceNote({ id, number, savedOwnerId: user?.id });
-          setIsSourceOpen(true);
-        }} />) : <MemoEditorModal
+        onClose={() => setIsEditorOpen(false)} onSaved={fetchNotes} />) : <MemoEditorModal
         isOpen={isEditorOpen}
         onClose={() => setIsEditorOpen(false)}
         noteId={selectedNoteId}
@@ -731,7 +727,7 @@ export const MemosPage: React.FC = () => {
           }}
           noteId={sourceNote.id}
           noteNumber={sourceNote.number}
-          readOnly={spring ? !hasRole('ADMIN') && !(user?.role === 'DATA_ENTRY' && !!user.id && sourceNote.savedOwnerId === user.id) && !notes.some(n => n.noteId === sourceNote.id && canEditOwnDraft(user?.role, user?.id, n)) : !canEdit}
+          readOnly={spring ? !hasRole('ADMIN') && !notes.some(n => n.noteId === sourceNote.id && canEditOwnDraft(user?.role, user?.id, n)) : !canEdit}
           onOpenLinksModal={() => {
             setIsSourceOpen(false);
             handleOpenLinks(sourceNote.id, sourceNote.number);
