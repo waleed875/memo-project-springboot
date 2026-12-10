@@ -574,7 +574,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
               {spring && sourceSummary?.counterpartTypeId && <section aria-label="المقابل البديل المسجل" className="rounded-xl border app-border app-surface-muted p-3 space-y-1">
                 <h3 className="text-sm font-bold app-text">المقابل البديل المسجل</h3>
                 <p className="text-sm app-text">{sourceSummary.otherDescription}</p>
-                <p className="text-xs app-text-muted">الاسم كما سُجل في المذكرة، ولا يتغير بتعديل تعريف المقابل.</p>
+                <p className="text-xs app-text-muted">الاسم كما سُجل في المذكرة، ولا يتغير بتعديل تعريف المقابل. يُحتسب المقابل المسجل ضمن كفاءة الآليات.</p>
               </section>}
               {spring && sourceSummaryFailed && <p className="text-xs app-text-muted" role="status">تعذر تحميل ملخص المصدر. يمكنك فتح مصدر المذكرة للتحقق.</p>}
 
