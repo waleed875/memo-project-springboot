@@ -131,7 +131,7 @@ export function CounterpartCatalogPanel() {
           <input required maxLength={150} disabled={saving || blocked} value={draft.nameAr} onChange={e => setDraft({ ...draft, nameAr: e.target.value })} className="block w-full mt-1 rounded-lg border app-border app-surface app-text p-3" />
         </label>
         <label className="flex items-center gap-2 text-sm app-text"><input type="checkbox" checked={draft.isActive} disabled={saving || blocked} onChange={e => setDraft({ ...draft, isActive: e.target.checked })} /> فعال</label>
-        <p className="text-xs app-text-muted">تعطيل النوع يمنع اختياره مستقبلاً، ولا يحذف تعريفه.</p>
+        <p className="text-xs app-text-muted">تعطيل النوع يمنع اختياره مستقبلاً، ولا يحذف تعريفه أو يلغي احتساب المذكرات المسجلة به ضمن كفاءة الآليات.</p>
         {saveError && <p role="alert" className="rounded-lg border app-border p-3 text-sm app-text">{saveError}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" disabled={saving} onClick={close} className="rounded-lg border app-border app-hover px-4 py-2">إلغاء</button>
