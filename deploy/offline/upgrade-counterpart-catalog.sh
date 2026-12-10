@@ -38,8 +38,10 @@ catalog_state(){
       and not exists(select 1 from information_schema.columns where table_schema='core' and table_name='note_sources' and column_name='counterpart_type_id')
       and to_regprocedure('core.clear_replaced_counterpart_reference()') is null
       and to_regprocedure('core.reject_link_with_alternative_counterpart()') is null
-      and to_regprocedure('core.validate_alternative_counterpart_reference()') is null then 'absent'
+      and to_regprocedure('core.validate_alternative_counterpart_reference()') is null
+      and to_regprocedure('core.counterpart_mechanism_enabled()') is null then 'absent'
     when to_regclass('core.counterpart_types') is not null
+      and to_regprocedure('core.counterpart_mechanism_enabled()') is not null
       and exists(select 1 from information_schema.columns where table_schema='core' and table_name='note_sources' and column_name='counterpart_type_id')
       and (select count(*) from pg_trigger where not tgisinternal and tgenabled in ('O','A') and
         ((tgrelid='core.note_sources'::regclass and tgname in ('trg_clear_replaced_counterpart_reference','trg_validate_alternative_counterpart_reference'))
@@ -69,5 +71,6 @@ echo "Applying migration in one transaction; application remains stopped."
   cat "$sql"
 } | "${psql[@]}" --single-transaction --file=-
 [[ "$(catalog_state)" == installed ]] || fail "Migration marker verification failed"
+[[ "$("${psql[@]}" -c "select core.counterpart_mechanism_enabled()")" == t ]] || fail "Mechanism marker verification failed"
 echo "Counterpart catalog enabled. Backup: $backup"
 echo "Start the same stack and verify counterpart selection, links and reports before allowing users to write."
