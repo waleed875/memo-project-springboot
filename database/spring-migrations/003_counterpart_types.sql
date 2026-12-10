@@ -17,8 +17,8 @@ create table if not exists core.counterpart_types (
 );
 create unique index if not exists ux_counterpart_types_name
     on core.counterpart_types (lower(name_ar));
--- No initial values, no changes to existing source rows, no change to
--- reporting eligibility. Disable rather than delete referenced catalog rows.
+-- No initial values or automatic conversion of existing source rows.
+-- Disable rather than delete referenced catalog rows.
 
 -- Keep the saved OTHER description as a historical label, not a live join.
 alter table core.note_sources add column if not exists counterpart_type_id uuid
@@ -72,3 +72,53 @@ $function$;
 drop trigger if exists trg_validate_alternative_counterpart_reference on core.note_sources;
 create trigger trg_validate_alternative_counterpart_reference before insert or update of counterpart_type_id
 on core.note_sources for each row execute function core.validate_alternative_counterpart_reference();
+
+-- Approved business rule: all saved structured alternatives satisfy mechanism
+-- compliance. The existing caller scope/cutoff and physical-link cutoff remain
+-- unchanged. A structured source is evaluated as current state, like LOOT;
+-- no separate arrival date exists for a non-memo counterpart.
+create or replace function reporting.fn_entry_mechanism_compliant(
+    p_entry_id uuid, p_counterpart_cutoff date default null
+)
+returns boolean
+language sql
+stable
+as $function$
+select exists (
+    select 1
+    from core.notes entry
+    join core.note_types entry_type on entry_type.id = entry.note_type_id
+    where entry.id = p_entry_id and not entry.is_deleted and entry_type.code = 'ENTRY'
+      and (
+          coalesce(entry.is_loot, false)
+          or exists (
+              select 1 from core.note_sources s
+              where s.note_id = entry.id and s.source_type = 'LOOT'
+          )
+          -- A saved catalog choice is a valid counterpart in its own right.
+          -- Disabling or renaming the catalog only affects future choices.
+          or exists (
+              select 1 from core.note_sources s
+              where s.note_id = entry.id and s.source_type = 'OTHER'
+                and s.counterpart_type_id is not null
+                and nullif(btrim(s.other_description), '') is not null
+          )
+          or exists (
+              select 1 from core.v_note_links_compat l
+              join core.notes counterpart
+                on counterpart.id = case when l.source_note_id = entry.id
+                                         then l.related_note_id else l.source_note_id end
+              join core.note_types counterpart_type on counterpart_type.id = counterpart.note_type_id
+              where (l.source_note_id = entry.id or l.related_note_id = entry.id)
+                and not counterpart.is_deleted
+                and counterpart.company_id = entry.company_id
+                and counterpart_type.code in ('EXIT', 'TRANSFER')
+                and (p_counterpart_cutoff is null or counterpart.arrival_at::date <= p_counterpart_cutoff)
+          )
+      )
+);
+$function$;
+
+-- Last marker confirms the approved KPI rule is included in migration 003.
+create or replace function core.counterpart_mechanism_enabled()
+returns boolean language sql immutable as 'select true';
