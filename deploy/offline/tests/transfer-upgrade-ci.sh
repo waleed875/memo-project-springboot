@@ -25,14 +25,15 @@ trap cleanup EXIT
 tag="memo-local/postgres:$(cat "$bundle/release.txt")"
 printf 'select 1;\n' > "$work/skip-transfer.sql"
 chmod 644 "$work/skip-transfer.sql"
-# Simulate an existing 070 + 001 volume by masking only the new init file.
+# Simulate an existing 070 + 001 volume by masking both candidate init files.
 docker volume create memo-offline-data >/dev/null
 created_volume=true
 docker run -d --pull=never --network none --name "$db" \
   --label com.docker.compose.project=memo-upgrade-ci --label com.docker.compose.service=postgres \
   -e POSTGRES_DB=memodb_preview -e POSTGRES_USER=memo_preview -e "POSTGRES_PASSWORD=$(openssl rand -hex 32)" \
   -v memo-offline-data:/var/lib/postgresql/data \
-  -v "$work/skip-transfer.sql:/docker-entrypoint-initdb.d/20-spring-entry-transfer.sql:ro" "$tag" >/dev/null
+  -v "$work/skip-transfer.sql:/docker-entrypoint-initdb.d/20-spring-entry-transfer.sql:ro" \
+  -v "$work/skip-transfer.sql:/docker-entrypoint-initdb.d/30-spring-counterpart-catalog.sql:ro" "$tag" >/dev/null
 created_db=true
 ready=false
 for i in {1..90}; do
@@ -76,3 +77,24 @@ restored=(docker exec -i "$db" psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d m
 "${q[@]}" -c "select reporting.fn_entry_mechanism_compliant('9c000000-0000-4000-8000-000000000002',null::date)" | grep -qx t
 bash "$bundle/upgrade-entry-transfer.sh" memo-upgrade-ci "$work/backups" --apply | grep -q 'already installed'
 echo "Existing 070 database upgrade, original attachment bytes, restore rehearsal and transfer compliance verified."
+
+# Continue the same upgrade drill from 070 + 001 + 002 to catalog 003.
+"${q[@]}" -c "select to_regclass('core.counterpart_types') is null" | grep -qx t
+mkdir -m 700 "$work/catalog-backups"
+bash "$bundle/upgrade-counterpart-catalog.sh" memo-upgrade-ci "$work/catalog-backups" --apply
+"${q[@]}" -c "select to_regclass('core.counterpart_types') is not null and core.counterpart_mechanism_enabled()" | grep -qx t
+[[ "$("${q[@]}" -c "$snapshot")" == "$before" ]]
+"${q[@]}" -c "select reporting.fn_entry_mechanism_compliant('9c000000-0000-4000-8000-000000000002',null::date)" | grep -qx t
+catalog_backups=("$work/catalog-backups/"*.dump)
+[[ ${#catalog_backups[@]} == 1 ]]
+(cd "$work/catalog-backups" && sha256sum -c "$(basename "${catalog_backups[0]}").sha256")
+docker exec "$db" createdb -U memo_preview memo_catalog_restore
+docker exec -i "$db" pg_restore --exit-on-error -U memo_preview -d memo_catalog_restore < "${catalog_backups[0]}"
+catalog_restored=(docker exec -i "$db" psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memo_catalog_restore)
+[[ "$("${catalog_restored[@]}" -c "$snapshot")" == "$before" ]]
+"${catalog_restored[@]}" -c "select to_regclass('core.counterpart_types') is null and to_regprocedure('core.counterpart_mechanism_enabled()') is null and core.entry_transfer_links_enabled()" | grep -qx t
+"${catalog_restored[@]}" -c "select reporting.fn_entry_mechanism_compliant('9c000000-0000-4000-8000-000000000002',null::date)" | grep -qx t
+bash "$bundle/upgrade-counterpart-catalog.sh" memo-upgrade-ci "$work/catalog-backups" --apply | grep -q 'already installed'
+catalog_backups=("$work/catalog-backups/"*.dump)
+[[ ${#catalog_backups[@]} == 1 ]]
+echo "Catalog upgrade and isolated backup recovery preserved original notes, attachment bytes and transfer compliance."

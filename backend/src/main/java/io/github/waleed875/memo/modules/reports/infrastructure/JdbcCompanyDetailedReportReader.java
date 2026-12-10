@@ -76,6 +76,16 @@ public class JdbcCompanyDetailedReportReader implements CompanyDetailedReportRea
             order by b.month_start
             """,args,(rs,row)->new CompanyDetailedReport.Month(rs.getObject("month_start",LocalDate.class),rs.getString("label"),
                 rs.getInt("total_notes"),rs.getBigDecimal("item_quality_percentage"),rs.getBigDecimal("clean_reviewed_note_percent"),rs.getInt("clean_reviewed_notes")));
+        // Historical label, not a join to the current definition. Old schemas
+        // lack the optional reference; to_jsonb returns null in that case.
+        var alternatives=jdbc.query(scoped+"""
+            select src.other_description as historical_name,count(*) as note_count
+            from scoped s join core.note_sources src on src.note_id=s.id
+            join core.notes n on n.id=s.id
+            join core.note_types t on t.id=n.note_type_id and t.code='ENTRY'
+            where src.source_type='OTHER' and to_jsonb(src)->>'counterpart_type_id' is not null
+            group by src.other_description order by note_count desc,historical_name
+            """,args,(rs,row)->new CompanyDetailedReport.CounterpartCount(rs.getString("historical_name"),rs.getLong("note_count")));
         var identity=identities.read(actor);
         var issue=new CompanyDetailedReport.Issue(requested.title(),requested.letterNumber(),
             requested.city().isBlank()?identity.defaultCity():requested.city(),requested.hijriDate(),requested.gregorianDate(),
@@ -85,6 +95,6 @@ public class JdbcCompanyDetailedReportReader implements CompanyDetailedReportRea
             " | أساس التاريخ: "+("ArrivalDate".equals(scope.dateBasis())?"حسب تاريخ الوصول":"حسب تاريخ الكتابة")+
             (scope.entryCutoffDate()==null?"":" | تاريخ قطع الإدخال: "+fmt.format(scope.entryCutoffDate()));
         return new CompanyDetailedReport(scope.companyId(),names.getFirst(),"نظام متابعة المذكرات",filter,summary.last(),summary.count(),
-            scope.from(),scope.to(),scope.dateBasis(),scope.entryCutoffDate(),metric,issue,identity,months,fields,factories);
+            scope.from(),scope.to(),scope.dateBasis(),scope.entryCutoffDate(),metric,issue,identity,months,fields,factories,alternatives);
     }
 }

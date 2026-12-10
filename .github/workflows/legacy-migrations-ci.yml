@@ -150,3 +150,29 @@ jobs:
           name: transfer-upgrade-reports
           path: backend/target/surefire-reports/*TransferUpgradeConcurrencyTest*
           if-no-files-found: warn
+
+      - name: Test candidate counterpart catalog on the disposable upgraded schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(psql -X -At -d memo_transfer_upgrade -c 'select core.entry_transfer_links_enabled()')" = t
+          psql -X -v ON_ERROR_STOP=1 -1 -d memo_transfer_upgrade -f database/spring-migrations/003_counterpart_types.sql
+          psql -X -v ON_ERROR_STOP=1 -1 -d memo_transfer_upgrade -f database/spring-migrations/003_counterpart_types.sql
+          psql -X -v ON_ERROR_STOP=1 -d memo_transfer_upgrade -f backend/src/test/resources/counterpart-catalog-parity.sql
+          test "$(psql -X -At -d memo_legacy_parity -c "select to_regclass('core.counterpart_types') is null")" = t
+
+      - name: Test catalog service transactions on the upgraded database
+        env:
+          PGDATABASE: memo_transfer_upgrade
+          MEMO_COUNTERPART_CATALOG_SCHEMA: 'true'
+        run: |
+          mvn -B -ntp -f backend/pom.xml -Dtest=CounterpartCatalogFullSchemaTest test
+          python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+          reports = list(pathlib.Path("backend/target/surefire-reports").glob("TEST-*.CounterpartCatalogFullSchemaTest.xml"))
+          assert len(reports) == 1, reports
+          counts = ET.parse(reports[0]).getroot().attrib
+          assert int(counts["tests"]) == 1 and all(int(counts[k]) == 0 for k in ("failures", "errors", "skipped")), counts
+          print("Catalog transaction gate passed", counts)
+          PY

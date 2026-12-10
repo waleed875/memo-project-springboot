@@ -86,7 +86,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
     { label: 'حوادث التكرار', val: formatNumber(metrics.duplicateIncidents), tone: 'text-[#988561]' },
     { label: 'إعادات إرسال الشركة', val: formatNumber(metrics.companyResendIncidents), tone: 'text-[#6B1F2A]' },
     { label: 'مذكرات الإدخال', val: formatNumber(metrics.entryNotes), tone: 'text-[#161616]' },
-    { label: 'إدخالات غير مربوطة', val: formatNumber(metrics.unlinkedEntryNotes), tone: 'text-[#6B1F2A]' },
+    { label: 'إدخالات غير مستوفية للمقابل', val: formatNumber(metrics.unlinkedEntryNotes), tone: 'text-[#6B1F2A]' },
     { label: 'نسبة تغطية المراجعة', val: formatPercent(metrics.reviewCoveragePercentage), tone: 'text-[#054239]' },
     { label: 'بنود غير مراجعة', val: formatNumber(metrics.unreviewedItems), tone: 'text-[#6B1F2A]' },
     { label: 'بنود غير منطبقة', val: formatNumber(metrics.notApplicableItems), tone: 'text-[#988561]' },
@@ -307,7 +307,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
                     <div
                       className="bg-[#6B1F2A] h-full rounded-l-full transition-all"
                       style={{ width: `${Math.min(100, Math.max(0, 100 - (mechanismEfficiency ?? 100)))}%` }}
-                      title={`غير مربوطة: ${metrics.unlinkedEntryNotes}`}
+                      title={`غير مستوفية: ${metrics.unlinkedEntryNotes}`}
                     ></div>
                   </div>
                 </div>
@@ -322,7 +322,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
                     <strong className="font-mono tnum">{formatNumber(metrics.linkedEntryNotes)}</strong>
                   </div>
                   <div className="flex justify-between text-[#6B1F2A] font-semibold">
-                    <span>إدخالات بلا مقابل (غير مربوطة):</span>
+                    <span>إدخالات غير مستوفية للمقابل:</span>
                     <strong className="font-mono tnum">{formatNumber(metrics.unlinkedEntryNotes)}</strong>
                   </div>
                 </div>
@@ -342,6 +342,16 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
       </section>
 
       {/* 5. Detail Tables (Field Errors & Factories) */}
+      {!!data.alternativeCounterparts?.length && <section className="my-5 print:my-2" aria-label="توزيع المقابل البديل">
+        <h2 className="font-bold mb-2 text-[#054239]">توزيع المقابل البديل (حسب الاسم التاريخي)</h2>
+        <table className="w-full text-right text-xs print:text-[10px] border-collapse border border-[#988561]">
+          <thead className="bg-[#EDEBE0]"><tr><th className="p-2 border border-[#988561]">نوع المقابل المسجل</th><th className="p-2 border border-[#988561]">عدد مذكرات الإدخال</th></tr></thead>
+          <tbody>{data.alternativeCounterparts.map(row => <tr key={row.historicalName}><td className="p-2 border border-[#988561]">{row.historicalName}</td><td className="p-2 border border-[#988561]">{row.noteCount}</td></tr>)}
+            <tr className="font-bold"><td className="p-2 border border-[#988561]">الإجمالي</td><td className="p-2 border border-[#988561]">{data.alternativeCounterparts.reduce((sum,row)=>sum+row.noteCount,0)}</td></tr>
+          </tbody>
+        </table>
+        <p className="text-xs mt-1">المقابل البديل المسجل يُحتسب ضمن كفاءة الآليات. يعرض التوزيع المصدر الحالي بالاسم المسجل تاريخياً.</p>
+      </section>}
       <section className="my-5 print:my-2" aria-label="جداول التفاصيل التحليلية">
         <div className="doc-tables-grid grid grid-cols-1 md:grid-cols-2 print:!grid-cols-2 gap-4 print:!gap-2">
           {/* Table 1: Top Error Fields */}

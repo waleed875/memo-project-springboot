@@ -19,6 +19,13 @@ public final class NoteSourcePolicy {
         if (draft.exitReferences().size() > 100 || draft.invoices().size() > 100) {
             throw new NoteSaveValidationException("عدد المراجع أو الفواتير كبير جدًا.");
         }
+        if (draft.alternativeCounterpart() != null) {
+            var selected = draft.alternativeCounterpart();
+            if (draft.sourceType() != NoteSourceType.Other || selected.id() == null
+                || ZERO.equals(selected.id()) || selected.revision() < 1
+                || draft.expectedSourceVersion() == null || nonEmpty(draft.otherDescription()))
+                throw new NoteSaveValidationException("اختيار نوع المقابل يتطلب نسخة المصدر ومعرف النوع الفعال دون وصف بديل.");
+        }
         switch (draft.sourceType()) {
             case Exit -> {
                 if (draft.exitReferences().isEmpty()) {
@@ -63,7 +70,7 @@ public final class NoteSourcePolicy {
                 rejectOther(draft.exitReferences(), draft.invoices(), draft.otherDescription());
             }
             case Other -> {
-                if (draft.otherDescription() == null || draft.otherDescription().isBlank()) {
+                if (draft.alternativeCounterpart() == null && (draft.otherDescription() == null || draft.otherDescription().isBlank())) {
                     throw new NoteSaveValidationException("وصف المصدر الآخر مطلوب.");
                 }
                 rejectOther(draft.exitReferences(), draft.invoices(), draft.lootDescription());

@@ -36,6 +36,41 @@ async function openEditor(withAttachment = true) {
 const draftButton = () => screen.getByRole('button', { name: 'حفظ كمسودة' })
 
 describe('basic Spring editor creation', () => {
+  it('chooses an active alternative counterpart and sends identity plus revision in the same create', async () => {
+    const lookup = vi.spyOn(api, 'getCounterpartTypes').mockResolvedValue([
+      { id: 'water', nameAr: 'مياه', isActive: true, revision: 3 },
+    ])
+    await openEditor()
+    await screen.findByText('بند تجريبي')
+    fireEvent.click(screen.getByRole('button', { name: 'اختيار نوع مقابل بديل' }))
+    await screen.findByRole('option', { name: 'مياه' })
+    expect(lookup).toHaveBeenCalledWith(false, expect.any(AbortSignal))
+    fireEvent.click(draftButton())
+    await screen.findByText('اختر نوع المقابل البديل أو ألغِ هذا الاختيار قبل الحفظ.')
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('نوع المقابل البديل'), { target: { value: 'water' } })
+    expect(screen.getByRole('button', { name: 'اختيار المذكرات المقابلة', exact: true })).toBeDisabled()
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(api.createBasicNote).toHaveBeenCalledWith(expect.objectContaining({
+      alternativeCounterpart: { id: 'water', revision: 3 }, relatedNoteIds: [],
+    }), [expect.any(File)]))
+  })
+
+  it('does not silently drop a requested alternative if the lookup fails', async () => {
+    vi.spyOn(api, 'getCounterpartTypes').mockRejectedValueOnce(new Error('تعذر تحميل المقابل'))
+    await openEditor()
+    await screen.findByText('بند تجريبي')
+    fireEvent.click(screen.getByRole('button', { name: 'اختيار نوع مقابل بديل' }))
+    await screen.findByText('تعذر تحميل المقابل')
+    fireEvent.click(draftButton())
+    await screen.findByText('اختر نوع المقابل البديل أو ألغِ هذا الاختيار قبل الحفظ.')
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'إلغاء اختيار المقابل البديل' }))
+    fireEvent.click(draftButton())
+    await waitFor(() => expect(api.createBasicNote).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.createBasicNote).mock.calls[0][0]).not.toHaveProperty('alternativeCounterpart')
+  })
+
   it('blocks a draft without any attachment', async () => {
     await openEditor(false)
     await screen.findByText('بند تجريبي')

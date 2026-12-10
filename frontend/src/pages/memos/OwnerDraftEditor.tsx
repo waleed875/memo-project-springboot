@@ -263,6 +263,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
           </div>}
         </div>}
         <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. يمكن إضافة مرفقات جديدة مع حفظ التعديلات دون حذف المرفقات السابقة. تبقى الروابط دون تغيير ما لم تفتح محرر الروابط وتعدلها صراحةً.</p>
+        <p className="rounded-lg border app-border app-surface p-3 text-xs app-text-muted">عند تفعيل أنواع المقابل، يلزم وجود مقابل صحيح لمذكرة الإدخال قبل إرسالها أو إعادة إرسالها للتدقيق. إذا لم تكن لها مذكرة مقابلة، احفظ التصحيحات مؤقتاً وافتح مصدر المذكرة من سجل المذكرات لاختيار نوع مقابل معتمد، ثم أعد الإرسال.</p>
         <section className="space-y-2 rounded-xl border border-slate-800 p-3">
           <label className="block text-xs font-semibold text-slate-200">إضافة مرفقات للتصحيح
             <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff" className="mt-2 block w-full text-xs"

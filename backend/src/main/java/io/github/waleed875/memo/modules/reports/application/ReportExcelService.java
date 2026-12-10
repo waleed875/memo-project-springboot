@@ -44,7 +44,7 @@ public final class ReportExcelService {
         percent(rows,"نسبة المذكرات المتأثرة",m.affectedNoteRatePercentage());
         percent(rows,"نسبة عدم التكرار",m.duplicateFreePercentage());
         add(rows,"حوادث التكرار",m.duplicateIncidents());add(rows,"إعادات إرسال الشركة",m.companyResendIncidents());
-        add(rows,"مذكرات الإدخال",m.entryNotes());add(rows,"إدخالات غير مربوطة",m.unlinkedEntryNotes());
+        add(rows,"مذكرات الإدخال",m.entryNotes());add(rows,"إدخالات غير مستوفية للمقابل",m.unlinkedEntryNotes());
         percent(rows,"تغطية المراجعة",m.reviewCoveragePercentage());add(rows,"بنود غير مراجعة",m.unreviewedItems());
         add(rows,"بنود غير منطبقة",m.notApplicableItems());add(rows,"بلا بنود متوقعة",m.noExpectedItemsNoteCount());
         add(rows,"متوسط التأخير",m.averageLateDays(),"يوم");add(rows,"أقصى تأخير",m.maximumLateDays(),"يوم");
@@ -59,6 +59,13 @@ public final class ReportExcelService {
         for(var f:d.fieldErrors())add(rows,f.fieldLabel(),f.errorItems(),f.checkedItems(),f.errorRate());
         heading(rows,"أداء المصانع");heading(rows,"المصنع","الإجمالي","سليمة بعد المراجعة","نسبة المذكرات السليمة (%)");
         for(var f:d.factories())add(rows,f.factoryName(),f.totalNotes(),f.cleanReviewedNotes(),f.cleanReviewedNotePercent());
+        if(!d.alternativeCounterparts().isEmpty()){
+            heading(rows,"توزيع المقابل البديل (حسب الاسم التاريخي)");
+            heading(rows,"نوع المقابل المسجل","عدد مذكرات الإدخال");
+            for(var counterpart:d.alternativeCounterparts())add(rows,counterpart.historicalName(),counterpart.noteCount());
+            add(rows,"الإجمالي",d.alternativeCounterparts().stream().mapToLong(CompanyDetailedReport.CounterpartCount::noteCount).sum());
+            add(rows,"ملاحظة","المقابل البديل المسجل يُحتسب ضمن كفاءة الآليات. يعرض التوزيع المصدر الحالي بالاسم المسجل تاريخياً.");
+        }
         add(rows,"آخر وصول",d.lastArrivalAt());add(rows,"عدد المصانع",d.factoryCount());add(rows,"صدر بتاريخ",issue.issuedAt(),d.applicationName());
         return new Sheet("التقرير التفصيلي",rows,5);
     }

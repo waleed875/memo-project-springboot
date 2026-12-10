@@ -31,12 +31,27 @@ beforeEach(() => {
   vi.stubEnv('VITE_MEMO_BACKEND', 'spring')
   vi.spyOn(api, 'getNote').mockResolvedValue(original)
   vi.spyOn(api, 'getNoteAttachments').mockResolvedValue([])
+  vi.spyOn(api, 'getNoteSource').mockResolvedValue(null)
   vi.spyOn(api, 'getNoteTypeFields').mockResolvedValue(fields)
   vi.spyOn(api, 'returnNote').mockResolvedValue(undefined)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('review field correction return', () => {
+  it('shows the saved historical counterpart in read-only memo details', async () => {
+    vi.mocked(api.getNoteSource).mockResolvedValue({
+      id:'source',noteId:'memo',sourceType:'Other',counterpartTypeId:'historical',
+      otherDescription:'مياه تاريخية',updatedAt:original.updatedAt!,
+      exitReferences:[],invoices:[],
+    })
+    render(<AuthProvider initialSession={{ authenticated:true,role:'ADMIN',id:'reviewer' }}>
+      <MemoViewModal isOpen noteId="memo" readOnly onClose={() => {}} />
+    </AuthProvider>)
+    expect(await screen.findByRole('region',{name:'المقابل البديل المسجل'})).toBeVisible()
+    expect(screen.getByText('مياه تاريخية',{exact:true})).toBeVisible()
+    expect(api.getNoteSource).toHaveBeenCalledWith('memo')
+  })
+
   it('reuses memo details in counterpart read-only mode without review or admin mutation controls', async () => {
     render(<AuthProvider initialSession={{ authenticated: true, role: 'ADMIN', id: 'reviewer' }}>
       <MemoViewModal isOpen noteId="memo" readOnly onClose={() => {}} onEditNote={() => {}} />

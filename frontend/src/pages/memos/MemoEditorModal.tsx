@@ -7,6 +7,7 @@ import { calculateNoteDelay } from '../../utils/noteDelay';
 import {
   IndicatorValue,
   type CompanyModel,
+  type CounterpartTypeModel,
   type FactoryModel,
   type NoteModel,
   type NoteTypeFieldModel,
@@ -107,6 +108,31 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const [isLoot, setIsLoot] = useState(false);
   const [isInvoice, setIsInvoice] = useState(false);
   const [relatedNoteIds, setRelatedNoteIds] = useState<string[]>([]);
+  const [alternative, setAlternative] = useState<CounterpartTypeModel | null>(null);
+  const [alternativeOpen, setAlternativeOpen] = useState(false);
+  const [alternativeRows, setAlternativeRows] = useState<CounterpartTypeModel[]>([]);
+  const [alternativeLoading, setAlternativeLoading] = useState(false);
+  const [alternativeError, setAlternativeError] = useState('');
+  const [alternativeRetry, setAlternativeRetry] = useState(0);
+  useEffect(() => {
+    setAlternative(null); setAlternativeOpen(false); setAlternativeRows([]); setAlternativeError('');
+  }, [basicCreate, isOpen, companyId, noteTypeId, isLoot]);
+  useEffect(() => {
+    if (!basicCreate || !isOpen || !alternativeOpen) return;
+    const abort = new AbortController();
+    let active = true;
+    setAlternativeLoading(true); setAlternativeError(''); setAlternativeRows([]);
+    api.getCounterpartTypes(false, abort.signal).then(rows => {
+      if (!active) return;
+      if (!Array.isArray(rows) || rows.some(r => !r || typeof r.id !== 'string' ||
+          typeof r.nameAr !== 'string' || r.isActive !== true ||
+          !Number.isSafeInteger(r.revision) || r.revision < 1)) throw new Error('استجابة أنواع المقابل غير صالحة.');
+      setAlternativeRows(rows);
+    }).catch(err => {
+      if (active) setAlternativeError(err instanceof Error ? err.message : 'تعذر تحميل أنواع المقابل.');
+    }).finally(() => { if (active) setAlternativeLoading(false); });
+    return () => { active = false; abort.abort(); };
+  }, [basicCreate, isOpen, alternativeOpen, alternativeRetry, companyId, noteTypeId]);
   const [linkCandidates, setLinkCandidates] = useState<NoteLinkCandidateModel[]>([]);
 
   // Concurrency & status tracking from loaded note
@@ -540,6 +566,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       return;
     }
 
+    if (basicCreate && alternativeOpen && !alternative) {
+      setError('اختر نوع المقابل البديل أو ألغِ هذا الاختيار قبل الحفظ.');
+      return;
+    }
     // Indicator notes/reasons are always optional as requested
     if (basicCreate && loadedFieldType !== noteTypeId) {
       setError('لا يمكن الحفظ قبل تحميل بنود الفحص للنوع المحدد بنجاح.');
@@ -604,6 +634,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
           selectedFiles,
           duplicateDetected: Boolean(duplicateWarning),
           duplicateResolution: selectedResolution,
+          alternativeCounterpart: isEntry && !isLoot && alternative ? { id: alternative.id, revision: alternative.revision } : null,
         }, previous);
         createAttempt.current = attempt;
         try {
@@ -621,6 +652,10 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               setDuplicateWarning(null);
               setDuplicatesList([]);
               setDuplicateLookupRetry(n => n + 1);
+              if (alternative) {
+                setAlternative(null);
+                setAlternativeRetry(n => n + 1);
+              }
             }
           }
           throw err;
@@ -657,6 +692,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         setIsLoot(false);
         setIsInvoice(false);
         setRelatedNoteIds([]);
+        setAlternative(null); setAlternativeOpen(false);
         setDuplicateWarning(null);
         setDuplicateChoice(null);
         // Reset indicators to Correct
@@ -1054,6 +1090,32 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
               </div>
             )}
 
+            {basicCreate && isEntryNote && !isLoot && companyId && (
+              <section className="md:col-span-3 rounded-xl border app-border app-surface p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold app-text">نوع مقابل بديل</h3>
+                  <button type="button" disabled={saving || Boolean(createAttempt.current) || relatedNoteIds.length > 0}
+                    className="rounded-lg border app-border app-hover px-3 py-2 text-sm app-text"
+                    onClick={() => { setAlternativeOpen(v => !v); setAlternative(null); }}>
+                    {alternativeOpen ? 'إلغاء اختيار المقابل البديل' : 'اختيار نوع مقابل بديل'}
+                  </button>
+                </div>
+                <p className="text-xs app-text-muted">للمذكرة التي لا مقابل لها من مذكرات الإخراج أو المناقلة. يُحتسب المقابل البديل المسجل ضمن كفاءة الآليات دون الحاجة إلى مذكرة مقابلة. عند تفعيل أنواع المقابل في قاعدة البيانات، يلزم تحديد مقابل صحيح قبل الإرسال للتدقيق؛ ويمكن حفظ المسودة دون مقابل.</p>
+                {alternativeOpen && <>
+                  {alternativeLoading && <p role="status" className="text-xs app-text-muted">جارٍ تحميل أنواع المقابل...</p>}
+                  {alternativeError && <div role="alert" className="text-sm app-text">{alternativeError} <button type="button" disabled={saving} className="underline" onClick={() => setAlternativeRetry(n => n + 1)}>إعادة تحميل أنواع المقابل</button></div>}
+                  {!alternativeLoading && !alternativeError && <label className="block text-sm app-text">نوع المقابل البديل
+                    <select disabled={saving || Boolean(createAttempt.current)} value={alternative?.id ?? ''} className="block w-full rounded-lg border app-border app-surface app-text p-2 mt-1"
+                      onChange={e => setAlternative(alternativeRows.find(row => row.id === e.target.value) ?? null)}>
+                      <option value="">اختر نوع المقابل</option>
+                      {alternativeRows.map(row => <option key={row.id} value={row.id}>{row.nameAr}</option>)}
+                    </select>
+                  </label>}
+                  {!alternativeLoading && !alternativeError && alternativeRows.length === 0 && <p className="text-xs app-text-muted">لا توجد أنواع مقابلة فعالة. يمكن للمدير تعريفها من البيانات الأساسية.</p>}
+                </>}
+              </section>
+            )}
+
             {/* Entry/Exit Note Linking during Creation or Editing */}
             {isLoot ? (
               <div className="md:col-span-3 rounded-xl border border-emerald-500/40 bg-emerald-950/25 p-3.5 flex items-center gap-3">
@@ -1125,7 +1187,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                   )}
 
                   {basicCreate ? (
-                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" onClick={()=>setShowCreatePicker(true)}>اختيار المذكرات المقابلة</button>
+                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={()=>setShowCreatePicker(true)}>اختيار المذكرات المقابلة</button>
                   ) : (
                   <div className="space-y-1.5">
                     {(linkCandidates.length > 3) && (
@@ -1437,7 +1499,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       </div>
     </Modal>
 
-    {isOpen && basicCreate && showCreatePicker && companyId && noteTypeId && !isLoot && (
+    {isOpen && basicCreate && showCreatePicker && companyId && noteTypeId && !isLoot && !alternative && (
       <CreateCounterpartPicker key={companyId+':'+noteTypeId} companyId={companyId} noteTypeId={noteTypeId}
         companyName={companies.find(c=>c.id===companyId)?.name||''} factories={factories} multi={multiLink} transferEnabled={transferLinksEnabled}
         initial={relatedNoteIds.map(id=>selectedLinkLabels[id]).filter(Boolean)}

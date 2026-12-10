@@ -187,6 +187,11 @@ public class JdbcNoteCreator implements NoteCreator {
                     data.write(digest);
                 }
             }
+            if (command.alternativeCounterpart() != null) {
+                put(data, "alternative-counterpart-v1");
+                put(data, command.alternativeCounterpart().id());
+                data.writeLong(command.alternativeCounterpart().revision());
+            }
             data.flush();
             return HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray()));
@@ -203,6 +208,25 @@ public class JdbcNoteCreator implements NoteCreator {
             data.writeInt(utf8.length);
             data.write(utf8);
         }
+    }
+
+    private String alternativeLabel(NoteCreateCommand command, String type) {
+        var choice = command.alternativeCounterpart();
+        if (choice == null) return null;
+        if (!"ENTRY".equals(type) || command.isLoot() || command.isInvoice()
+            || !command.relatedNoteIds().isEmpty() || choice.id() == null
+            || ZERO.equals(choice.id()) || choice.revision() < 1)
+            throw new NoteSaveValidationException("نوع المقابل البديل متاح فقط لمذكرة إدخال دون روابط أو غنائم.");
+        if (!Boolean.TRUE.equals(jdbc.queryForObject(
+            "select to_regclass('core.counterpart_types') is not null and exists (select 1 from information_schema.columns where table_schema='core' and table_name='note_sources' and column_name='counterpart_type_id')",
+            Boolean.class)))
+            throw new NoteCreateConflict("ترحيل أنواع المقابل غير متاح.");
+        var names = jdbc.query("""
+            select name_ar from core.counterpart_types
+            where id=? and revision=? and is_active for share
+            """, (rs,n)->rs.getString(1),choice.id(),choice.revision());
+        if (names.isEmpty()) throw new NoteCreateConflict("تغير نوع المقابل أو أصبح معطلاً. أعد اختياره.");
+        return names.getFirst();
     }
 
     private void requireActiveCatalog(NoteSaveCandidate c) {
@@ -440,6 +464,7 @@ public class JdbcNoteCreator implements NoteCreator {
             || (command.isLoot() && !command.relatedNoteIds().isEmpty())) {
             throw new NoteSaveValidationException("الغنائم لمذكرات الإدخال دون روابط، والفاتورة لمذكرات الإخراج فقط.");
         }
+        String alternativeName = alternativeLabel(command, type);
         List<RequiredNoteField> definitions = definitions(c.noteTypeId());
         HashSet<UUID> activeIds = new HashSet<>();
         definitions.stream().filter(RequiredNoteField::isActive)
@@ -492,6 +517,18 @@ public class JdbcNoteCreator implements NoteCreator {
             attachmentType, command.attachment() == null ? null : command.attachment().bytes(),
             command.isLoot(), command.isInvoice());
 
+        if (alternativeName != null) {
+            UUID sourceId = jdbc.queryForObject("""
+                insert into core.note_sources(note_id,source_type,other_description,created_by,counterpart_type_id)
+                values (?,'OTHER',?,?,?) returning id
+                """, UUID.class,noteId,alternativeName,actor,command.alternativeCounterpart().id());
+            jdbc.update("""
+                insert into audit.logs(user_id,action_type,schema_name,table_name,record_id,description,new_value)
+                values (?,'SET_ALTERNATIVE_COUNTERPART','core','note_sources',?,'تحديد نوع المقابل البديل',
+                    jsonb_build_object('noteId',cast(? as text),'counterpartTypeId',cast(? as text),'nameAr',cast(? as text),'revision',cast(? as bigint)))
+                """,actor,sourceId,noteId.toString(),command.alternativeCounterpart().id().toString(),alternativeName,command.alternativeCounterpart().revision());
+        }
+
         // Same atomic source record as legacy SaveNoteAsync for new loot notes.
         if (command.isLoot()) {
             UUID sourceId = jdbc.queryForObject("""
@@ -541,6 +578,8 @@ public class JdbcNoteCreator implements NoteCreator {
                         ?, 'ربط المذكرة بمذكرة مقابلة أثناء الإنشاء')
                 """, actor, noteId);
         }
+
+        EntryCounterpartSubmissionGuard.requireForSubmission(jdbc, noteId, c.saveAsDraft());
 
         String action = c.saveAsDraft() ? "CREATE_DRAFT" : "SUBMIT_FOR_REVIEW";
         jdbc.update("""

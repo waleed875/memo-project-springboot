@@ -123,7 +123,9 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
                         order by i.invoice_date nulls last, i.invoice_number, i.id
                     ), '[]'::jsonb)
                     from core.note_source_invoices i where i.source_id = s.id))
-                ::text
+                || case when to_jsonb(s)->>'counterpart_type_id' is not null
+                    then jsonb_build_object('counterpartTypeId',to_jsonb(s)->>'counterpart_type_id')
+                    else '{}'::jsonb end
             from core.note_sources s where s.id = ?
             """, (rs, row) -> rs.getString(1), sourceId);
         return values.isEmpty() ? null : values.get(0);
@@ -147,13 +149,14 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
         NoteScope scope = note(noteId, actor, ownOnly, false);
         if (!"ENTRY".equals(scope.type())) return Optional.empty();
         var rows = jdbc.query("""
-            select id, note_id, source_type, other_description, updated_at
-            from core.note_sources where note_id = ?
+            select id, note_id, source_type, other_description, updated_at,
+                (to_jsonb(s)->>'counterpart_type_id')::uuid as counterpart_type_id
+            from core.note_sources s where note_id = ?
             """, (rs, row) -> new Object[]{
                 rs.getObject("id", UUID.class),
                 rs.getObject("note_id", UUID.class),
                 rs.getString("source_type"), rs.getString("other_description"),
-                rs.getObject("updated_at", LocalDateTime.class)
+                rs.getObject("updated_at", LocalDateTime.class), rs.getObject("counterpart_type_id", UUID.class)
             }, noteId);
         if (rows.isEmpty()) return Optional.empty();
         Object[] raw = rows.get(0);
@@ -182,7 +185,7 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
                 ((String) raw[2]).substring(0, 1)
                 + ((String) raw[2]).substring(1).toLowerCase(java.util.Locale.ROOT)),
             (String) raw[3], loot.isEmpty() ? null : loot.get(0),
-            (LocalDateTime) raw[4], refs, invoices));
+            (LocalDateTime) raw[4], refs, invoices, (UUID) raw[5]));
     }
 
     @Override
@@ -225,6 +228,25 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
                 """, Boolean.class, noteId, noteId, noteId))) {
             throw new NoteCreateConflict("ألغ ربط مذكرات المناقلة قبل تصنيف المذكرة غنائم.");
         }
+        String alternativeName = null;
+        var alternative = draft.alternativeCounterpart();
+        if (alternative != null) {
+            io.github.waleed875.memo.modules.notes.domain.NoteSourcePolicy.validate(draft);
+            if (!Boolean.TRUE.equals(jdbc.queryForObject(
+                "select to_regclass('core.counterpart_types') is not null and exists (select 1 from information_schema.columns where table_schema='core' and table_name='note_sources' and column_name='counterpart_type_id')", Boolean.class)))
+                throw new NoteCreateConflict("ترحيل أنواع المقابل غير متاح.");
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from core.note_links where source_note_id=? or related_note_id=?)
+                    or exists(select 1 from core.note_sources where note_id=? and source_type<>'OTHER')
+                    or exists(select 1 from core.notes where id=? and is_loot)
+                """,Boolean.class,noteId,noteId,noteId,noteId)))
+                throw new NoteCreateConflict("أزل الروابط أو المصدر الحالي صراحةً قبل اختيار نوع مقابل بديل.");
+            var labels = jdbc.query("""
+                select name_ar from core.counterpart_types where id=? and revision=? and is_active for share
+                """,(rs,n)->rs.getString(1),alternative.id(),alternative.revision());
+            if (labels.isEmpty()) throw new NoteCreateConflict("تغير نوع المقابل أو أصبح معطلاً. أعد اختياره.");
+            alternativeName=labels.getFirst();
+        }
         String before = snapshot(oldId);
         // Existing invoice IDs are scoped to this exact source. Reject stale,
         // foreign or duplicate identities before changing any source rows.
@@ -252,8 +274,11 @@ public class JdbcNoteSourceStore implements NoteSourceStore {
             """, UUID.class, noteId, draft.sourceType().name().toUpperCase(
                 java.util.Locale.ROOT),
             draft.sourceType() == NoteSourceType.Other
-                ? draft.otherDescription().trim() : null,
+                ? (alternativeName != null ? alternativeName : draft.otherDescription().trim()) : null,
             actor);
+        if (alternative != null) {
+            jdbc.update("update core.note_sources set counterpart_type_id=? where id=?",alternative.id(),source);
+        }
 
         jdbc.update("delete from core.note_source_exit_refs where source_id = ?", source);
         if (draft.sourceType() != NoteSourceType.Invoice) {

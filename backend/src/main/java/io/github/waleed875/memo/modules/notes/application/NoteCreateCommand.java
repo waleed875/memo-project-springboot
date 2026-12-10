@@ -19,13 +19,25 @@ public record NoteCreateCommand(
     NoteDuplicateResolution resolution,
     boolean isLoot,
     boolean isInvoice,
-    List<NoteAttachment> additionalAttachments
+    List<NoteAttachment> additionalAttachments,
+    AlternativeCounterpart alternativeCounterpart
 ) {
     public NoteCreateCommand {
         additionalAttachments = additionalAttachments == null ? List.of() : List.copyOf(additionalAttachments);
         if (attachment == null && !additionalAttachments.isEmpty())
             throw new io.github.waleed875.memo.modules.notes.domain.NoteSaveValidationException("المرفق الأساسي مطلوب عند إرسال عدة مرفقات.");
         relatedNoteIds = relatedNoteIds == null ? List.of() : List.copyOf(relatedNoteIds);
+    }
+
+    /** Selected catalog identity and revision, never a client-provided label. */
+    public record AlternativeCounterpart(UUID id, long revision) {}
+
+    public NoteCreateCommand(UUID operationId, UUID noteId, NoteSaveCandidate candidate,
+        String notes, NoteAttachment attachment, List<UUID> relatedNoteIds,
+        NoteDuplicateResolution resolution, boolean isLoot, boolean isInvoice,
+        List<NoteAttachment> additionalAttachments) {
+        this(operationId, noteId, candidate, notes, attachment, relatedNoteIds, resolution,
+            isLoot, isInvoice, additionalAttachments, null);
     }
 
     /** Additional files precede the primary (last selected) file. */

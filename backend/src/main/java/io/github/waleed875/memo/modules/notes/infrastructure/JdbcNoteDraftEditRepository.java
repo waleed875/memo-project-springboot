@@ -374,6 +374,8 @@ public class JdbcNoteDraftEditRepository implements NoteDraftEditRepository {
                 throw new NoteDraftEditConflict("تعذر مزامنة روابط المذكرة.");
             }
         }
+        EntryCounterpartSubmissionGuard.requireForSubmission(jdbc, command.noteId(), command.saveAsDraft());
+
         String historyAction = command.saveAsDraft()
             ? "SAVE_DRAFT"
             : existing.status() == NoteStatus.RETURNED_FOR_CORRECTION

@@ -44,6 +44,10 @@ public class SecurityConfiguration {
                 "/api/master/note-types",
                 "/api/master/note-types/{id}/fields"
             ).permitAll()
+            // Counterpart catalog: session validation, admin commands and CSRF.
+            .requestMatchers(HttpMethod.GET, "/api/master/counterpart-types").permitAll()
+            .requestMatchers(HttpMethod.POST, "/api/master/counterpart-types").permitAll()
+            .requestMatchers(HttpMethod.PUT, "/api/master/counterpart-types/{id}").permitAll()
             // These collection endpoints are not implemented yet. A wildcard
             // /api/notes/{id} must never accidentally open them.
             .requestMatchers(HttpMethod.GET, "/api/notes/link-candidates").denyAll()

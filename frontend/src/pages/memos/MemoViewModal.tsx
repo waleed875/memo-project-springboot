@@ -10,7 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { calculateNoteDelay } from '../../utils/noteDelay';
 import { MemoLinksModal } from './MemoLinksModal';
 import { NoteSourceModal } from './NoteSourceModal';
-import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel, type NoteTypeFieldModel } from '../../types/memo';
+import { IndicatorValue, normalizeNoteStatus, type NoteModel, type NoteStatus, type NoteAttachmentModel, type NoteTypeFieldModel, type NoteSourceModel } from '../../types/memo';
 import { canEditOwnDraft } from '../../services/ownerDraftEdit';
 import { currentReviewCorrections, RETURN_CORRECTION_REASONS, isReturnCorrectionReason } from '../../services/reviewCorrections';
 import { formatShortDate, formatDateTime } from '../../services/format';
@@ -140,6 +140,23 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
 
   // Note Source modal
   const [showNoteSourceModal, setShowNoteSourceModal] = useState(false);
+  const [sourceSummary, setSourceSummary] = useState<NoteSourceModel | null>(null);
+  const [sourceSummaryFailed, setSourceSummaryFailed] = useState(false);
+  const sourceGeneration = useRef(0);
+  const sourceEntry = !!note && (note.noteTypeName?.includes('إدخال') || note.noteTypeName?.toLowerCase().includes('entry'));
+  useEffect(() => {
+    const generation = ++sourceGeneration.current;
+    setSourceSummary(null); setSourceSummaryFailed(false);
+    if (!spring || !sourceEntry || !noteId || loading) return;
+    api.getNoteSource(noteId).then(value => {
+      if (generation !== sourceGeneration.current) return;
+      if (value && value.noteId !== noteId) throw new Error('Invalid source identity');
+      setSourceSummary(value);
+    }).catch(() => {
+      if (generation === sourceGeneration.current) setSourceSummaryFailed(true);
+    });
+    return () => { ++sourceGeneration.current; };
+  }, [spring, sourceEntry, noteId, loading, note?.updatedAt]);
 
   const fetchNote = useCallback(async () => {
     if (!noteId) return;
@@ -553,6 +570,13 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
                   </p>
                 </div>
               )}
+
+              {spring && sourceSummary?.counterpartTypeId && <section aria-label="المقابل البديل المسجل" className="rounded-xl border app-border app-surface-muted p-3 space-y-1">
+                <h3 className="text-sm font-bold app-text">المقابل البديل المسجل</h3>
+                <p className="text-sm app-text">{sourceSummary.otherDescription}</p>
+                <p className="text-xs app-text-muted">الاسم كما سُجل في المذكرة، ولا يتغير بتعديل تعريف المقابل. يُحتسب المقابل المسجل ضمن كفاءة الآليات.</p>
+              </section>}
+              {spring && sourceSummaryFailed && <p className="text-xs app-text-muted" role="status">تعذر تحميل ملخص المصدر. يمكنك فتح مصدر المذكرة للتحقق.</p>}
 
               {/* Loot Banner */}
               {note.isLoot && (

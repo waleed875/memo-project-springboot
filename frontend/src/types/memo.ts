@@ -335,6 +335,7 @@ export interface ReportIdentitySettingsModel {
 }
 
 export interface CompanyReportDataModel {
+  alternativeCounterparts?: Array<{ historicalName: string; noteCount: number }>;
   companyName: string;
   applicationName: string;
   filterSummary: string;
@@ -400,6 +401,7 @@ export interface NoteSourceInvoiceModel {
 }
 
 export interface NoteSourceModel {
+  counterpartTypeId?: string | null;
   id: string;
   noteId: string;
   sourceType: NoteSourceType;
@@ -411,6 +413,7 @@ export interface NoteSourceModel {
 }
 
 export interface SaveNoteSourceRequest {
+  alternativeCounterpart?: { id: string; revision: number };
   expectedSourceVersion?: string;
   sourceType: NoteSourceType;
   otherDescription?: string;
@@ -448,4 +451,10 @@ export interface NoteDuplicateModel {
   createdAt: string;
   attachmentFileName?: string | null;
   attachmentContentType?: string | null;
+}
+export interface CounterpartTypeModel {
+  id: string;
+  nameAr: string;
+  isActive: boolean;
+  revision: number;
 }

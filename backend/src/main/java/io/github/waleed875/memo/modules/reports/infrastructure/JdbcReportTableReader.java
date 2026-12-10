@@ -28,6 +28,8 @@ public class JdbcReportTableReader implements ReportTableReader {
         col("inactive_count","البنود الخاطئة","Int32"),
         col("unknown_count","البنود غير المراجعة","Int32"),
         col("accuracy_percentage","نسبة الدقة","Decimal"));
+    private static final List<ReportTable.Column> LOG_WITH_COUNTERPART=java.util.stream.Stream.concat(LOG.stream(),
+        java.util.stream.Stream.of(col("alternative_counterpart","المقابل البديل المسجل","String"))).toList();
     private static final List<ReportTable.Column> DUPLICATES=List.of(
         col("incident_id","معرف الحادثة","Guid"),
         col("incident_type","نوع التكرار","String"),
@@ -74,7 +76,9 @@ public class JdbcReportTableReader implements ReportTableReader {
             .addValue("limit",MAX_ROWS+1);
         boolean duplicate=report.key().equals("Duplicates");
         String sql=duplicate?duplicateSql(f,ownerOnly):logSql(f);
-        var columns=duplicate?DUPLICATES:LOG;
+        boolean catalogInstalled=!duplicate && Boolean.TRUE.equals(jdbc.getJdbcOperations().queryForObject(
+            "select exists(select 1 from information_schema.columns where table_schema='core' and table_name='note_sources' and column_name='counterpart_type_id')",Boolean.class));
+        var columns=duplicate?DUPLICATES:catalogInstalled?LOG_WITH_COUNTERPART:LOG;
         var rows=jdbc.query(sql,args,(rs,row)->{
             Map<String,Object> values=new LinkedHashMap<>();
             for(var column:columns) {
@@ -115,7 +119,9 @@ public class JdbcReportTableReader implements ReportTableReader {
                 when 'UNDER_REVIEW' then 'قيد التدقيق' when 'RETURNED_FOR_CORRECTION' then 'معادة للتصحيح'
                 when 'APPROVED' then 'معتمدة' else d.status end as status,
                 d.created_by_name,case when d.writing_date is null then 'تاريخ المذكرة مفقود' else 'موجود' end as writing_date_status,
-                d.active_count,d.inactive_count,d.unknown_count,d.accuracy_percentage
+                d.active_count,d.inactive_count,d.unknown_count,d.accuracy_percentage,
+                (select s.other_description from core.note_sources s where s.note_id=d.note_id
+                 and s.source_type='OTHER' and to_jsonb(s)->>'counterpart_type_id' is not null) as alternative_counterpart
             from reporting.vw_note_details d join core.notes n on n.id=d.note_id and not n.is_deleted
             where ((cast(:note as uuid) is not null and d.note_id=:note)
                 or (cast(:note as uuid) is null and %s between :from and :to))

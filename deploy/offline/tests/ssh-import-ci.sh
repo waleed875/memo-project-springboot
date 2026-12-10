@@ -115,7 +115,7 @@ if [[ "$password_user_created" == true ]]; then
 fi
 # Reject damaged metadata before a network connection or Docker mutation.
 mkdir "$work/damaged"
-for f in images.tar platform.txt commit.txt mode.txt image-ids.txt app-images.txt 002_entry_transfer_link_guard.sql upgrade-entry-transfer.sh SHA256SUMS; do
+for f in images.tar platform.txt commit.txt mode.txt image-ids.txt app-images.txt 002_entry_transfer_link_guard.sql upgrade-entry-transfer.sh 003_counterpart_types.sql upgrade-counterpart-catalog.sh SHA256SUMS; do
   ln -s "$bundle/$f" "$work/damaged/$f"
 done
 if [[ "$(cat mode.txt)" == full ]]; then

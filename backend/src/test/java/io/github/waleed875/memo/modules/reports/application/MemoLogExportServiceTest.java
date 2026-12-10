@@ -17,7 +17,7 @@ class MemoLogExportServiceTest {
             fields.add(new MemoLogDataset.Field(type,fieldA,"بند مشترك"));
             fields.add(new MemoLogDataset.Field(type,fieldB,"بند مشترك"));
             notes.add(new MemoLogDataset.Note(UUID.randomUUID(),type,type,company,"شركة","معمل","خط","0012","",
-                date,date,"مكتملة","مدخل","=1+1",Map.of(fieldA,1)));
+                date,date,"مكتملة","مدخل","=1+1",Map.of(fieldA,1),type.equals("ENTRY")?"مياه تاريخية":null));
         }
         var sheets=MemoLogExportService.sheets(new MemoLogDataset(filter,
             List.of(new MemoLogDataset.Company(company,"شركة",true,4),new MemoLogDataset.Company(zero,"شركة بلا بيانات",true,0)),fields,notes));
@@ -28,7 +28,12 @@ class MemoLogExportServiceTest {
         for(int i=6;i<10;i++){
             assertEquals(2,sheets.get(i).rows().size());
             assertEquals(List.of(0,1),sheets.get(i).rows().get(1).cells().subList(18,20));
+            assertEquals("المقابل البديل المسجل",sheets.get(i).rows().getFirst().cells().getLast());
+            assertEquals(i==6?"مياه تاريخية":null,sheets.get(i).rows().get(1).cells().getLast());
+            assertEquals(sheets.get(i).width(),sheets.get(i).rows().get(1).cells().size());
         }
+        assertEquals("المقابل البديل المسجل",sheets.get(2).rows().getFirst().cells().getLast());
+        assertEquals("مياه تاريخية",sheets.get(2).rows().get(1).cells().getLast());
         var summary=sheets.getFirst().rows();
         assertEquals(new BigDecimal("50.00"),summary.stream().filter(r->r.cells().getFirst().equals("نسبة الصحة")).findFirst().orElseThrow().cells().get(1));
         assertEquals(0L,sheets.get(1).rows().getLast().cells().get(3));

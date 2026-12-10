@@ -51,6 +51,7 @@ if [[ "$mode" == full ]]; then
   cp "$work/database/spring-migrations/001_review_field_corrections.sql" "$work/pg-context/"
   # PostgreSQL init SQL files do not implicitly share a transaction.
   { printf 'BEGIN;\n'; cat "$work/database/spring-migrations/002_entry_transfer_link_guard.sql"; printf '\nCOMMIT;\n'; } > "$work/pg-context/002_entry_transfer_link_guard.sql"
+  { printf 'BEGIN;\n'; cat "$work/database/spring-migrations/003_counterpart_types.sql"; printf '\nCOMMIT;\n'; } > "$work/pg-context/003_counterpart_types.sql"
 fi
 for service in "${services[@]}"; do
   case "$service" in postgres) context="$work/pg-context";; api) context="$work/backend";; frontend) context="$work/frontend";; esac
@@ -86,7 +87,9 @@ done
 docker image save -o "$out/images.tar" "${tags[@]}"
 cp "$work/database/spring-migrations/002_entry_transfer_link_guard.sql" "$out/"
 cp "$work/deploy/offline/upgrade-entry-transfer.sh" "$out/"
-files=(images.tar release.txt platform.txt commit.txt mode.txt image-ids.txt app-images.txt 002_entry_transfer_link_guard.sql upgrade-entry-transfer.sh)
+cp "$work/database/spring-migrations/003_counterpart_types.sql" "$out/"
+cp "$work/deploy/offline/upgrade-counterpart-catalog.sh" "$out/"
+files=(images.tar release.txt platform.txt commit.txt mode.txt image-ids.txt app-images.txt 002_entry_transfer_link_guard.sql upgrade-entry-transfer.sh 003_counterpart_types.sql upgrade-counterpart-catalog.sh)
 if [[ "$mode" == full ]]; then
   sed "s/@BUILD_TAG@/$release/g" "$work/deploy/offline/stack.yml" > "$out/stack.yml"
   cp "$work/deploy/offline/.env.example" "$out/stack.env.example"

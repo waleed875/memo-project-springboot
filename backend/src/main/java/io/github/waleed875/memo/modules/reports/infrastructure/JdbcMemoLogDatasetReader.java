@@ -52,7 +52,9 @@ public class JdbcMemoLogDatasetReader implements MemoLogDatasetReader {
               case when coalesce(n.is_loot,false) or exists(select 1 from core.note_sources s where s.note_id=n.id and s.source_type='LOOT')
                 then 'غنائم ومستوردات' else coalesce(linked.numbers,'') end as linked_number,
               n.writing_date::date as writing_date,n.arrival_at::date as arrival_at,n.status,
-              coalesce(u.full_name,'') as creator,coalesce(n.notes,'') as notes
+              coalesce(u.full_name,'') as creator,coalesce(n.notes,'') as notes,
+              (select s.other_description from core.note_sources s where s.note_id=n.id
+                 and s.source_type='OTHER' and to_jsonb(s)->>'counterpart_type_id' is not null) as alternative_counterpart
             from scoped n join core.note_types nt on nt.id=n.note_type_id
             left join core.companies c on c.id=n.company_id left join core.factories f on f.id=n.factory_id
             left join core.production_lines pl on pl.id=n.production_line_id left join auth.users u on u.id=n.created_by
@@ -66,7 +68,7 @@ public class JdbcMemoLogDatasetReader implements MemoLogDatasetReader {
             """,p,(rs,row)->new MemoLogDataset.Note(rs.getObject("id",UUID.class),rs.getString("code"),rs.getString("name_ar"),
                 rs.getObject("company_id",UUID.class),rs.getString("company_name"),rs.getString("factory_name"),rs.getString("line_name"),
                 rs.getString("note_number"),rs.getString("linked_number"),rs.getObject("writing_date",LocalDate.class),
-                rs.getObject("arrival_at",LocalDate.class),label(rs.getString("status")),rs.getString("creator"),rs.getString("notes"),new HashMap<>()));
+                rs.getObject("arrival_at",LocalDate.class),label(rs.getString("status")),rs.getString("creator"),rs.getString("notes"),new HashMap<>(),rs.getString("alternative_counterpart")));
         if(notes.size()>MAX_NOTES)throw new MasterDataOperationException("عدد مذكرات التصدير يتجاوز 10000. ضيّق الفترة أو اختر شركة.");
         var fields=jdbc.query("""
             select nt.code,ntf.field_id,nf.name_ar from core.note_types nt
