@@ -1100,7 +1100,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                     {alternativeOpen ? 'إلغاء اختيار المقابل البديل' : 'اختيار نوع مقابل بديل'}
                   </button>
                 </div>
-                <p className="text-xs app-text-muted">للمذكرة التي لا مقابل لها من مذكرات الإخراج أو المناقلة. لا يغيّر هذا الاختيار مؤشر كفاءة الآليات.</p>
+                <p className="text-xs app-text-muted">للمذكرة التي لا مقابل لها من مذكرات الإخراج أو المناقلة. يُحتسب المقابل البديل المسجل ضمن كفاءة الآليات دون الحاجة إلى مذكرة مقابلة.</p>
                 {alternativeOpen && <>
                   {alternativeLoading && <p role="status" className="text-xs app-text-muted">جارٍ تحميل أنواع المقابل...</p>}
                   {alternativeError && <div role="alert" className="text-sm app-text">{alternativeError} <button type="button" disabled={saving} className="underline" onClick={() => setAlternativeRetry(n => n + 1)}>إعادة تحميل أنواع المقابل</button></div>}
