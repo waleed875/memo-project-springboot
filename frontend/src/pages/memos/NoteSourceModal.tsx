@@ -594,7 +594,7 @@ const NoteSourceContent: React.FC<NoteSourceModalProps> = ({
                   {chooseAlternative ? 'إلغاء اختيار نوع المقابل' : 'اختيار نوع مقابل من البيانات الأساسية'}
                 </button>
                 {chooseAlternative && <>
-                  <p className="text-xs app-text-muted">اختر نوعاً فعالاً. يجب إزالة الروابط أو المصدر المختلف صراحةً قبل التحويل.</p>
+                  <p className="text-xs app-text-muted">اختر نوعاً فعالاً ليُحتسب ضمن كفاءة الآليات. يجب إزالة الروابط أو المصدر المختلف صراحةً قبل التحويل.</p>
                   {alternativeLoading && <p role="status">جارٍ تحميل أنواع المقابل...</p>}
                   {alternativeError && <p role="alert">{alternativeError} <button type="button" disabled={saving} onClick={() => setAlternativeRetry(n => n+1)} className="underline">إعادة تحميل أنواع المقابل</button></p>}
                   {!alternativeLoading && !alternativeError && <label className="block text-sm app-text">نوع المقابل البديل
