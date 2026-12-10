@@ -8,7 +8,7 @@ import { currentReviewCorrections } from '../../services/reviewCorrections'
 import { canEditOwnDraft, initialDraftFields, ownerDraftBody, initialMemoDates, initialFacility, canChangeDraftType, compatibleDraftFields, type EditableFacility, type EditableMemoDates, type DraftFields } from '../../services/ownerDraftEdit'
 import { IndicatorValue, type NoteModel, type NoteTypeFieldModel, type CompanyModel, type FactoryModel, type ProductionLineModel, type NoteTypeModel, type NoteLinkCandidateModel } from '../../types/memo'
 
-type Props = { noteId: string; onClose: () => void; onSaved: () => void; onSavedForSource?: (noteId: string, noteNumber: string) => void }
+type Props = { noteId: string; onClose: () => void; onSaved: () => void }
 const options = [
   [IndicatorValue.Unreviewed, 'غير مدقق'],
   [IndicatorValue.Correct, 'صحيح'],
@@ -19,7 +19,7 @@ const options = [
   [IndicatorValue.NotApplicable, 'غير منطبق'],
 ] as const
 
-export function OwnerDraftEditor({ noteId, onClose, onSaved, onSavedForSource }: Props) {
+export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
   const { user } = useAuth()
   const [note, setNote] = useState<NoteModel | null>(null)
   const [definitions, setDefinitions] = useState<NoteTypeFieldModel[]>([])
@@ -198,13 +198,9 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved, onSavedForSource }:
       setRevision(value => value + 1)
     }
   }
-  const effectiveType = typeOptions?.find(item => item.id === typeId);
-  const isEntry = effectiveType ? effectiveType.code === 'ENTRY' : typeId === note?.noteTypeId &&
-    Boolean(note?.noteTypeName?.includes('إدخال') || note?.noteTypeName?.toLowerCase().includes('entry'));
-  const save = async (saveAsDraft: boolean, openSource = false) => {
+  const save = async (saveAsDraft: boolean) => {
     if (busy.current || typeBusy.current || linkLoading || loading || reloadRequired || !note || note.id !== noteId ||
       !canEditOwnDraft(user?.role, user?.id, note)) return
-    if (openSource && (!saveAsDraft || !isEntry || !onSavedForSource)) return
     setError('')
     if (!validFacility) { setError('حدد منشأة فعالة من القوائم المحملة أو ألغ تغيير المنشأة.'); return }
     if (attachments.length > 10 || attachments.reduce((sum, file) => sum + file.size, 0) > 10 * 1024 * 1024 ||
@@ -231,7 +227,6 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved, onSavedForSource }:
       if (request === generation.current) {
         onSaved()
         onClose()
-        if (openSource) onSavedForSource?.(note.id, dates.noteNumber.trim())
       }
     } catch (err) {
       if (request !== generation.current) return
@@ -268,7 +263,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved, onSavedForSource }:
           </div>}
         </div>}
         <p className="rounded-lg border border-slate-700 p-3 text-xs text-slate-400">يمكن تعديل الرقم والتواريخ والنص وبنود الفحص، وتغيير المنشأة بعد التحقق من العلاقات. يمكن تغيير النوع في المسودة المؤهلة فقط دون فقد بنود محفوظة. يمكن إضافة مرفقات جديدة مع حفظ التعديلات دون حذف المرفقات السابقة. تبقى الروابط دون تغيير ما لم تفتح محرر الروابط وتعدلها صراحةً.</p>
-        <p className="rounded-lg border app-border app-surface p-3 text-xs app-text-muted">عند تفعيل أنواع المقابل، يلزم وجود مقابل صحيح لمذكرة الإدخال قبل إرسالها أو إعادة إرسالها للتدقيق. إذا لم تكن لها مذكرة مقابلة، احفظ التعديلات مؤقتاً وحدد نوع المقابل من نافذة المصدر، ثم أعد الإرسال.</p>
+        <p className="rounded-lg border app-border app-surface p-3 text-xs app-text-muted">عند تفعيل أنواع المقابل، يلزم وجود مقابل صحيح لمذكرة الإدخال قبل إرسالها أو إعادة إرسالها للتدقيق. إذا لم تكن لها مذكرة مقابلة، احفظ التصحيحات مؤقتاً وافتح مصدر المذكرة من سجل المذكرات لاختيار نوع مقابل معتمد، ثم أعد الإرسال.</p>
         <section className="space-y-2 rounded-xl border border-slate-800 p-3">
           <label className="block text-xs font-semibold text-slate-200">إضافة مرفقات للتصحيح
             <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff" className="mt-2 block w-full text-xs"
@@ -377,7 +372,6 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved, onSavedForSource }:
         <div className="flex flex-wrap justify-end gap-3 border-t border-slate-800 pt-4">
           <button type="button" onClick={close} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">إلغاء</button>
           <button type="button" onClick={() => void save(true)} disabled={!validFacility} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold">{note.status === 'RETURNED_FOR_CORRECTION' ? 'حفظ التصحيحات مؤقتاً' : 'حفظ كمسودة'}</button>
-          {isEntry && onSavedForSource && <button type="button" onClick={() => void save(true, true)} disabled={!validFacility || linkLoading} className="rounded-lg border border-teal-500/40 px-4 py-2 text-sm font-semibold text-teal-300">حفظ مؤقت وتحديد المقابل</button>}
           <button type="button" onClick={() => void save(false)} disabled={!validFacility} className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white">{saving ? 'جارٍ الحفظ...' : 'إرسال للمراجعة'}</button>
         </div>
       </fieldset>}
