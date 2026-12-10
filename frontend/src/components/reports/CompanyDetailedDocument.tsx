@@ -350,7 +350,7 @@ export const CompanyDetailedDocument: React.FC<CompanyDetailedDocumentProps> = (
             <tr className="font-bold"><td className="p-2 border border-[#988561]">الإجمالي</td><td className="p-2 border border-[#988561]">{data.alternativeCounterparts.reduce((sum,row)=>sum+row.noteCount,0)}</td></tr>
           </tbody>
         </table>
-        <p className="text-xs mt-1">إحصاء مستقل؛ لا يغير مؤشر كفاءة الآليات. يعرض المصدر الحالي بالاسم المسجل تاريخياً.</p>
+        <p className="text-xs mt-1">المقابل البديل المسجل يُحتسب ضمن كفاءة الآليات. يعرض التوزيع المصدر الحالي بالاسم المسجل تاريخياً.</p>
       </section>}
       <section className="my-5 print:my-2" aria-label="جداول التفاصيل التحليلية">
         <div className="doc-tables-grid grid grid-cols-1 md:grid-cols-2 print:!grid-cols-2 gap-4 print:!gap-2">
