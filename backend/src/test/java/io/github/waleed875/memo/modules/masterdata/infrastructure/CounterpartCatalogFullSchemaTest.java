@@ -199,6 +199,53 @@ class CounterpartCatalogFullSchemaTest {
         var blocked=new NoteSourceDraft(NoteSourceType.Other,null,null,List.of(),List.of(),linked.id()+":"+linked.updatedAt(),choice);
         assertThrows(NoteCreateConflict.class,()->sources.save(saved.noteId(),admin,false,blocked));
         assertEquals(1L,jdbc.queryForObject("select count(*) from core.note_links where source_note_id=? and related_note_id=?",Long.class,saved.noteId(),transfer));
+        // New submissions require a real compliant counterpart, while drafts
+        // can still be saved. Use a separate owner and company to isolate scope.
+        UUID owner=UUID.randomUUID(), submissionCompany=UUID.randomUUID();
+        jdbc.update("insert into auth.users(id,username,password_hash,full_name,role_id) select ?,?,'test-only-no-login','CI owner',id from auth.roles where code='DATA_ENTRY'",owner,"ci_"+owner.toString().substring(0,12));
+        jdbc.update("insert into core.companies(id,name) values (?,?)",submissionCompany,"CI submission "+submissionCompany);
+        var draftRequest=alternativeCommand(submissionCompany,entry,fields,null,false);
+        var dc=draftRequest.candidate();
+        var completeCandidate=new NoteSaveCandidate(dc.noteNumber(),dc.companyId(),dc.noteTypeId(),null,null,
+            dc.writingDate(),dc.arrivalAt(),false,false,fields);
+        var attachment=new io.github.waleed875.memo.modules.notes.domain.NoteAttachment("ci.pdf",
+            "%PDF-1.7\nCI submission\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        var rejected=new NoteCreateCommand(UUID.randomUUID(),UUID.randomUUID(),completeCandidate,"not saved",attachment,List.of(),null,false,false,List.of(),null);
+        var failure=assertThrows(NoteSaveValidationException.class,()->creator.create(rejected,owner,today));
+        assertTrue(failure.getMessage().contains("يجب تحديد مقابل"));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.notes where id=?",Long.class,rejected.noteId()));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.note_attachments where note_id=?",Long.class,rejected.noteId()));
+        assertEquals(0L,jdbc.queryForObject("select count(*) from core.note_create_operations where operation_id=?",Long.class,rejected.operationId()));
+        assertEquals(draftRequest.noteId(),creator.create(draftRequest,owner,today));
+        UUID draftId=draftRequest.noteId();
+        var editProxy=new TransactionProxyFactoryBean();
+        editProxy.setTarget(new io.github.waleed875.memo.modules.notes.infrastructure.JdbcNoteDraftEditRepository(jdbc,named,new JdbcMasterDataWriteGate(jdbc,true,"SERVER")));
+        editProxy.setTransactionManager(new JdbcTransactionManager(ds));
+        editProxy.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        editProxy.setProxyInterfaces(new Class<?>[]{io.github.waleed875.memo.modules.notes.application.NoteDraftEditRepository.class});
+        editProxy.afterPropertiesSet();
+        var edits=(io.github.waleed875.memo.modules.notes.application.NoteDraftEditRepository)editProxy.getObject();
+        var revision=jdbc.queryForObject("select updated_at from core.notes where id=?",java.time.LocalDateTime.class,draftId);
+        var values=fields.stream().map(v->new io.github.waleed875.memo.modules.notes.application.NoteDraftEditCommand.IndicatorInput(v.fieldId(),IndicatorValue.Correct,null)).toList();
+        var submit=new io.github.waleed875.memo.modules.notes.application.NoteDraftEditCommand(draftId,revision,"submit",false,false,values);
+        var beforeHistory=jdbc.queryForObject("select count(*) from core.note_review_history where note_id=?",Long.class,draftId);
+        assertTrue(assertThrows(NoteSaveValidationException.class,()->edits.edit(submit,owner,today)).getMessage().contains("يجب تحديد مقابل"));
+        assertEquals("DRAFT",jdbc.queryForObject("select status from core.notes where id=?",String.class,draftId));
+        assertEquals(revision,jdbc.queryForObject("select updated_at from core.notes where id=?",java.time.LocalDateTime.class,draftId));
+        assertEquals(beforeHistory,jdbc.queryForObject("select count(*) from core.note_review_history where note_id=?",Long.class,draftId));
+        sources.save(draftId,owner,true,new NoteSourceDraft(NoteSourceType.Other,null,null,List.of(),List.of(),"absent",choice));
+        var currentRevision=jdbc.queryForObject("select updated_at from core.notes where id=?",java.time.LocalDateTime.class,draftId);
+        var ready=new io.github.waleed875.memo.modules.notes.application.NoteDraftEditCommand(draftId,currentRevision,"submit with source",false,false,values);
+        edits.edit(ready,owner,today);
+        assertEquals("COMPLETE",jdbc.queryForObject("select status from core.notes where id=?",String.class,draftId));
+        // A failed create can be retried after correction, using a fresh ID
+        // and the registered counterpart; the final record is complete.
+        var valid=new NoteCreateCommand(UUID.randomUUID(),UUID.randomUUID(),
+            new NoteSaveCandidate(Long.toString(710000000L+Math.floorMod(UUID.randomUUID().getMostSignificantBits(),100000000L)),submissionCompany,entry,null,null,dc.writingDate(),dc.arrivalAt(),false,false,fields),
+            "valid submission",attachment,List.of(),null,false,false,List.of(),
+            new NoteCreateCommand.AlternativeCounterpart(replacement.id(),replacement.revision()));
+        assertEquals(valid.noteId(),creator.create(valid,owner,today));
+        assertEquals("COMPLETE",jdbc.queryForObject("select status from core.notes where id=?",String.class,valid.noteId()));
         // The account can still be active while its role is disabled.
         jdbc.update("update auth.roles set is_active=false where code='ADMIN'");
         try {
