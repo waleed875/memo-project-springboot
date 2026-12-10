@@ -82,7 +82,7 @@ echo "Existing 070 database upgrade, original attachment bytes, restore rehearsa
 "${q[@]}" -c "select to_regclass('core.counterpart_types') is null" | grep -qx t
 mkdir -m 700 "$work/catalog-backups"
 bash "$bundle/upgrade-counterpart-catalog.sh" memo-upgrade-ci "$work/catalog-backups" --apply
-"${q[@]}" -c "select to_regclass('core.counterpart_types') is not null" | grep -qx t
+"${q[@]}" -c "select to_regclass('core.counterpart_types') is not null and core.counterpart_mechanism_enabled()" | grep -qx t
 [[ "$("${q[@]}" -c "$snapshot")" == "$before" ]]
 "${q[@]}" -c "select reporting.fn_entry_mechanism_compliant('9c000000-0000-4000-8000-000000000002',null::date)" | grep -qx t
 catalog_backups=("$work/catalog-backups/"*.dump)
@@ -92,7 +92,7 @@ docker exec "$db" createdb -U memo_preview memo_catalog_restore
 docker exec -i "$db" pg_restore --exit-on-error -U memo_preview -d memo_catalog_restore < "${catalog_backups[0]}"
 catalog_restored=(docker exec -i "$db" psql -XAt -v ON_ERROR_STOP=1 -U memo_preview -d memo_catalog_restore)
 [[ "$("${catalog_restored[@]}" -c "$snapshot")" == "$before" ]]
-"${catalog_restored[@]}" -c "select to_regclass('core.counterpart_types') is null and core.entry_transfer_links_enabled()" | grep -qx t
+"${catalog_restored[@]}" -c "select to_regclass('core.counterpart_types') is null and to_regprocedure('core.counterpart_mechanism_enabled()') is null and core.entry_transfer_links_enabled()" | grep -qx t
 "${catalog_restored[@]}" -c "select reporting.fn_entry_mechanism_compliant('9c000000-0000-4000-8000-000000000002',null::date)" | grep -qx t
 bash "$bundle/upgrade-counterpart-catalog.sh" memo-upgrade-ci "$work/catalog-backups" --apply | grep -q 'already installed'
 catalog_backups=("$work/catalog-backups/"*.dump)
