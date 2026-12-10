@@ -87,7 +87,7 @@ class CounterpartCatalogFullSchemaTest {
         assertEquals(active.nameAr(),jdbc.queryForObject("select other_description from core.note_sources where note_id=?",String.class,saved.noteId()));
         assertEquals(active.id(),jdbc.queryForObject("select counterpart_type_id from core.note_sources where note_id=?",UUID.class,saved.noteId()));
         assertEquals("OTHER",jdbc.queryForObject("select source_type from core.note_sources where note_id=?",String.class,saved.noteId()));
-        assertFalse(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null::date)",Boolean.class,saved.noteId()));
+        assertTrue(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null::date)",Boolean.class,saved.noteId()));
         store.save(active.id(),active.nameAr()+" edited",false,active.revision(),admin);
         assertEquals(saved.noteId(),creator.create(saved,admin,today));
         assertEquals(active.nameAr(),jdbc.queryForObject("select other_description from core.note_sources where note_id=?",String.class,saved.noteId()));
@@ -125,7 +125,27 @@ class CounterpartCatalogFullSchemaTest {
         assertEquals(active.nameAr(),report.alternativeCounterparts().getFirst().historicalName());
         assertEquals(1L,report.alternativeCounterparts().getFirst().noteCount());
         assertEquals(1,report.metrics().entryNotes());
-        assertEquals(1,report.metrics().unlinkedEntryNotes());
+        assertEquals(0,report.metrics().unlinkedEntryNotes());
+        assertEquals(1,report.metrics().linkedEntryNotes());
+        assertEquals(0,new java.math.BigDecimal("100").compareTo(report.metrics().linkEfficiencyPercentage()));
+        assertTrue(jdbc.queryForObject("select core.counterpart_mechanism_enabled()",Boolean.class));
+        // Disable and rename do not change already-recorded compliance.
+        assertTrue(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null::date)",Boolean.class,saved.noteId()));
+        // Alternatives have no physical arrival date, like LOOT; the caller
+        // still applies its entry scope and date cutoff.
+        assertTrue(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,?::date)",Boolean.class,saved.noteId(),LocalDate.of(2026,11,24)));
+        var period=LocalDate.of(2026,11,24);
+        for(String function:List.of("fn_company_advanced_metrics","fn_company_metrics_v2")){
+            assertEquals(0,jdbc.queryForObject("select unlinked_entry_notes from reporting."+function+"(?,?,?)",
+                Integer.class,company,period,period));
+        }
+        assertEquals(0,jdbc.queryForObject("""
+            select unlinked_entry_notes from reporting.fn_company_metrics_snapshot_v4(?,?,?,null::date,'ArrivalDate')
+            """,Integer.class,company,period,period));
+        var search=new io.github.waleed875.memo.modules.notes.infrastructure.JdbcNoteSearchReader(named);
+        var criteria=new io.github.waleed875.memo.modules.notes.domain.NoteSearchCriteria(
+            null,company,null,null,entry,null,null,period,period,"ArrivalDate",null,true,null,null,null,1,50);
+        assertEquals(0,search.search(criteria).totalCount());
         var reportHtml=new io.github.waleed875.memo.modules.reports.application.ReportHtmlService().company(report);
         assertTrue(reportHtml.contains(active.nameAr()));
         assertTrue(reportHtml.contains("توزيع المقابل البديل"));
@@ -165,7 +185,16 @@ class CounterpartCatalogFullSchemaTest {
         assertEquals(0L,jdbc.queryForObject("select count(*) from core.note_links where source_note_id=? or related_note_id=?",Long.class,saved.noteId(),saved.noteId()));
         jdbc.update("update core.note_sources set other_description='explicit replacement' where note_id=?",saved.noteId());
         assertNull(jdbc.queryForObject("select counterpart_type_id from core.note_sources where note_id=?",UUID.class,saved.noteId()));
+        // A free-text OTHER is not a catalog selection, and stops qualifying.
+        assertFalse(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null::date)",Boolean.class,saved.noteId()));
+        assertEquals(1,search.search(criteria).totalCount());
+        assertEquals(saved.noteId(),search.search(criteria).items().getFirst().noteId());
+        var missing=reportService.read(reportActor,reportScope,null,null,null,null,null,null,null,null);
+        assertEquals(1,missing.metrics().unlinkedEntryNotes());
+        assertTrue(missing.alternativeCounterparts().isEmpty());
         jdbc.update("insert into core.note_links(source_note_id,related_note_id,created_by) values (?,?,?)",saved.noteId(),transfer,admin);
+        assertTrue(jdbc.queryForObject("select reporting.fn_entry_mechanism_compliant(?,null::date)",Boolean.class,saved.noteId()));
+        assertEquals(0,search.search(criteria).totalCount());
         var linked=sources.read(saved.noteId(),admin,false).orElseThrow();
         var blocked=new NoteSourceDraft(NoteSourceType.Other,null,null,List.of(),List.of(),linked.id()+":"+linked.updatedAt(),choice);
         assertThrows(NoteCreateConflict.class,()->sources.save(saved.noteId(),admin,false,blocked));
