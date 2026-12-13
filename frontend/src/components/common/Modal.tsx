@@ -7,6 +7,9 @@ interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  subtitle?: string;
+  headerVariant?: 'default' | 'counterpart';
+  closeLabel?: string;
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | '6xl' | 'full';
 }
@@ -15,6 +18,9 @@ export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
   title,
+  subtitle,
+  headerVariant = 'default',
+  closeLabel = 'إغلاق',
   children,
   maxWidth = '2xl',
 }) => {
@@ -66,13 +72,17 @@ export const Modal: React.FC<ModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="olive-modal-heading flex items-center justify-between border-b app-border px-5 py-3">
-          <h2 id={titleId} className="text-lg font-bold app-text">{title}</h2>
+        <div data-header-variant={headerVariant} className="olive-modal-heading flex items-center justify-between gap-3 border-b app-border px-5 py-3">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-lg font-bold app-text break-words">{title}</h2>
+            {subtitle && <p className="text-xs app-text-muted break-words mt-1">{subtitle}</p>}
+          </div>
           <button
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 app-text-muted app-hover transition-colors"
-            title="إغلاق"
+            title={closeLabel}
+            aria-label={closeLabel}
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
