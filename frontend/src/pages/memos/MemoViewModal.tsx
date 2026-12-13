@@ -23,6 +23,7 @@ interface MemoViewModalProps {
   onStatusChanged?: () => void;
   initialAttachmentPreview?: boolean;
   readOnly?: boolean;
+  counterpartContext?: { sourceNumber?: string; targetNumber: string; linked: boolean };
 }
 
 // Each opening owns its detail, review-dialog and attachment state.
@@ -48,6 +49,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
   onStatusChanged,
   initialAttachmentPreview = false,
   readOnly = false,
+  counterpartContext,
   onNavigateNote,
 }) => {
   const { user, hasRole } = useAuth();
@@ -518,7 +520,12 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title={note ? `تفاصيل المذكرة رقم ${note.noteNumber}` : 'عرض المذكرة'}
+        title={readOnly
+          ? `معاينة المذكرة ${counterpartContext?.linked ? 'المرتبطة' : 'المقابلة'}${note?.noteNumber || counterpartContext?.targetNumber ? ' رقم ' + (note?.noteNumber || counterpartContext?.targetNumber) : ''}`
+          : note ? `تفاصيل المذكرة رقم ${note.noteNumber}` : 'عرض المذكرة'}
+        headerVariant={readOnly ? 'counterpart' : 'default'}
+        subtitle={readOnly ? 'للقراءة فقط — ' + (counterpartContext?.sourceNumber?.trim() ? 'المذكرة الأساسية رقم ' + counterpartContext.sourceNumber.trim() : 'العودة إلى نافذة الربط بعد الإغلاق') : undefined}
+        closeLabel={readOnly ? 'العودة إلى النافذة السابقة' : undefined}
         maxWidth={attachmentPane ? "full" : "6xl"}
       >
         <div className={attachmentPane ? "memo-detail-split" : ""} dir="rtl">
