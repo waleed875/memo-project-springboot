@@ -1133,6 +1133,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
           noteId={note.id}
           noteNumber={note.noteNumber}
           allowChanges={canEdit}
+          allowSourceChanges={!readOnly && (hasRole('ADMIN') || canEditOwnDraft(user?.role, user?.id, note))}
           onViewNote={(targetId) => {
             setShowLinksModal(false);
             onNavigateNote(targetId);
