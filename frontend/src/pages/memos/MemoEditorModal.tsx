@@ -1500,7 +1500,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     </Modal>
 
     {isOpen && basicCreate && showCreatePicker && companyId && noteTypeId && !isLoot && !alternative && (
-      <CreateCounterpartPicker key={companyId+':'+noteTypeId} companyId={companyId} noteTypeId={noteTypeId}
+      <CreateCounterpartPicker key={companyId+':'+noteTypeId} companyId={companyId} noteTypeId={noteTypeId} sourceNumber={noteNumber}
         companyName={companies.find(c=>c.id===companyId)?.name||''} factories={factories} multi={multiLink} transferEnabled={transferLinksEnabled}
         initial={relatedNoteIds.map(id=>selectedLinkLabels[id]).filter(Boolean)}
         onClose={()=>setShowCreatePicker(false)}

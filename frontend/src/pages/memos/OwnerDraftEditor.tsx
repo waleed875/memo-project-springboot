@@ -292,7 +292,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
             </div>)}
             <button type="button" className="btn-primary rounded-lg px-3 py-2 text-xs" disabled={linkDraft.desired.length >= (linkDraft.type==='EXIT'?1:100)} onClick={()=>setShowLinkPicker(true)}>اختيار المذكرات المقابلة</button>
             <button type="button" onClick={() => { setLinkDraft(null); setLinkPreview(null); setLinkError('') }} className="text-xs text-teal-300 underline">إلغاء تعديلات الروابط</button>
-            {linkPreview&&<CounterpartReadOnlyPreview candidate={linkPreview} onClose={()=>setLinkPreview(null)}/>}
+            {linkPreview&&<CounterpartReadOnlyPreview candidate={linkPreview} sourceNumber={dates.noteNumber} linked={linkDraft.before.includes(linkPreview.noteId)} onClose={()=>setLinkPreview(null)}/>}
           </>}
           {linkLoading && <p role="status" className="text-xs text-slate-400">جارٍ تحميل الروابط...</p>}
           {linkError && <p role="alert" className="text-xs text-rose-300">{linkError}</p>}
@@ -377,7 +377,7 @@ export function OwnerDraftEditor({ noteId, onClose, onSaved }: Props) {
       </fieldset>}
     </div>
   </Modal>
-    {showLinkPicker && note && linkDraft && <CreateCounterpartPicker companyId={note.companyId} noteTypeId={note.noteTypeId} companyName={note.companyName}
+    {showLinkPicker && note && linkDraft && <CreateCounterpartPicker companyId={note.companyId} noteTypeId={note.noteTypeId} companyName={note.companyName} sourceNumber={dates.noteNumber}
       multi={linkDraft.type!=='EXIT'} transferEnabled={linkEnabled} initial={[]} excludedIds={[note.id,...linkDraft.desired]} maxSelected={Math.max(0,(linkDraft.type==='EXIT'?1:100)-linkDraft.desired.length)}
       onClose={()=>setShowLinkPicker(false)} onApply={items=>{setLinkDraft(prev=>prev&&({...prev,desired:[...new Set([...prev.desired,...items.map(item=>item.noteId)])],labels:{...prev.labels,...Object.fromEntries(items.map(item=>[item.noteId,item]))}}));setShowLinkPicker(false);}}/>}
   </>

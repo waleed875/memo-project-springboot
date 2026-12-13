@@ -709,6 +709,7 @@ export const MemosPage: React.FC = () => {
           noteId={linksNote.id}
           noteNumber={linksNote.number}
           allowChanges={canEdit}
+          allowSourceChanges={hasRole('ADMIN') || notes.some(n => n.noteId === linksNote.id && canEditOwnDraft(user?.role, user?.id, n))}
           onViewNote={(id) => {
             setIsLinksOpen(false);
             handleOpenView(id);

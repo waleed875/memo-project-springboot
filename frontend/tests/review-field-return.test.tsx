@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../src/context/AuthContext'
 import { MemoViewModal } from '../src/pages/memos/MemoViewModal'
+import { CounterpartReadOnlyPreview } from '../src/pages/memos/CounterpartReadOnlyPreview'
 import { api } from '../src/services/api'
 import type { NoteModel } from '../src/types/memo'
 
@@ -56,12 +57,31 @@ describe('review field correction return', () => {
     render(<AuthProvider initialSession={{ authenticated: true, role: 'ADMIN', id: 'reviewer' }}>
       <MemoViewModal isOpen noteId="memo" readOnly onClose={() => {}} onEditNote={() => {}} />
     </AuthProvider>)
-    expect(await screen.findByRole('heading', {name:'تفاصيل المذكرة رقم 123'})).toBeVisible()
+    expect(await screen.findByRole('heading', {name:'معاينة المذكرة المقابلة رقم 123'})).toBeVisible()
     expect(screen.getByRole('region', {name:'معاينة المذكرة المقابلة'})).toBeVisible()
     expect(screen.queryByRole('button', {name:'إعادة للتصحيح', exact:true})).not.toBeInTheDocument()
     expect(screen.queryByRole('button', {name:'اعتماد المذكرة', exact:true})).not.toBeInTheDocument()
     expect(screen.queryByRole('button', {name:'تعديل المذكرة', exact:true})).not.toBeInTheDocument()
     expect(screen.getByRole('button', {name:'إغلاق معاينة المذكرة'})).toBeVisible()
+  })
+  it('distinguishes a persisted counterpart in the dialog header, retains origin and closes only the preview', async () => {
+    const close = vi.fn()
+    render(<AuthProvider initialSession={{ authenticated:true,role:'ADMIN',id:'reviewer' }}>
+      <CounterpartReadOnlyPreview candidate={{noteId:'memo',noteNumber:'123',noteTypeName:'إدخال',companyName:'شركة',arrivalAt:'2026-11-24',status:'UNDER_REVIEW',isLinked:true,isInvoice:false}}
+        linked sourceNumber="456" onClose={close}/>
+    </AuthProvider>)
+    const heading = await screen.findByRole('heading',{name:'معاينة المذكرة المرتبطة رقم 123'})
+    expect(heading.closest('[data-header-variant]')).toHaveAttribute('data-header-variant','counterpart')
+    expect(screen.getByText('للقراءة فقط — المذكرة الأساسية رقم 456')).toBeVisible()
+    expect(await screen.findByRole('region',{name:'معاينة المذكرة المقابلة'})).toBeVisible()
+    fireEvent.click(screen.getByRole('button',{name:'العودة إلى النافذة السابقة',exact:true}))
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+  it('keeps the regular memo heading and default header variant', async () => {
+    show()
+    const heading=await screen.findByRole('heading',{name:'تفاصيل المذكرة رقم 123'})
+    expect(heading.closest('[data-header-variant]')).toHaveAttribute('data-header-variant','default')
+    expect(screen.queryByText(/للقراءة فقط — المذكرة الأساسية/)).not.toBeInTheDocument()
   })
   it('inherits the general remark and permits specific overrides on the original revision', async () => {
     await open()
