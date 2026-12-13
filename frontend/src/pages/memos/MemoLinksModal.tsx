@@ -36,7 +36,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
 
   const [linkedNotes, setLinkedNotes] = useState<NoteLinkCandidateModel[]>([]);
   const [candidates, setCandidates] = useState<NoteLinkCandidateModel[]>([]);
-  const [preview, setPreview] = useState<NoteLinkCandidateModel|null>(null);
+  const [preview, setPreview] = useState<{candidate:NoteLinkCandidateModel;linked:boolean}|null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [candidatePage,setCandidatePage]=useState(1);
   const [candidatePageSize,setCandidatePageSize]=useState(10);
@@ -338,7 +338,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                           {(spring || onViewNote) && (
                             <button
                               type="button"
-                              onClick={() => spring ? setPreview(item) : onViewNote?.(item.noteId)}
+                              onClick={() => spring ? setPreview({candidate:item,linked:true}) : onViewNote?.(item.noteId)}
                               className="px-2.5 py-1 text-[11px] rounded-lg bg-teal-600/20 border border-teal-500/30 text-teal-300 hover:bg-teal-600/30"
                             >
                               عرض المذكرة
@@ -464,7 +464,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if(spring) setPreview(cand); else onViewNote?.(cand.noteId);
+                                  if(spring) setPreview({candidate:cand,linked:false}); else onViewNote?.(cand.noteId);
                                 }}
                                 className="px-2 py-0.5 text-[10px] rounded bg-slate-700 hover:bg-slate-600 text-slate-300"
                               >
@@ -512,7 +512,7 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
           </div>
         )}
 
-        {preview && <CounterpartReadOnlyPreview candidate={preview} onClose={()=>setPreview(null)}/>}
+        {preview && <CounterpartReadOnlyPreview candidate={preview.candidate} sourceNumber={noteNumber} linked={preview.linked} onClose={()=>setPreview(null)}/>}
 
         {/* Footer */}
         <div className="flex items-center justify-end pt-3 border-t border-slate-800">
