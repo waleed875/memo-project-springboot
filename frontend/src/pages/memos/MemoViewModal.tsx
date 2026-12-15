@@ -23,6 +23,7 @@ interface MemoViewModalProps {
   onStatusChanged?: () => void;
   initialAttachmentPreview?: boolean;
   readOnly?: boolean;
+  embedded?: boolean;
   counterpartContext?: { sourceNumber?: string; targetNumber: string; linked: boolean };
 }
 
@@ -49,6 +50,7 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
   onStatusChanged,
   initialAttachmentPreview = false,
   readOnly = false,
+  embedded = false,
   counterpartContext,
   onNavigateNote,
 }) => {
@@ -523,12 +525,13 @@ const MemoViewContent: React.FC<MemoViewModalProps & { onNavigateNote: (id: stri
         title={readOnly
           ? `معاينة المذكرة ${counterpartContext?.linked ? 'المرتبطة' : 'المقابلة'}${note?.noteNumber || counterpartContext?.targetNumber ? ' رقم ' + (note?.noteNumber || counterpartContext?.targetNumber) : ''}`
           : note ? `تفاصيل المذكرة رقم ${note.noteNumber}` : 'عرض المذكرة'}
+        embedded={readOnly && embedded}
         headerVariant={readOnly ? 'counterpart' : 'default'}
         subtitle={readOnly ? 'للقراءة فقط — ' + (counterpartContext?.sourceNumber?.trim() ? 'المذكرة الأساسية رقم ' + counterpartContext.sourceNumber.trim() : 'العودة إلى نافذة الربط بعد الإغلاق') : undefined}
         closeLabel={readOnly ? 'العودة إلى النافذة السابقة' : undefined}
         maxWidth={attachmentPane ? "full" : "6xl"}
       >
-        <div className={attachmentPane ? "memo-detail-split" : ""} dir="rtl">
+        <div className={attachmentPane ? (embedded && readOnly ? 'memo-embedded-detail' : 'memo-detail-split') : ''} dir="rtl">
         <section className="memo-detail-pane space-y-5 min-w-0" aria-label={readOnly ? "معاينة المذكرة المقابلة" : "بيانات المذكرة"}>
           {readOnly && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border app-border p-2"><p className="text-sm app-text-muted">معاينة للقراءة فقط — لا تغيّر البيانات أو الروابط.</p><button type="button" className="central-btn" onClick={onClose}>إغلاق معاينة المذكرة</button></div>}
           {loading ? (
