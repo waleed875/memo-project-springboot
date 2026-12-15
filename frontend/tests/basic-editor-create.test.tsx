@@ -217,6 +217,16 @@ describe('basic Spring editor creation', () => {
     expect(attachments).not.toHaveBeenCalled()
     expect(links).not.toHaveBeenCalled()
     expect(api.createBasicNote).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog',{name:'اختيار المذكرات المقابلة'})).toContainElement(screen.getByRole('region',{name:'معاينة المذكرة المقابلة رقم 81004',exact:true}))
+    fireEvent.click(screen.getByRole('button',{name:'العودة إلى النافذة السابقة',exact:true}))
+    fireEvent.click(screen.getByRole('checkbox',{name:'اختيار مذكرة 81004'}))
+    confirm(1)
+    fireEvent.click(screen.getByRole('button',{name:'معاينة المقابل المحدد 81004'}))
+    await screen.findByText(/لا تملك صلاحية قراءة التفاصيل/)
+    expect(await screen.findByRole('checkbox',{name:'اختيار مذكرة 81004'})).toBeChecked()
+    expect(screen.getByPlaceholderText('أرقام فقط مثال: 1234 أو ٥٦٧٨')).toHaveValue('12345')
+    expect(attachments).not.toHaveBeenCalled()
+    expect(api.createBasicNote).not.toHaveBeenCalled()
   })
 
   it('creates a distinct memo only after explicit selection and save', async () => {
