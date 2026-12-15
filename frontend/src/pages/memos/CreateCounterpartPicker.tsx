@@ -5,9 +5,9 @@ import { api } from '../../services/api';
 import { NOTE_STATUS_LABELS, normalizeNoteStatus, type NoteLinkCandidateModel, type FactoryModel } from '../../types/memo';
 import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview';
 
-type Props={companyId:string;noteTypeId:string;companyName:string;sourceNumber?:string;factories?:FactoryModel[];excludedIds?:string[];maxSelected?:number;multi:boolean;transferEnabled:boolean;initial:NoteLinkCandidateModel[];onClose:()=>void;onApply:(items:NoteLinkCandidateModel[])=>void};
+type Props={companyId:string;noteTypeId:string;companyName:string;sourceNumber?:string;factories?:FactoryModel[];excludedIds?:string[];maxSelected?:number;multi:boolean;transferEnabled:boolean;initial:NoteLinkCandidateModel[];initialPreview?:NoteLinkCandidateModel|null;onClose:()=>void;onApply:(items:NoteLinkCandidateModel[])=>void};
 const emptyFilters={noteNumberSearch:'',targetType:'',factoryId:'',status:'',from:'',to:''};
-export function CreateCounterpartPicker({companyId,noteTypeId,companyName,sourceNumber,factories,excludedIds=[],maxSelected=100,multi,transferEnabled,initial,onClose,onApply}:Props) {
+export function CreateCounterpartPicker({companyId,noteTypeId,companyName,sourceNumber,factories,excludedIds=[],maxSelected=100,multi,transferEnabled,initial,initialPreview=null,onClose,onApply}:Props) {
   const [loadedFactories,setLoadedFactories]=useState<FactoryModel[]>([]);
   const [factoryError,setFactoryError]=useState(false);
   useEffect(()=>{
@@ -21,7 +21,7 @@ export function CreateCounterpartPicker({companyId,noteTypeId,companyName,source
   const [pageSize,setPageSize]=useState(10);
   const [items,setItems]=useState<NoteLinkCandidateModel[]>([]);
   const [selected,setSelected]=useState<NoteLinkCandidateModel[]>(initial);
-  const [preview,setPreview]=useState<NoteLinkCandidateModel|null>(null);
+  const [preview,setPreview]=useState<NoteLinkCandidateModel|null>(initialPreview);
   const [hasMore,setHasMore]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
