@@ -162,6 +162,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
 
   // Modals for Links and Note Source
   const [showCreatePicker, setShowCreatePicker] = useState(false);
+  const [initialCounterpartPreview, setInitialCounterpartPreview] = useState<NoteLinkCandidateModel | null>(null);
   const [showLinksModal, setShowLinksModal] = useState(false);
   const [showNoteSourceModal, setShowNoteSourceModal] = useState(false);
   const [linkFilterQuery, setLinkFilterQuery] = useState('');
@@ -1171,6 +1172,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                                 </span>
                               )}
                               {cand && <span className="text-[10px] text-teal-300/70">({formatShortDate(cand.arrivalAt)})</span>}
+                              {basicCreate && cand && <button type="button" className="central-btn" aria-label={`معاينة المقابل المحدد ${cand.noteNumber}`} disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={() => { setInitialCounterpartPreview(cand); setShowCreatePicker(true); }}>معاينة</button>}
                               <button
                                 type="button"
                                 onClick={() => setRelatedNoteIds((prev) => prev.filter((id) => id !== rId))}
@@ -1187,7 +1189,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                   )}
 
                   {basicCreate ? (
-                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={()=>setShowCreatePicker(true)}>اختيار المذكرات المقابلة</button>
+                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={()=>{setInitialCounterpartPreview(null);setShowCreatePicker(true);}}>اختيار المذكرات المقابلة</button>
                   ) : (
                   <div className="space-y-1.5">
                     {(linkCandidates.length > 3) && (
@@ -1502,9 +1504,9 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     {isOpen && basicCreate && showCreatePicker && companyId && noteTypeId && !isLoot && !alternative && (
       <CreateCounterpartPicker key={companyId+':'+noteTypeId} companyId={companyId} noteTypeId={noteTypeId} sourceNumber={noteNumber}
         companyName={companies.find(c=>c.id===companyId)?.name||''} factories={factories} multi={multiLink} transferEnabled={transferLinksEnabled}
-        initial={relatedNoteIds.map(id=>selectedLinkLabels[id]).filter(Boolean)}
-        onClose={()=>setShowCreatePicker(false)}
-        onApply={items=>{setRelatedNoteIds(items.map(c=>c.noteId));setSelectedLinkLabels(Object.fromEntries(items.map(c=>[c.noteId,c])));setShowCreatePicker(false);}}
+        initial={relatedNoteIds.map(id=>selectedLinkLabels[id]).filter(Boolean)} initialPreview={initialCounterpartPreview}
+        onClose={()=>{setInitialCounterpartPreview(null);setShowCreatePicker(false);}}
+        onApply={items=>{setRelatedNoteIds(items.map(c=>c.noteId));setSelectedLinkLabels(Object.fromEntries(items.map(c=>[c.noteId,c])));setInitialCounterpartPreview(null);setShowCreatePicker(false);}}
       />
     )}
 
