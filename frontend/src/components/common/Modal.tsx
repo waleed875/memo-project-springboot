@@ -10,6 +10,7 @@ interface ModalProps {
   subtitle?: string;
   headerVariant?: 'default' | 'counterpart';
   closeLabel?: string;
+  embedded?: boolean;
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | '6xl' | 'full';
 }
@@ -21,6 +22,7 @@ export const Modal: React.FC<ModalProps> = ({
   subtitle,
   headerVariant = 'default',
   closeLabel = 'إغلاق',
+  embedded = false,
   children,
   maxWidth = '2xl',
 }) => {
@@ -28,7 +30,7 @@ export const Modal: React.FC<ModalProps> = ({
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || embedded) return;
     const token = Symbol();
     if (!openDialogs.length) {
       previousOverflow = document.body.style.overflow;
@@ -48,7 +50,7 @@ export const Modal: React.FC<ModalProps> = ({
       if (index >= 0) openDialogs.splice(index, 1);
       if (!openDialogs.length) document.body.style.overflow = previousOverflow;
     };
-  }, [isOpen]);
+  }, [isOpen, embedded]);
 
   if (!isOpen) return null;
 
@@ -62,6 +64,19 @@ export const Modal: React.FC<ModalProps> = ({
     '6xl': 'max-w-6xl',
     full: 'max-w-[96vw]',
   }[maxWidth];
+
+  if (embedded) return (
+    <section className="memo-embedded-preview rounded-xl border app-border app-surface min-w-0" aria-labelledby={titleId} dir="rtl">
+      <div data-header-variant={headerVariant} className="olive-modal-heading memo-embedded-heading flex items-center justify-between gap-2 px-3 py-2 border-b app-border">
+        <div className="min-w-0">
+          <h2 id={titleId} className="text-sm font-bold app-text break-words">{title}</h2>
+          {subtitle && <p className="text-xs app-text-muted mt-1">{subtitle}</p>}
+        </div>
+        <button type="button" className="central-btn shrink-0" aria-label={closeLabel} title={closeLabel} onClick={onClose}>إغلاق</button>
+      </div>
+      <div className="memo-embedded-content p-3 min-w-0 app-text">{children}</div>
+    </section>
+  );
 
   return (
     <div className="olive-modal-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm" dir="rtl">
