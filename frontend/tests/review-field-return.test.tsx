@@ -77,6 +77,19 @@ describe('review field correction return', () => {
     fireEvent.click(screen.getByRole('button',{name:'العودة إلى النافذة السابقة',exact:true}))
     expect(close).toHaveBeenCalledTimes(1)
   })
+  it('renders embedded counterpart details without opening another dialog', async () => {
+    const close=vi.fn()
+    render(<AuthProvider initialSession={{authenticated:true,role:'ADMIN',id:'reviewer'}}>
+      <CounterpartReadOnlyPreview embedded candidate={{noteId:'memo',noteNumber:'123',noteTypeName:'إدخال',companyName:'شركة',arrivalAt:'2026-11-24',status:'UNDER_REVIEW',isLinked:true,isInvoice:false}}
+        linked sourceNumber="456" onClose={close}/>
+    </AuthProvider>)
+    const region=await screen.findByRole('region',{name:'معاينة المذكرة المرتبطة رقم 123',exact:true})
+    expect(region).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button',{name:'اعتماد المذكرة',exact:true})).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button',{name:'العودة إلى النافذة السابقة',exact:true}))
+    expect(close).toHaveBeenCalledTimes(1)
+  })
   it('keeps the regular memo heading and default header variant', async () => {
     show()
     const heading=await screen.findByRole('heading',{name:'تفاصيل المذكرة رقم 123'})
