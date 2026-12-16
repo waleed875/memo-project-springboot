@@ -5,9 +5,9 @@ import { api } from '../../services/api';
 import { NOTE_STATUS_LABELS, normalizeNoteStatus, type NoteLinkCandidateModel, type FactoryModel } from '../../types/memo';
 import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview';
 
-type Props={companyId:string;noteTypeId:string;companyName:string;sourceNumber?:string;factories?:FactoryModel[];excludedIds?:string[];maxSelected?:number;multi:boolean;transferEnabled:boolean;initial:NoteLinkCandidateModel[];initialPreview?:NoteLinkCandidateModel|null;onClose:()=>void;onApply:(items:NoteLinkCandidateModel[])=>void};
+type Props={companyId:string;noteTypeId:string;companyName:string;sourceNumber?:string;factories?:FactoryModel[];excludedIds?:string[];maxSelected?:number;multi:boolean;transferEnabled:boolean;initial:NoteLinkCandidateModel[];initialPreview?:NoteLinkCandidateModel|null;embedded?:boolean;onClose:()=>void;onApply:(items:NoteLinkCandidateModel[])=>void};
 const emptyFilters={noteNumberSearch:'',targetType:'',factoryId:'',status:'',from:'',to:''};
-export function CreateCounterpartPicker({companyId,noteTypeId,companyName,sourceNumber,factories,excludedIds=[],maxSelected=100,multi,transferEnabled,initial,initialPreview=null,onClose,onApply}:Props) {
+export function CreateCounterpartPicker({companyId,noteTypeId,companyName,sourceNumber,factories,excludedIds=[],maxSelected=100,multi,transferEnabled,initial,initialPreview=null,embedded=false,onClose,onApply}:Props) {
   const [loadedFactories,setLoadedFactories]=useState<FactoryModel[]>([]);
   const [factoryError,setFactoryError]=useState(false);
   useEffect(()=>{
@@ -44,7 +44,7 @@ export function CreateCounterpartPicker({companyId,noteTypeId,companyName,source
   },[companyId,noteTypeId,filters,page,pageSize,retry,invalidDate]);
   const toggle=(c:NoteLinkCandidateModel)=>setSelected(old=>old.some(x=>x.noteId===c.noteId)?old.filter(x=>x.noteId!==c.noteId):multi?(old.length<maxSelected?[...old,c]:old):(maxSelected>0?[c]:old));
   const changePage=(p:number)=>{setPage(p);setPreview(null);setItems([]);setLoading(true);};
-  return <Modal isOpen title="اختيار المذكرات المقابلة" maxWidth={preview ? 'full' : '6xl'} onClose={onClose}>
+  return <Modal isOpen embedded={embedded} title="اختيار المذكرات المقابلة" closeLabel={embedded ? 'إغلاق مستعرض الربط' : undefined} maxWidth={preview ? 'full' : '6xl'} onClose={onClose}>
     <div className={preview ? 'memo-link-workspace memo-link-workspace-active' : 'memo-link-workspace'} dir="rtl">
       <div className="memo-link-list space-y-3 min-w-0">
       <p className="text-sm app-text-muted">{companyName} — اختر {multi?'مذكرة أو عدة مذكرات':'مذكرة واحدة'}؛ تبقى اختياراتك أثناء البحث والتنقل.</p>
