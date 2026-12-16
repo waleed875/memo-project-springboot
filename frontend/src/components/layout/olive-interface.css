@@ -269,3 +269,14 @@
   .memo-link-workspace-active>.memo-link-list,.memo-link-workspace-active>.memo-link-preview { max-height:calc(90dvh - 108px); overflow:auto; overscroll-behavior:contain; scrollbar-color:var(--border) transparent; }
   .memo-link-workspace-active>.memo-link-list { padding-inline-end:5px; }
 }
+
+/* Compare documents without replacing the selected candidate or uploading the local file. */
+.memo-comparison-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-items:start; }
+.memo-comparison-grid>* { min-width:0; }
+@media(min-width:1100px) {
+  .memo-link-workspace-active.memo-link-workspace-comparing { grid-template-columns:minmax(0,1fr); }
+  .memo-link-workspace-comparing>.memo-link-list { max-height:none; overflow:visible; }
+  .memo-link-workspace-comparing>.memo-link-preview { max-height:none; overflow:visible; }
+  .memo-comparison-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .memo-comparison-grid>* { max-height:75dvh; overflow:auto; overscroll-behavior:contain; }
+}
