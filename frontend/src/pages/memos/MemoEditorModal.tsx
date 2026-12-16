@@ -1529,6 +1529,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       <CreateCounterpartPicker embedded key={companyId+':'+noteTypeId} companyId={companyId} noteTypeId={noteTypeId} sourceNumber={noteNumber}
         companyName={companies.find(c=>c.id===companyId)?.name||''} factories={factories} multi={multiLink} transferEnabled={transferLinksEnabled}
         initial={relatedNoteIds.map(id=>selectedLinkLabels[id]).filter(Boolean)} initialPreview={initialCounterpartPreview}
+        sourceFiles={selectedFiles} sourceFileIndex={activePreview ? selectedFiles.indexOf(activePreview) : Math.max(0,selectedFiles.length-1)}
         onClose={closePicker}
         onApply={items=>{setRelatedNoteIds(items.map(c=>c.noteId));setSelectedLinkLabels(Object.fromEntries(items.map(c=>[c.noteId,c])));closePicker();}}
       />
