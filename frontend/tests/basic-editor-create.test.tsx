@@ -71,6 +71,20 @@ describe('basic Spring editor creation', () => {
     expect(vi.mocked(api.createBasicNote).mock.calls[0][0]).not.toHaveProperty('alternativeCounterpart')
   })
 
+  it('keeps the save bar outside the scrolling form and surfaces validation beside it', async () => {
+    await openEditor(false)
+    await screen.findByText('بند تجريبي')
+    const bar=screen.getByRole('group',{name:'إجراءات حفظ المذكرة'})
+    const form=screen.getByRole('group',{name:'بيانات المذكرة'})
+    expect(bar.closest('.memo-modal-footer')).not.toBeNull()
+    expect(form).not.toContainElement(draftButton())
+    expect(bar).toContainElement(draftButton())
+    fireEvent.click(draftButton())
+    const error=await screen.findByRole('alert',{name:'خطأ الحفظ'})
+    expect(error).toHaveTextContent('يجب إرفاق صورة أو ملف PDF')
+    expect(bar.parentElement).toContainElement(error)
+    expect(api.createBasicNote).not.toHaveBeenCalled()
+  })
   it('blocks a draft without any attachment', async () => {
     await openEditor(false)
     await screen.findByText('بند تجريبي')
