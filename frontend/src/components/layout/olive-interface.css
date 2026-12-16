@@ -251,3 +251,21 @@
   .olive-donut small{font-size:var(--font-ui-caption)}
   .olive-modal-content .memo-detail-pane{line-height:var(--line-ui)}
 }
+
+
+/* Counterpart workspace: the list stays mounted while the selected memo is
+   displayed using the existing read-only detail and attachment components. */
+.memo-link-workspace { min-width:0; }
+.memo-link-workspace-active { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.memo-link-list,.memo-link-preview { min-width:0; }
+.memo-embedded-preview { overflow:hidden; }
+.memo-embedded-heading { position:sticky; top:0; z-index:2; }
+.memo-embedded-heading[data-header-variant="counterpart"] { background:color-mix(in srgb,var(--warning) 15%,var(--surface)); }
+.memo-embedded-detail { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.memo-embedded-detail>.memo-preview-pane { order:-1; min-width:0; }
+.memo-embedded-content .memo-detail-pane,.memo-embedded-content .memo-preview-pane { overflow-wrap:anywhere; }
+@media(min-width:1100px) {
+  .memo-link-workspace-active { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); align-items:start; }
+  .memo-link-workspace-active>.memo-link-list,.memo-link-workspace-active>.memo-link-preview { max-height:calc(90dvh - 108px); overflow:auto; overscroll-behavior:contain; scrollbar-color:var(--border) transparent; }
+  .memo-link-workspace-active>.memo-link-list { padding-inline-end:5px; }
+}

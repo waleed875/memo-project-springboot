@@ -331,9 +331,10 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
       isOpen={isOpen}
       onClose={close}
       title={editable ? `ربط المذكرة ${noteNumber ? `(${noteNumber})` : ''} بمذكرة أخرى` : `المذكرات المرتبطة بالمذكرة ${noteNumber ? `(${noteNumber})` : ''}`}
-      maxWidth="6xl"
+      maxWidth={preview ? 'full' : '6xl'}
     >
-      <div className="space-y-5" dir="rtl">
+      <div className={preview ? 'memo-link-workspace memo-link-workspace-active' : 'memo-link-workspace'} dir="rtl">
+        <div className="memo-link-list space-y-5 min-w-0">
         {/* Instructions banner matching desktop FrmNoteLinks */}
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300 leading-relaxed">
           {editable
@@ -626,7 +627,6 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
           </div>
         )}
 
-        {preview && <CounterpartReadOnlyPreview candidate={preview.candidate} sourceNumber={noteNumber} linked={preview.linked} onClose={()=>setPreview(null)}/>}
 
         {/* Footer */}
         <div className="flex items-center justify-end pt-3 border-t border-slate-800">
@@ -639,6 +639,8 @@ const MemoLinksContent: React.FC<MemoLinksModalProps> = ({
             إغلاق
           </button>
         </div>
+        </div>
+        {preview && <aside className="memo-link-preview min-w-0" aria-label="مساحة معاينة المقابل"><CounterpartReadOnlyPreview embedded candidate={preview.candidate} sourceNumber={noteNumber} linked={preview.linked} onClose={()=>setPreview(null)}/></aside>}
       </div>
     </Modal>
   );

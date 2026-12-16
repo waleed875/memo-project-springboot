@@ -152,7 +152,10 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'}).check();
       await picker.getByRole('button',{name:'معاينة مذكرة 88064502'}).click();
       const preview=view.getByRole('region',{name:'معاينة المذكرة المقابلة'});
-      const previewDialog=view.getByRole('dialog',{name:'معاينة المذكرة المقابلة رقم 88064502'});
+      const previewDialog=picker.getByRole('region',{name:'معاينة المذكرة المقابلة رقم 88064502',exact:true});
+      await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'})).toBeVisible();
+      await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'})).toBeChecked();
+      await expect(view.getByRole('dialog',{name:'معاينة المذكرة المقابلة رقم 88064502'})).toHaveCount(0);
       await expect(previewDialog.getByRole('heading',{name:'معاينة المذكرة المقابلة رقم 88064502'})).toBeVisible();
       await expect(previewDialog.getByText('للقراءة فقط — المذكرة الأساسية رقم '+number,{exact:true})).toBeVisible();
       await expect(preview.getByRole('button',{name:'تعديل المذكرة'})).toHaveCount(0);
