@@ -761,20 +761,50 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
       closeLabel={pickerActive ? 'العودة إلى بيانات المذكرة' : undefined}
       title={noteId ? `تعديل مذكرة التدقيق (${noteNumber || ''})` : 'إدخال مذكرة تدقيق جديدة'}
       maxWidth={activePreview || pickerActive ? "full" : "4xl"}
+      footer={!loading && !pickerActive ? (
+        <div className="space-y-2" dir="rtl">
+          {error && <p role="alert" className="text-xs font-semibold text-rose-400 break-words" aria-label="خطأ الحفظ">{error}</p>}
+          <div role="group" aria-label="إجراءات حفظ المذكرة" className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={saving}
+              className="min-h-[44px] rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
+            >
+              إلغاء
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={saving || (basicCreate && (!noteTypeId || loadedFieldType !== noteTypeId))}
+                onClick={() => handleSave(true)}
+                className="min-h-[44px] rounded-lg border border-slate-600 bg-slate-700/50 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              >
+                حفظ كمسودة
+              </button>
+              <button
+                type="button"
+                disabled={saving || (basicCreate && (!noteTypeId || loadedFieldType !== noteTypeId))}
+                onClick={() => handleSave(false)}
+                className="min-h-[44px] rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-500 disabled:opacity-50"
+              >
+                {saving ? 'جارٍ الحفظ...' : 'إرسال للمراجعة'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : undefined}
     >
       <div ref={editorWorkspace}>
       <div hidden={pickerActive}>
-      <div className={activePreview ? `memo-detail-split ${widePreview ? "memo-detail-split-wide" : ""}` : ""} dir="rtl">
+      <div className={activePreview ? `memo-detail-split memo-editor-split ${widePreview ? "memo-detail-split-wide" : ""}` : ""} dir="rtl">
       {loading ? (
         <div className="py-12 text-center text-slate-400">جارٍ تحميل بيانات المذكرة...</div>
       ) : (
         <fieldset disabled={saving} className="memo-detail-pane space-y-6 min-w-0 border-0 p-0" dir="rtl" aria-label="بيانات المذكرة">
           {basicCreate && <p role="status" className="rounded-lg border app-border p-3 text-xs app-text-muted">الإنشاء: حفظ البيانات والمؤشرات والملاحظات والروابط المدعومة وتصنيف التكرار والغنائم والفواتير، مع مرفق واحد مطلوب على الأقل ضمن عملية الحفظ. مرفقات المصادر غير متاحة هنا بعد.</p>}
-          {error && (
-            <div role="alert" className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-400 font-semibold">
-              {error}
-            </div>
-          )}
+
 
           {/* Multiple Attachments Upload & Management */}
           <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-4 space-y-3">
@@ -1477,35 +1507,6 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
             </div>
           )}
 
-          {/* Action Buttons */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={requestClose}
-              className="w-full sm:w-auto rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
-            >
-              إلغاء
-            </button>
-
-            <div className="flex items-center gap-3 w-full sm:w-auto">
-              <button
-                type="button"
-                disabled={saving || (basicCreate && (!noteTypeId || loadedFieldType !== noteTypeId))}
-                onClick={() => handleSave(true)}
-                className="flex-1 sm:flex-none rounded-lg border border-slate-600 bg-slate-700/50 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-              >
-                حفظ كمسودة
-              </button>
-              <button
-                type="button"
-                disabled={saving || (basicCreate && (!noteTypeId || loadedFieldType !== noteTypeId))}
-                onClick={() => handleSave(false)}
-                className="flex-1 sm:flex-none rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-500 disabled:opacity-50"
-              >
-                {saving ? 'جارٍ الحفظ...' : 'إرسال للمراجعة'}
-              </button>
-            </div>
-          </div>
         </fieldset>
       )}
       {!loading && activePreview && <section className="memo-preview-pane rounded-xl border app-border app-surface p-3 space-y-3" aria-label="معاينة المرفق قبل الحفظ">
