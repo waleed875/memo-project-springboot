@@ -166,8 +166,8 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await picker.getByRole('button',{name:'مقارنة المرفقين',exact:true}).click();
       const comparison=picker.getByRole('region',{name:'مرفق المذكرة الأساسية للمقارنة'});
       await expect(comparison).toBeVisible();
-      await expect(comparison.locator('canvas')).toBeVisible({timeout:20000});
-      await expect(previewDialog.locator('canvas')).toBeVisible({timeout:20000});
+      await expect(comparison.locator('canvas[data-pdf-ready="true"]')).toBeVisible({timeout:20000});
+      await expect(previewDialog.locator('canvas[data-pdf-ready="true"]')).toBeVisible({timeout:20000});
       await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'})).toHaveCount(0);
       await picker.getByRole('button',{name:'العودة إلى قائمة الربط',exact:true}).click();
       await expect(comparison).toHaveCount(0);
