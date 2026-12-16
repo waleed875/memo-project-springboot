@@ -144,6 +144,7 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await dates.nth(0).fill('2026-11-20');
       await dates.nth(1).fill('2026-11-24');
       await expect(view.getByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')).toBeVisible();
+      await editor.locator('input[type=file]').setInputFiles(memoFile());
       await view.getByRole('button',{name:'اختيار المذكرات المقابلة',exact:true}).click();
       const picker=view.getByRole('region',{name:'اختيار المذكرات المقابلة',exact:true});
       await expect(view.getByRole('dialog',{name:'إدخال مذكرة تدقيق جديدة'}).getByRole('region',{name:'اختيار المذكرات المقابلة',exact:true})).toBeVisible();
@@ -162,6 +163,15 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await expect(previewDialog.getByText('للقراءة فقط — المذكرة الأساسية رقم '+number,{exact:true})).toBeVisible();
       await expect(preview.getByRole('button',{name:'تعديل المذكرة'})).toHaveCount(0);
       await expect(preview.getByText('CI transfer fixture',{exact:true})).toBeVisible();
+      await picker.getByRole('button',{name:'مقارنة المرفقين',exact:true}).click();
+      const comparison=picker.getByRole('region',{name:'مرفق المذكرة الأساسية للمقارنة'});
+      await expect(comparison).toBeVisible();
+      await expect(comparison.locator('canvas[data-pdf-ready="true"]')).toBeVisible({timeout:20000});
+      await expect(previewDialog.locator('canvas[data-pdf-ready="true"]')).toBeVisible({timeout:20000});
+      await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'})).toHaveCount(0);
+      await picker.getByRole('button',{name:'العودة إلى قائمة الربط',exact:true}).click();
+      await expect(comparison).toHaveCount(0);
+      await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'})).toBeChecked();
       await previewDialog.getByRole('button',{name:'العودة إلى النافذة السابقة',exact:true}).click();
       await expect(previewDialog).toHaveCount(0);
       await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة 88064502'})).toBeChecked();
@@ -182,7 +192,6 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       // the response. Retry the identical command, never create another note.
       const routePath='/api/internal/notes';
       const isCreate=request=>new URL(request.url()).pathname===routePath&&request.method()==='POST';
-      await editor.locator('input[type=file]').setInputFiles(memoFile());
       await captureMemoCreates(view, true);
       const save=view.getByRole('button',{name:'حفظ كمسودة',exact:true});
       try {
