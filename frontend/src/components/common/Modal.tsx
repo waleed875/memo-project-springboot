@@ -12,6 +12,7 @@ interface ModalProps {
   closeLabel?: string;
   embedded?: boolean;
   children: React.ReactNode;
+  footer?: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | '6xl' | 'full';
 }
 
@@ -24,6 +25,7 @@ export const Modal: React.FC<ModalProps> = ({
   closeLabel = 'إغلاق',
   embedded = false,
   children,
+  footer,
   maxWidth = '2xl',
 }) => {
   const titleId = useId();
@@ -87,7 +89,7 @@ export const Modal: React.FC<ModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div data-header-variant={headerVariant} className="olive-modal-heading flex items-center justify-between gap-3 border-b app-border px-5 py-3">
+        <div data-header-variant={headerVariant} className="olive-modal-heading shrink-0 flex items-center justify-between gap-3 border-b app-border px-5 py-3">
           <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-bold app-text break-words">{title}</h2>
             {subtitle && <p className="text-xs app-text-muted break-words mt-1">{subtitle}</p>}
@@ -106,9 +108,10 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="olive-modal-content overflow-y-auto p-5 flex-1 app-text">
+        <div className="olive-modal-content overflow-y-auto min-h-0 p-5 flex-1 app-text">
           {children}
         </div>
+        {footer && <div className="olive-modal-content memo-modal-footer shrink-0 border-t app-border app-surface px-5 py-3" style={{flex:'0 0 auto',overflow:'visible'}}>{footer}</div>}
       </div>
     </div>
   );

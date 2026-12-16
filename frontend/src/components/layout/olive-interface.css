@@ -269,3 +269,15 @@
   .memo-link-workspace-active>.memo-link-list,.memo-link-workspace-active>.memo-link-preview { max-height:calc(90dvh - 108px); overflow:auto; overscroll-behavior:contain; scrollbar-color:var(--border) transparent; }
   .memo-link-workspace-active>.memo-link-list { padding-inline-end:5px; }
 }
+
+
+/* Editor actions remain outside the scrolling content, including split preview. */
+.memo-modal-footer{position:relative;z-index:1}
+.memo-modal-footer [role="alert"]{max-height:6rem;overflow:auto;overscroll-behavior:contain}
+@media(min-width:1024px){
+  .memo-editor-split{height:calc(90dvh - 210px);min-height:180px}
+}
+@media(max-width:540px){
+  .memo-modal-footer{padding:8px 12px}
+  .memo-modal-footer [role="group"]{justify-content:space-between}
+}
