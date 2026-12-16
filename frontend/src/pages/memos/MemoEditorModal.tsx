@@ -1,5 +1,5 @@
 import { formatShortDate } from '../../services/format';
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { Modal } from '../../components/common/Modal';
 import { api, ApiRequestError } from '../../services/api';
 import { prepareBasicCreate, type BasicCreateAttempt, type CompanyDuplicateResolution } from '../../services/basicNoteCreate';
@@ -167,6 +167,28 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
   const [showNoteSourceModal, setShowNoteSourceModal] = useState(false);
   const [linkFilterQuery, setLinkFilterQuery] = useState('');
   const [selectedLinkLabels, setSelectedLinkLabels] = useState<Record<string, NoteLinkCandidateModel>>({});
+  const pickerActive = Boolean(isOpen && basicCreate && showCreatePicker && companyId && noteTypeId && !isLoot && !alternative);
+  const editorWorkspace = useRef<HTMLDivElement>(null);
+  const pickerOrigin = useRef<{ button: HTMLButtonElement; scrollTop: number } | null>(null);
+  const openPicker = (button: HTMLButtonElement, candidate: NoteLinkCandidateModel | null = null) => {
+    pickerOrigin.current = { button, scrollTop: editorWorkspace.current?.closest('.olive-modal-content')?.scrollTop ?? 0 };
+    setInitialCounterpartPreview(candidate);
+    setShowCreatePicker(true);
+  };
+  const closePicker = () => { setInitialCounterpartPreview(null); setShowCreatePicker(false); };
+  useLayoutEffect(() => {
+    const content = editorWorkspace.current?.closest('.olive-modal-content');
+    if (!isOpen) { pickerOrigin.current = null; return; }
+    if (pickerActive) {
+      if (content) content.scrollTop = 0;
+      editorWorkspace.current?.querySelector<HTMLInputElement>('input[aria-label="البحث عن مذكرة مقابلة"]')?.focus({ preventScroll: true });
+    } else if (pickerOrigin.current) {
+      const origin = pickerOrigin.current;
+      pickerOrigin.current = null;
+      if (origin.button.isConnected) origin.button.focus({ preventScroll: true });
+      if (content) content.scrollTop = origin.scrollTop;
+    }
+  }, [isOpen, pickerActive]);
 
   // Load initial lookups
   useEffect(() => {
@@ -735,10 +757,13 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
     <>
       <Modal
       isOpen={isOpen}
-      onClose={requestClose}
+      onClose={pickerActive ? closePicker : requestClose}
+      closeLabel={pickerActive ? 'العودة إلى بيانات المذكرة' : undefined}
       title={noteId ? `تعديل مذكرة التدقيق (${noteNumber || ''})` : 'إدخال مذكرة تدقيق جديدة'}
-      maxWidth={activePreview ? "full" : "4xl"}
+      maxWidth={activePreview || pickerActive ? "full" : "4xl"}
     >
+      <div ref={editorWorkspace}>
+      <div hidden={pickerActive}>
       <div className={activePreview ? `memo-detail-split ${widePreview ? "memo-detail-split-wide" : ""}` : ""} dir="rtl">
       {loading ? (
         <div className="py-12 text-center text-slate-400">جارٍ تحميل بيانات المذكرة...</div>
@@ -1172,7 +1197,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                                 </span>
                               )}
                               {cand && <span className="text-[10px] text-teal-300/70">({formatShortDate(cand.arrivalAt)})</span>}
-                              {basicCreate && cand && <button type="button" className="central-btn" aria-label={`معاينة المقابل المحدد ${cand.noteNumber}`} disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={() => { setInitialCounterpartPreview(cand); setShowCreatePicker(true); }}>معاينة</button>}
+                              {basicCreate && cand && <button type="button" className="central-btn" aria-label={`معاينة المقابل المحدد ${cand.noteNumber}`} disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={event => openPicker(event.currentTarget, cand)}>معاينة</button>}
                               <button
                                 type="button"
                                 onClick={() => setRelatedNoteIds((prev) => prev.filter((id) => id !== rId))}
@@ -1189,7 +1214,7 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
                   )}
 
                   {basicCreate ? (
-                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={()=>{setInitialCounterpartPreview(null);setShowCreatePicker(true);}}>اختيار المذكرات المقابلة</button>
+                    <button type="button" className="btn-primary rounded-lg px-4 py-2 text-sm" disabled={saving || alternativeOpen || Boolean(createAttempt.current)} onClick={event=>openPicker(event.currentTarget)}>اختيار المذكرات المقابلة</button>
                   ) : (
                   <div className="space-y-1.5">
                     {(linkCandidates.length > 3) && (
@@ -1499,16 +1524,17 @@ export const MemoEditorModal: React.FC<MemoEditorModalProps> = ({
         <LocalAttachmentPreview key={selectedFiles.indexOf(activePreview)} file={activePreview}/>
       </section>}
       </div>
-    </Modal>
-
-    {isOpen && basicCreate && showCreatePicker && companyId && noteTypeId && !isLoot && !alternative && (
-      <CreateCounterpartPicker key={companyId+':'+noteTypeId} companyId={companyId} noteTypeId={noteTypeId} sourceNumber={noteNumber}
+      </div>
+      {pickerActive && (
+      <CreateCounterpartPicker embedded key={companyId+':'+noteTypeId} companyId={companyId} noteTypeId={noteTypeId} sourceNumber={noteNumber}
         companyName={companies.find(c=>c.id===companyId)?.name||''} factories={factories} multi={multiLink} transferEnabled={transferLinksEnabled}
         initial={relatedNoteIds.map(id=>selectedLinkLabels[id]).filter(Boolean)} initialPreview={initialCounterpartPreview}
-        onClose={()=>{setInitialCounterpartPreview(null);setShowCreatePicker(false);}}
-        onApply={items=>{setRelatedNoteIds(items.map(c=>c.noteId));setSelectedLinkLabels(Object.fromEntries(items.map(c=>[c.noteId,c])));setInitialCounterpartPreview(null);setShowCreatePicker(false);}}
+        onClose={closePicker}
+        onApply={items=>{setRelatedNoteIds(items.map(c=>c.noteId));setSelectedLinkLabels(Object.fromEntries(items.map(c=>[c.noteId,c])));closePicker();}}
       />
-    )}
+      )}
+      </div>
+    </Modal>
 
     {showDuplicateResolution && (
       <DuplicateResolutionModal
