@@ -4,10 +4,11 @@ import { Modal } from '../../components/common/Modal';
 import { api } from '../../services/api';
 import { NOTE_STATUS_LABELS, normalizeNoteStatus, type NoteLinkCandidateModel, type FactoryModel } from '../../types/memo';
 import { CounterpartReadOnlyPreview } from './CounterpartReadOnlyPreview';
+import { LocalAttachmentPreview } from './LocalAttachmentPreview';
 
-type Props={companyId:string;noteTypeId:string;companyName:string;sourceNumber?:string;factories?:FactoryModel[];excludedIds?:string[];maxSelected?:number;multi:boolean;transferEnabled:boolean;initial:NoteLinkCandidateModel[];initialPreview?:NoteLinkCandidateModel|null;embedded?:boolean;onClose:()=>void;onApply:(items:NoteLinkCandidateModel[])=>void};
+type Props={companyId:string;noteTypeId:string;companyName:string;sourceNumber?:string;factories?:FactoryModel[];excludedIds?:string[];maxSelected?:number;multi:boolean;transferEnabled:boolean;initial:NoteLinkCandidateModel[];initialPreview?:NoteLinkCandidateModel|null;embedded?:boolean;sourceFiles?:File[];sourceFileIndex?:number;onClose:()=>void;onApply:(items:NoteLinkCandidateModel[])=>void};
 const emptyFilters={noteNumberSearch:'',targetType:'',factoryId:'',status:'',from:'',to:''};
-export function CreateCounterpartPicker({companyId,noteTypeId,companyName,sourceNumber,factories,excludedIds=[],maxSelected=100,multi,transferEnabled,initial,initialPreview=null,embedded=false,onClose,onApply}:Props) {
+export function CreateCounterpartPicker({companyId,noteTypeId,companyName,sourceNumber,factories,excludedIds=[],maxSelected=100,multi,transferEnabled,initial,initialPreview=null,embedded=false,sourceFiles=[],sourceFileIndex=0,onClose,onApply}:Props) {
   const [loadedFactories,setLoadedFactories]=useState<FactoryModel[]>([]);
   const [factoryError,setFactoryError]=useState(false);
   useEffect(()=>{
@@ -22,6 +23,10 @@ export function CreateCounterpartPicker({companyId,noteTypeId,companyName,source
   const [items,setItems]=useState<NoteLinkCandidateModel[]>([]);
   const [selected,setSelected]=useState<NoteLinkCandidateModel[]>(initial);
   const [preview,setPreview]=useState<NoteLinkCandidateModel|null>(initialPreview);
+  const [compare,setCompare]=useState(false);
+  const [localIndex,setLocalIndex]=useState(sourceFileIndex);
+  const localFile=sourceFiles[localIndex] ?? sourceFiles[0];
+  const comparing=Boolean(compare && preview && localFile);
   const [hasMore,setHasMore]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -45,7 +50,7 @@ export function CreateCounterpartPicker({companyId,noteTypeId,companyName,source
   const toggle=(c:NoteLinkCandidateModel)=>setSelected(old=>old.some(x=>x.noteId===c.noteId)?old.filter(x=>x.noteId!==c.noteId):multi?(old.length<maxSelected?[...old,c]:old):(maxSelected>0?[c]:old));
   const changePage=(p:number)=>{setPage(p);setPreview(null);setItems([]);setLoading(true);};
   return <Modal isOpen embedded={embedded} title="اختيار المذكرات المقابلة" closeLabel={embedded ? 'إغلاق مستعرض الربط' : undefined} maxWidth={preview ? 'full' : '6xl'} onClose={onClose}>
-    <div className={preview ? 'memo-link-workspace memo-link-workspace-active' : 'memo-link-workspace'} dir="rtl">
+    <div className={preview ? `memo-link-workspace memo-link-workspace-active${comparing?' memo-link-workspace-comparing':''}` : 'memo-link-workspace'} dir="rtl">
       <div className="memo-link-list space-y-3 min-w-0">
       <p className="text-sm app-text-muted">{companyName} — اختر {multi?'مذكرة أو عدة مذكرات':'مذكرة واحدة'}؛ تبقى اختياراتك أثناء البحث والتنقل.</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -66,7 +71,27 @@ export function CreateCounterpartPicker({companyId,noteTypeId,companyName,source
       <section className="border app-border rounded-lg p-3 space-y-2"><h3 className="font-bold text-sm">المذكرات المحددة ({selected.length} من {multi?maxSelected:Math.min(1,maxSelected)})</h3><div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto">{selected.map(c=><button type="button" className="central-btn" key={c.noteId} aria-label={'إزالة مذكرة '+c.noteNumber} onClick={()=>toggle(c)}>{c.noteNumber} ×</button>)}</div></section>
       <div className="flex justify-end gap-2"><button type="button" className="central-btn" onClick={onClose}>إلغاء</button><button type="button" className="btn-primary rounded-lg px-4 py-2" onClick={()=>onApply(selected)}>تأكيد الاختيار ({selected.length})</button></div>
       </div>
-      {preview && <aside className="memo-link-preview min-w-0" aria-label="مساحة معاينة المقابل"><CounterpartReadOnlyPreview embedded candidate={preview} sourceNumber={sourceNumber} onClose={()=>setPreview(null)}/></aside>}
+      {preview && <aside className="memo-link-preview min-w-0 space-y-2" aria-label="مساحة معاينة المقابل">
+        {embedded && <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="central-btn" aria-pressed={comparing} disabled={!localFile} onClick={()=>setCompare(value=>!value)}>
+            {comparing?'العودة إلى معاينة المقابل':'مقارنة المرفقين'}
+          </button>
+          {!localFile && <span className="text-xs app-text-muted">أضف مرفقاً للمذكرة الأساسية لتتمكن من المقارنة.</span>}
+        </div>}
+        <div className={comparing?'memo-comparison-grid':''}>
+          {comparing && localFile && <section className="memo-comparison-local rounded-xl border app-border app-surface p-3 space-y-2 min-w-0" aria-label="المرفق الأساسي للمقارنة">
+            <h3 className="text-sm font-bold app-text">المذكرة الأساسية {sourceNumber?.trim() ? 'رقم '+sourceNumber.trim() : ''}</h3>
+            <p className="text-xs app-text-muted">معاينة محلية — لا يرفع الملف قبل الحفظ.</p>
+            <label className="block text-xs app-text">المرفق الأساسي
+              <select className="block w-full rounded border app-border app-surface app-text p-2 mt-1" value={sourceFiles.indexOf(localFile)} onChange={event=>setLocalIndex(Number(event.target.value))}>
+                {sourceFiles.map((file,index)=><option key={index} value={index}>{index+1}. {file.name}</option>)}
+              </select>
+            </label>
+            <LocalAttachmentPreview key={sourceFiles.indexOf(localFile)} file={localFile}/>
+          </section>}
+          <CounterpartReadOnlyPreview embedded candidate={preview} sourceNumber={sourceNumber} onClose={()=>{setCompare(false);setPreview(null);}}/>
+        </div>
+      </aside>}
     </div>
   </Modal>;
 }
