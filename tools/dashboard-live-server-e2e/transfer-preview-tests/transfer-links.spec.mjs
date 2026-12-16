@@ -145,7 +145,9 @@ test('create mixed links, edit owner draft, unlink from transfer side in real Do
       await dates.nth(1).fill('2026-11-24');
       await expect(view.getByText('ربط مذكرة الإدخال بمذكرات الإخراج أو المناقلة لنفس الشركة')).toBeVisible();
       await view.getByRole('button',{name:'اختيار المذكرات المقابلة',exact:true}).click();
-      const picker=view.getByRole('dialog',{name:'اختيار المذكرات المقابلة'});
+      const picker=view.getByRole('region',{name:'اختيار المذكرات المقابلة',exact:true});
+      await expect(view.getByRole('dialog',{name:'إدخال مذكرة تدقيق جديدة'}).getByRole('region',{name:'اختيار المذكرات المقابلة',exact:true})).toBeVisible();
+      await expect(view.getByRole('dialog')).toHaveCount(1);
       const search=picker.getByLabel('البحث عن مذكرة مقابلة',{exact:true});
       await expect(search).toHaveValue('');
       for(const number of ['88064502','88064503','88064504']) await expect(picker.getByRole('checkbox',{name:'اختيار مذكرة '+number})).toBeVisible();
