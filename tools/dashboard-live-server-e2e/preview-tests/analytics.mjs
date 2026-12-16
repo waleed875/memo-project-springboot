@@ -16,6 +16,29 @@ function snapshotResponse(page, companyId) {
     return url.pathname === snapshotPath && (companyId === undefined || url.searchParams.get('companyId') === companyId);
   });
 }
+// Verify a painted chart, not just a visible card or an API response.
+// Poll because Chart.js draws asynchronously. Count distinct nontransparent
+// pixels; transparent or single-color canvases do not qualify.
+async function assertPaintedChart(canvas) {
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => canvas.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    if (bounds.width < 40 || bounds.height < 40 || el.width < 40 || el.height < 40) return false;
+    const ctx = el.getContext('2d');
+    if (!ctx) return false;
+    const pixels = ctx.getImageData(0, 0, el.width, el.height).data;
+    let painted = 0;
+    const colors = new Set();
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 32) continue;
+      painted++;
+      colors.add((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
+      if (painted >= 100 && colors.size >= 3) return true;
+    }
+    return false;
+  }), { timeout: 10000, message: 'Analytics canvas must contain a painted chart' }).toBe(true);
+}
+
 export async function verifyAnalyticsAdmin(ownerPage, catalog) {
   return test.step('actual built analytics and central snapshot with real data', async () => {
     const page = await ownerPage.context().newPage();
@@ -44,6 +67,16 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
       await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveCSS('text-align','center');
       await expect(summary.locator('.kpi-card').first().locator('p').first()).toHaveCSS('text-align','center');
+      await test.step('analytics paints monthly and workflow charts with actual fixture data', async () => {
+        expect(expected.monthlyActivity.some(row => row.count > 0)).toBe(true);
+        await assertPaintedChart(summary.locator('canvas').first());
+        await page.locator('#legacy-tab-workflow').click();
+        const workflow = page.locator('#legacy-panel-workflow');
+        expect(expected.statusDistribution.some(row => row.count > 0)).toBe(true);
+        await assertPaintedChart(workflow.locator('canvas').first());
+        await page.locator('#legacy-tab-summary').click();
+        await assertPaintedChart(summary.locator('canvas').first());
+      });
       await page.locator('#legacy-tab-recent').click();
       for (const number of ['88064101', '88064102']) {
         await expect(page.locator('#legacy-panel-recent').getByRole('cell', { name: number, exact: true })).toBeVisible();
@@ -57,6 +90,13 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
       expect(empty.status()).toBe(200);
       expect((await empty.json()).summary.totalNotes).toBe(0);
       await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('0');
+
+      await expect(summary.locator('canvas')).toHaveCount(0);
+      const populatedResponse = snapshotResponse(page, catalog.company.id);
+      await companySelect.selectOption(catalog.company.id);
+      expect((await populatedResponse).status()).toBe(200);
+      await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+      await assertPaintedChart(summary.locator('canvas').first());
 
       // Central general tab intentionally ignores filters.
       const all = await json(page, snapshotPath + '?dateBasis=WritingDate');
@@ -94,6 +134,7 @@ export async function verifyAnalyticsAdmin(ownerPage, catalog) {
         await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
         expect(await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--primary').trim())).toBe('#a6bd85');
         await expect(summary.locator('.kpi-card').first().locator('.tnum')).toHaveText('2');
+        await assertPaintedChart(summary.locator('canvas').first());
         await test.info().attach('olive-analytics-dark',{body:await page.screenshot(),contentType:'image/png'});
         await page.emulateMedia({media:'print'});
         await expect(nav).toBeHidden();
